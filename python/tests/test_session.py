@@ -8,7 +8,7 @@ import pytest
 import spacetime as st
 from spacetime import interface
 
-from conftest import batch_estimator, make_wnoa_robot, run_session
+from conftest import batch_estimator, estimator_options, make_wnoa_robot, run_session
 
 
 def test_offline_session_runs_to_end_time():
@@ -24,7 +24,7 @@ def test_offline_session_runs_to_end_time():
 
 def test_join_releases_the_gil():
     _, prior = make_wnoa_robot(nodes=5)
-    estimator = batch_estimator()
+    estimator = st.Estimator(estimator_options(1.0))  # fixed-lag: batch mode cannot run in real time
     estimator.addModel(prior)
     ticks = []
     stop = threading.Event()
@@ -34,14 +34,24 @@ def test_join_releases_the_gil():
             ticks.append(1)
             time.sleep(0.001)
 
+    # Paced by the wall clock, so join() blocks for ~0.3 s however fast the machine (offline, the
+    # run can finish within the ticker's first sleep).
+    options = st.SessionOptions()
+    options.end_time = 0.3
+    options.period = 0.05
+    options.real_time = True
+    session = st.Session(options)
     thread = threading.Thread(target=ticker)
     thread.start()
     try:
-        run_session(estimator, end_time=3.0)
+        session.start(estimator)
+        before = len(ticks)
+        session.join()
+        during = len(ticks) - before
     finally:
         stop.set()
         thread.join()
-    assert len(ticks) > 1
+    assert during > 10
 
 
 def test_tick_callback_sees_every_estimate():
