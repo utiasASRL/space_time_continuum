@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         # Add the other versions here (and keep each in its own job: see the memory note above).
-        python: ["3.15"]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         platform:
           # GitHub-hosted runner sizes: Linux and Windows 4 CPUs / 16 GB; macos-15 (arm64) 3 CPUs / 7 GB;
           # macos-15-intel 4 CPUs / 14 GB. *_gb: memory per compile (MSVC needs more than GCC/Clang).
