@@ -8,7 +8,7 @@ import pytest
 import spacetime as st
 from spacetime import interface
 
-from conftest import batch_estimator, make_wnoa_robot, run_session
+from conftest import batch_estimator, estimator_options, make_wnoa_robot, run_session
 
 
 def test_offline_session_runs_to_end_time():
@@ -24,7 +24,7 @@ def test_offline_session_runs_to_end_time():
 
 def test_join_releases_the_gil():
     _, prior = make_wnoa_robot(nodes=5)
-    estimator = batch_estimator()
+    estimator = st.Estimator(estimator_options(1.0))  # fixed-lag: batch mode cannot run in real time
     estimator.addModel(prior)
     ticks = []
     stop = threading.Event()
@@ -34,14 +34,24 @@ def test_join_releases_the_gil():
             ticks.append(1)
             time.sleep(0.001)
 
+    # Paced by the wall clock, so join() blocks for ~0.3 s however fast the machine (offline, the
+    # run can finish within the ticker's first sleep).
+    options = st.SessionOptions()
+    options.end_time = 0.3
+    options.period = 0.05
+    options.real_time = True
+    session = st.Session(options)
     thread = threading.Thread(target=ticker)
     thread.start()
     try:
-        run_session(estimator, end_time=3.0)
+        session.start(estimator)
+        before = len(ticks)
+        session.join()
+        during = len(ticks) - before
     finally:
         stop.set()
         thread.join()
-    assert len(ticks) > 1
+    assert during > 10
 
 
 def test_tick_callback_sees_every_estimate():
@@ -69,3 +79,95 @@ def test_snapshot_history():
     history.record(estimator.getSnapshot())
     assert history.size() == 1
     assert history.at(0.2).time == pytest.approx(0.2)
+
+
+class FakeViewer(interface.Viewer):
+    """A Viewer written in Python, logging what the session asks of it."""
+
+    def __init__(self, online):
+        super().__init__()
+        self.online = online
+        self.log = []
+        self.on_closed = None
+        self.live = None
+
+    def open(self, estimator, on_closed):
+        self.log.append("open")
+        self.on_closed = on_closed
+
+    def isOnline(self):
+        return self.online
+
+    def beginPlayback(self, start_time, end_time, live_time_source):
+        self.log.append(("play", start_time, end_time, live_time_source is not None))
+        self.live = live_time_source
+
+    def run(self):
+        self.log.append("run")
+        return 3
+
+    def requestClose(self):
+        self.log.append("close")
+
+
+def offline_session(end_time=0.5, period=0.25):
+    options = st.SessionOptions()
+    options.end_time = end_time
+    options.period = period
+    return st.Session(options)
+
+
+def test_offline_viewer_replays_the_run_after_estimation():
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    viewer = FakeViewer(online=False)
+    session = offline_session()
+    session.start(estimator, viewer)
+    assert viewer.log == ["open"]
+    session.joinEstimation()
+    assert session.finished()
+    assert viewer.log == ["open"]  # not shown yet
+    session.join()
+    assert viewer.log == ["open", ("play", 0.0, 0.5, False), "run"]
+    assert session.viewerExitCode() == 3
+
+
+def test_online_viewer_follows_the_session_clock():
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    viewer = FakeViewer(online=True)
+    session = offline_session()
+    session.start(estimator, viewer)
+    assert viewer.log[1] == ("play", 0.0, 0.5, True)
+    session.join()
+    assert viewer.log == ["open", ("play", 0.0, 0.5, True), "run"]
+    assert viewer.live() == pytest.approx(session.now())
+
+
+def test_closing_the_viewer_stops_the_session():
+    _, prior = make_wnoa_robot(nodes=5)
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    viewer = FakeViewer(online=True)
+    options = st.SessionOptions()
+    options.end_time = 100.0
+    options.period = 0.01
+    session = st.Session(options)
+    session.start(estimator, viewer)
+    viewer.on_closed()  # e.g. the user closed the window
+    session.join()
+    assert session.finished()
+    assert estimator.getSnapshot() is None or estimator.getSnapshot().time < 100.0
+
+
+def test_dropping_an_unjoined_session_closes_its_viewer():
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    viewer = FakeViewer(online=False)
+    session = offline_session()
+    session.start(estimator, viewer)
+    del session
+    assert viewer.log == ["open", "close", "run"]
