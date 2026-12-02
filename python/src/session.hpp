@@ -76,10 +76,12 @@ namespace SpacetimePython
                    else
                        self->start(estimator); },
                py::arg("estimator"), py::arg("viewer") = nullptr, py::call_guard<py::gil_scoped_release>(),
-               py::keep_alive<1, 2>(), py::keep_alive<1, 3>(),
+               // The viewer keeps the estimator too: its views read it (C++'s "the estimator outlives the viewer").
+               py::keep_alive<1, 2>(), py::keep_alive<1, 3>(), py::keep_alive<3, 2>(),
                (start_doc +
                 " With a `viewer` (e.g. a visualizer.Visualizer), opens it first, on this thread (on macOS this must be the main "
-                "thread); join() then shows it until it is closed, and closing it stops the run. Both are kept alive by the session.")
+                "thread); join() then shows it until it is closed, and closing it stops the run. Both are kept alive by the session, "
+                "and the estimator by the viewer.")
                    .c_str())
             .def("requestStop", [](Session &self)
                  { self->requestStop(); }, "Asks the run to end as soon as possible (and the viewer, if any, then closes); safe from any thread.")

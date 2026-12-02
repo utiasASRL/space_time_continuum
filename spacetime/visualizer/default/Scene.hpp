@@ -73,8 +73,7 @@ namespace Spacetime::Visualization::Default
     public:
         /// @param options Display options; `options.online` fixes the playback mode.
         explicit Scene(VisualizerOptions options);
-        /// Stops recording snapshots (see snapshotSource).
-        virtual ~Scene();
+        virtual ~Scene() = default;
 
         Scene(const Scene &) = delete;
         Scene &operator=(const Scene &) = delete;
@@ -122,8 +121,9 @@ namespace Spacetime::Visualization::Default
          *        records every snapshot `estimator` publishes from the first call on, so call it
          *        before estimation starts (e.g. in a viewer's open(), where views are built);
          *        until any is recorded, and in batch mode (whose one snapshot holds the whole
-         *        run), it gives the latest. `estimator` must outlive the scene. One estimator
-         *        per scene (std::logic_error for another).
+         *        run), it gives the latest. The returned source reads `estimator`, so call it
+         *        only while `estimator` exists (recording stops with the scene, whichever goes
+         *        first). One estimator per scene (std::logic_error for another).
          */
         SnapshotSource snapshotSource(Estimator &estimator);
 
@@ -209,7 +209,7 @@ namespace Spacetime::Visualization::Default
         static std::optional<double> tickTime(double start, double end, double period, std::size_t k);
 
     protected:
-        /// Sets the render window the scene is drawn into (once, before initScene).
+        /// Sets the render window the scene is drawn into (once, before initScene). Throws std::runtime_error if VTK cannot create an OpenGL 3.2 context here (rendering would crash).
         void attachRenderWindow(vtkSmartPointer<vtkRenderWindow> window);
         /// Sets the background, lights, optional world frame, and the initial camera (does not render). (A floor is a GroundPlane the program adds.)
         void initScene();
@@ -259,10 +259,10 @@ namespace Spacetime::Visualization::Default
         vtkSmartPointer<vtkContextScene> mp_context_scene;
         vtkSmartPointer<vtkContextActor> mp_context_actor;
 
-        /// Offline: what snapshotSource records, from mp_recorded_estimator (through callback m_snapshot_callback_id).
+        /// Offline: what snapshotSource records from mp_recorded_estimator (only compared, never dereferenced: it may be gone), while the subscription is held.
         std::shared_ptr<Interface::SnapshotHistory> mp_snapshot_history;
-        Estimator *mp_recorded_estimator = nullptr;
-        int m_snapshot_callback_id = 0;
+        const Estimator *mp_recorded_estimator = nullptr;
+        std::shared_ptr<void> mp_snapshot_subscription;
 
         /// Per-frame update callbacks of the added views, called as (query time, estimate time).
         std::vector<std::function<void(double, double)>> m_visualizables;

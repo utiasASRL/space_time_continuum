@@ -1,8 +1,31 @@
 """Shared fixtures for the spacetime Python binding tests."""
 
+import os
 import pathlib
+import sys
 
-import gtsam
+
+def _load_test_opengl():
+    """Windows: Mesa's software OpenGL, if ci/install_test_opengl_windows.py put it in <venv>/mesa
+    (the wheel tests on GPU-less runners). Loaded before VTK is, so VTK's DLLs use it instead
+    of Windows' own OpenGL 1.1 (an already loaded DLL is reused by name)."""
+    mesa = pathlib.Path(sys.prefix) / "mesa"
+    if os.name != "nt" or not (mesa / "opengl32.dll").exists():
+        return
+    import ctypes
+    os.environ.setdefault("GALLIUM_DRIVER", "llvmpipe")  # the CPU renderer, not the d3d12 one
+    # Its opengl32.dll's own dependencies (e.g. the libgallium_wgl.dll driver), whether imported or
+    # loaded at runtime (which searches PATH, not DLL directories).
+    os.add_dll_directory(str(mesa))
+    os.environ["PATH"] = str(mesa) + os.pathsep + os.environ.get("PATH", "")
+    if (mesa / "libgallium_wgl.dll").exists():
+        ctypes.WinDLL(str(mesa / "libgallium_wgl.dll"))
+    ctypes.WinDLL(str(mesa / "opengl32.dll"))
+
+
+_load_test_opengl()
+
+import gtsam  # noqa: E402
 import numpy as np
 import pytest
 

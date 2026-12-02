@@ -115,12 +115,6 @@ namespace Spacetime::Visualization::Default
         smooth(m_update_seconds, start, kFrameTimeSmoothing);
     }
 
-    Scene::~Scene()
-    {
-        if (mp_recorded_estimator)
-            mp_recorded_estimator->removeSnapshotCallback(m_snapshot_callback_id);
-    }
-
     Scene::SnapshotSource Scene::snapshotSource(Estimator &estimator)
     {
         if (m_options.online)
@@ -130,7 +124,7 @@ namespace Spacetime::Visualization::Default
         {
             mp_snapshot_history = std::make_shared<Interface::SnapshotHistory>();
             // The callback keeps the history alive itself: it runs on the estimator's thread.
-            m_snapshot_callback_id = estimator.addSnapshotCallback([history = mp_snapshot_history](const std::shared_ptr<const EstimatorSnapshot> &snapshot)
+            mp_snapshot_subscription = estimator.addSnapshotCallback([history = mp_snapshot_history](const std::shared_ptr<const EstimatorSnapshot> &snapshot)
                                                                    { history->record(snapshot); });
             mp_recorded_estimator = &estimator;
         }
@@ -168,6 +162,12 @@ namespace Spacetime::Visualization::Default
 
     void Scene::attachRenderWindow(vtkSmartPointer<vtkRenderWindow> window)
     {
+        // VTK needs OpenGL 3.2. Without it (e.g. Windows with no GPU driver, whose own OpenGL is
+        // 1.1), rendering crashes rather than fails: check now, with a test context.
+        if (!window->SupportsOpenGL())
+            throw std::runtime_error("Scene: VTK cannot create an OpenGL 3.2 context here. Install a GPU driver, or a software OpenGL: on "
+                                     "Windows, Mesa's llvmpipe opengl32.dll (e.g. from mesa-dist-win); on Linux, OSMesa or EGL "
+                                     "(e.g. apt-get install libosmesa6).");
         mp_renWin = std::move(window);
         mp_renWin->AddRenderer(mp_ren);
     }
