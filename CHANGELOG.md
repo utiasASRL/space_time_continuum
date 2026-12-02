@@ -13,6 +13,7 @@ All notable changes to this repository will be documented here, with possible br
 - New `Visualization::Default::Scene`: the 3D scene, its views, overlays, key bindings and playback, which the window and the video renderer share.
 - New `Visualization::Default::VideoRenderer` (Python: `visualizer.VideoRenderer`), a viewer that renders a finished run to an mp4 with no window, one frame per estimation tick (e.g. in a notebook). The demos take `--video <file>`.
 - Offline replays (the window and `VideoRenderer`) draw each time from the snapshot the estimator published then, not its latest one, so a fixed-lag run is drawn throughout instead of only in its last window. New `Scene::snapshotSource(estimator)` gives views that source (the Python scenes and the demos use it), and `Estimator::addSnapshotCallback` / `removeSnapshotCallback` run a callback on every published snapshot.
+- Opening a window or a `VideoRenderer` where VTK cannot create an OpenGL 3.2 context (e.g. Windows without a GPU driver) raises a `RuntimeError` instead of crashing.
 - `VideoWriter` no longer uses Qt: it takes `VideoFrame`s (RGB or RGBA, either row order), saves them as PNGs, and encodes them with ffmpeg in `finish()`.
 - Python: `visualizer.WindowMode` and `Visualizer(..., window_mode=...)`. `spacetime.visualizer` always exists.
 - The prebuilt wheels include the visualizer, built against the pip `vtk` wheel (`vtk==9.7.2`), which they depend on. On Linux they are built with libstdc++'s old string ABI, as that `vtk` is.

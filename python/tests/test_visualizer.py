@@ -188,12 +188,22 @@ def test_joints_and_end_effectors_of_any_robot_prior_register(kind):
         vis.addPrior(ee.endEffectorPrior())
 
 
+# What spacetime raises where VTK cannot render (see Scene::attachRenderWindow and VideoRenderer::open).
+NO_OPENGL = "cannot create an OpenGL 3.2 context"
+
+
+def skip_if_cannot_render(error):
+    """Skips the test if `error` says VTK cannot render here (no OpenGL 3.2, or an X-only VTK without a display)."""
+    if NO_OPENGL in str(error) or "renders through X only" in str(error):
+        pytest.skip(str(error))
+
+
 WINDOW_SCRIPT = """
 import sys, threading
 sys.path.insert(0, sys.argv[2])
+from conftest import batch_estimator, make_wnoa_robot  # first: loads a test OpenGL, if any (see conftest)
 import spacetime as st
 from spacetime import visualizer
-from conftest import batch_estimator, make_wnoa_robot
 
 _, prior = make_wnoa_robot()
 estimator = batch_estimator()
@@ -237,6 +247,8 @@ def test_session_runs_the_window_until_it_is_closed(host_mode, tmp_path):
     tests = os.path.dirname(os.path.abspath(__file__))
     result = subprocess.run([sys.executable, str(script), host_mode, tests], capture_output=True, text=True, timeout=120,
                             env=os.environ)
+    if NO_OPENGL in result.stderr:
+        pytest.skip(NO_OPENGL)
     assert "WINDOW-OK" in result.stdout, result.stdout[-2000:] + result.stderr[-2000:]
     assert result.returncode == 0, result.stderr[-2000:]
 
@@ -295,8 +307,7 @@ def test_session_renders_one_video_frame_per_estimation_tick(tmp_path):
     try:
         session.start(estimator, video)
     except RuntimeError as error:
-        if "renders through X only" in str(error):
-            pytest.skip(str(error))
+        skip_if_cannot_render(error)
         raise
     with pytest.raises(RuntimeError):  # registration ends when the session opens it
         video.addPrior(prior)
@@ -327,8 +338,7 @@ def test_renderer_opens_and_closes_before_rendering(tmp_path):
     try:
         session.start(estimator, video)
     except RuntimeError as error:
-        if "renders through X only" in str(error):
-            pytest.skip(str(error))
+        skip_if_cannot_render(error)
         raise
     video.requestClose()
     session.join()

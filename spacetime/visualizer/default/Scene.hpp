@@ -209,7 +209,7 @@ namespace Spacetime::Visualization::Default
         static std::optional<double> tickTime(double start, double end, double period, std::size_t k);
 
     protected:
-        /// Sets the render window the scene is drawn into (once, before initScene).
+        /// Sets the render window the scene is drawn into (once, before initScene). Throws std::runtime_error if VTK cannot create an OpenGL 3.2 context here (rendering would crash).
         void attachRenderWindow(vtkSmartPointer<vtkRenderWindow> window);
         /// Sets the background, lights, optional world frame, and the initial camera (does not render). (A floor is a GroundPlane the program adds.)
         void initScene();

@@ -113,3 +113,5 @@ environment = { CMAKE_PREFIX_PATH = "C:/spacetime-deps/install", SKBUILD_CMAKE_D
 # Bundles gtsam.dll and jsoncpp.dll (one copy, shared by gtsam's module and _spacetime); not the
 # pip vtk wheel's DLLs (see ci/repair_wheel.py).
 repair-wheel-command = "python {project}/ci/repair_wheel.py {wheel} {dest_dir}"
+# The runners have no GPU: VTK renders through Mesa's software OpenGL, which python/tests/conftest.py loads.
+before-test = "python {project}/ci/install_test_opengl_windows.py"
