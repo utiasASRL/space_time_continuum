@@ -3,7 +3,7 @@
 #   --python  Also build the Python bindings (python/) and pip-install the spacetime package into the
 #             current Python environment: the python3 (or python) first on PATH, e.g. an activated venv,
 #             conda or pyenv environment. Set $PYTHON to use another interpreter.
-#   -D...     Passed on to cmake, e.g. -DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.0/gcc_64 for a Qt (or VTK, GTSAM)
+#   -D...     Passed on to cmake, e.g. -DCMAKE_PREFIX_PATH=$HOME/vtk-9.7 for a VTK (or GTSAM)
 #             installed outside the default search path, or -DMarchNative=OFF.
 
 python_flags=(-DPython=OFF)
@@ -30,7 +30,7 @@ fi
 
 mkdir -p build
 cd build
-cmake -DDebug=OFF -DVisualizer=ON -DBuildTests=ON -DMarchNative=ON -DInterfaceROS2=ON "${python_flags[@]}" "${cmake_flags[@]}" .. || exit 1
+cmake -DDebug=OFF -DBuildTests=ON -DMarchNative=ON -DInterfaceROS2=ON "${python_flags[@]}" "${cmake_flags[@]}" .. || exit 1
 
 # One job per core (nproc: Linux and Git Bash; sysctl: macOS). --config: multi-config generators (Visual Studio, Xcode).
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)

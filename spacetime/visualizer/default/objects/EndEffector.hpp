@@ -14,7 +14,7 @@
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/joint_models/EndEffector.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
@@ -94,14 +94,14 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Adds the (initially hidden) frame, binds its visibility toggle (if set) and, offline, T for temporal interpolation.
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             initActors(visualizer.frameMapper(kCylinderRadius, axis_length));
             visualizer.addActor(mp_axes);
             bindVisibilityToggle(visualizer, info(true));
             // Temporal interpolation, as the robot views bind it (offline only; T toggles them together).
             if (!visualizer.isOnline())
-                visualizer.bindToggleShortcut(Qt::Key_T, [this]()
+                visualizer.bindToggleShortcut(Key::T, [this]()
                                               { toggleTemporalInterpolation(); }, [this]()
                                               { return temporalInterpolationEnabled(); }, "Toggle " + info(true) + " temporal interpolation");
         }

@@ -1,9 +1,10 @@
 /**
  * @file VisualizerHost.hpp
- * @brief Hosts the default (Qt/VTK) visualizer: owns the QApplication, the Visualizer window and
- *        every view, and runs its event loop. Every Qt object is created, used and destroyed
- *        on one thread, the GUI thread; other threads talk to it through this class. It is an
- *        Interface::Viewer, so a session runs it: `session.start(estimator, host); session.join();`.
+ * @brief Hosts the default visualizer: owns the Visualizer window and every view, and runs its
+ *        event loop. Every VTK object of the window is created, used and destroyed on one
+ *        thread, the GUI thread; other threads talk to it through this class (requests from
+ *        them are picked up on the GUI thread's next timer tick). It is an Interface::Viewer, so
+ *        a session runs it: `session.start(estimator, host); session.join();`.
  *
  *        Where the GUI thread is (HostMode):
  *        - WorkerThread (the default on Linux): a thread of its own, which lowers its priority
@@ -34,14 +35,11 @@
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/interface/Viewer.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
-
-class QApplication;
+#include <spacetime/visualizer/default/Visualizer.hpp>
 
 namespace Spacetime::Visualization::Default
 {
-    class Visualizer;
-
-    /// Where a VisualizerHost runs Qt (see the file comment).
+    /// Where a VisualizerHost runs its window (see the file comment).
     enum class HostMode
     {
         WorkerThread,  ///< A thread of the host's own, lowered in priority for good.
@@ -60,28 +58,28 @@ namespace Spacetime::Visualization::Default
 
         /**
          * @brief Stores what open() needs; creates nothing yet.
-         * @param argc, argv Passed to QApplication; must outlive this object (e.g. main's).
          * @param options, output_path Passed to the Visualizer (see its constructor);
          *        `options.online` is isOnline().
          * @param build Run once on the GUI thread by open(), after the Visualizer is built.
          * @param mode Where the GUI thread is (see HostMode).
          * @param nice_delta How much the GUI thread is lowered (see
          *        Interface::Standalone::lowerCurrentThreadPriority).
+         * @param window On the screen, or offscreen (e.g. tests without a display).
          */
-        VisualizerHost(int &argc, char **argv, VisualizerOptions options, std::string output_path, BuildFn build,
-                       HostMode mode = defaultHostMode(), int nice_delta = 10);
+        VisualizerHost(VisualizerOptions options, std::string output_path, BuildFn build,
+                       HostMode mode = defaultHostMode(), int nice_delta = 10, WindowMode window = WindowMode::OnScreen);
 
         /// Closes the window (if open) and, in WorkerThread mode, joins the thread. Destroy it on the thread that called open().
         ~VisualizerHost() override;
 
         /**
-         * @brief Creates the QApplication and the Visualizer on the GUI thread, and runs `build`
+         * @brief Creates the Visualizer (and its window, not shown yet) on the GUI thread, and runs `build`
          *        there; returns once that is done.
          * @param on_closed Called on the GUI thread once the host is done, for whatever reason
          *        (the user quit or closed the window, requestClose(), or `build` throwing), e.g.
          *        to stop the estimator.
          * @throws std::logic_error if already opened, or (macOS, CallingThread) off the main
-         *         thread; whatever `build` (or the QApplication's or Visualizer's construction)
+         *         thread; whatever `build` (or the Visualizer's construction)
          *         threw, after which the host is done.
          */
         void open(ClosedCallback on_closed = nullptr);
@@ -127,17 +125,15 @@ namespace Spacetime::Visualization::Default
         };
 
         // Constructor arguments.
-        int &m_argc;
-        char **m_argv;
         VisualizerOptions m_options;
         std::string m_output_path;
         BuildFn m_build;
         HostMode m_mode;
         int m_nice_delta;
+        WindowMode m_window;
         ClosedCallback m_on_closed; ///< Set by open().
 
-        // Qt objects, only touched on the GUI thread.
-        std::unique_ptr<QApplication> mp_application;
+        // The window, only touched on the GUI thread.
         std::unique_ptr<Visualizer> mp_visualizer;
 
         /// Guards every field below.
@@ -150,16 +146,15 @@ namespace Spacetime::Visualization::Default
         bool m_quit_requested = false; ///< Set by requestClose().
         std::optional<Playback> m_playback;
         std::exception_ptr m_build_error; ///< What construction threw, rethrown by open().
-        QApplication *mp_app = nullptr;   ///< Set while the event loop can receive a quit.
         int m_exit_code = 0;
 
         std::thread m_thread; ///< WorkerThread mode: the GUI thread.
 
-        /// Creates the QApplication and the Visualizer and runs `build`; records any error and marks the host ready.
+        /// Creates the Visualizer and runs `build`; records any error and marks the host ready.
         void construct();
         /// Shows the window and runs the event loop over `playback`; returns its exit code.
         int runEventLoop(Playback playback);
-        /// Destroys the Qt objects and calls on_closed (once).
+        /// Destroys the window and calls on_closed (once).
         void teardown();
         /// WorkerThread mode: the thread's body.
         void workerMain();

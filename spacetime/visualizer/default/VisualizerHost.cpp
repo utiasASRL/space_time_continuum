@@ -1,12 +1,7 @@
 #include <stdexcept>
 
-#include <QApplication>
-#include <QMetaObject>
-
 #if defined(__APPLE__)
 #include <pthread.h>
-#include <QSurfaceFormat>
-#include <QVTKOpenGLNativeWidget.h>
 #endif
 
 #include "VisualizerHost.hpp"
@@ -25,10 +20,10 @@ namespace Spacetime::Visualization::Default
 #endif
     }
 
-    VisualizerHost::VisualizerHost(int &argc, char **argv, VisualizerOptions options, std::string output_path, BuildFn build,
-                                   HostMode mode, int nice_delta)
-        : m_argc(argc), m_argv(argv), m_options(std::move(options)), m_output_path(std::move(output_path)), m_build(std::move(build)),
-          m_mode(mode), m_nice_delta(nice_delta) {}
+    VisualizerHost::VisualizerHost(VisualizerOptions options, std::string output_path, BuildFn build, HostMode mode, int nice_delta,
+                                   WindowMode window)
+        : m_options(std::move(options)), m_output_path(std::move(output_path)), m_build(std::move(build)),
+          m_mode(mode), m_nice_delta(nice_delta), m_window(window) {}
 
     VisualizerHost::~VisualizerHost()
     {
@@ -111,13 +106,9 @@ namespace Spacetime::Visualization::Default
     void VisualizerHost::requestClose()
     {
         {
+            // Picked up on the GUI thread by the window's next tick (see construct), or by run().
             std::lock_guard<std::mutex> lock(m_mutex);
             m_quit_requested = true;
-            // Queued, so it also lands if the event loop has not started yet: QCoreApplication::quit()
-            // does nothing outside a running loop, but a posted call runs once exec() does.
-            if (mp_app)
-                QMetaObject::invokeMethod(mp_app, []()
-                                          { QCoreApplication::quit(); }, Qt::QueuedConnection);
         }
         m_changed.notify_all();
     }
@@ -170,21 +161,22 @@ namespace Spacetime::Visualization::Default
     {
         try
         {
-#if defined(__APPLE__)
-            // VTK renders through an OpenGL 3.2 core profile, which macOS only provides when asked for
-            // up front (elsewhere the default context already offers it).
-            QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
-#endif
-            mp_application = std::make_unique<QApplication>(m_argc, m_argv);
-            mp_visualizer = std::make_unique<Visualizer>(m_options, m_output_path);
-            m_build(*mp_visualizer);
+            mp_visualizer = std::make_unique<Visualizer>(m_options, m_output_path, m_window);
+            // requestClose() from any thread: quit on the GUI thread's next tick.
+            mp_visualizer->addTickCallback([this]()
+                                           {
+                bool quit;
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    quit = m_quit_requested;
+                }
+                if (quit)
+                    mp_visualizer->quit(); });
+            if (m_build)
+                m_build(*mp_visualizer);
 
             std::lock_guard<std::mutex> lock(m_mutex);
             m_ready = true;
-            mp_app = mp_application.get();
-            if (m_quit_requested) // asked before mp_app could receive it
-                QMetaObject::invokeMethod(mp_app, []()
-                                          { QCoreApplication::quit(); }, Qt::QueuedConnection);
         }
         catch (...)
         {
@@ -201,7 +193,7 @@ namespace Spacetime::Visualization::Default
         if (playback.live_time_source)
             mp_visualizer->setLiveTimeSource(std::move(playback.live_time_source));
         mp_visualizer->show();
-        return mp_application->exec();
+        return mp_visualizer->exec();
     }
 
     void VisualizerHost::teardown()
@@ -212,12 +204,10 @@ namespace Spacetime::Visualization::Default
             if (!m_opened || m_done)
                 return;
             m_done = true;
-            mp_app = nullptr; // the application is about to be destroyed
             on_closed = std::move(m_on_closed);
         }
         m_changed.notify_all();
         mp_visualizer.reset();
-        mp_application.reset();
         if (on_closed)
             on_closed();
     }

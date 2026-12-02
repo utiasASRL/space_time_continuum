@@ -11,7 +11,7 @@
  * so its tip points along +x. Robot B stands upright further along +x, its mid-point 3 cm
  * past A's tip along A's tip tangent. Everything is hard-coded; no configuration file.
  *
- * Usage: robot_joining [--headless] [--output <dir>]
+ * Usage: robot_joining [--headless] [--output <dir>] [--video <file>]
  */
 
 #include <cmath>

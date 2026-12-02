@@ -2,14 +2,6 @@
 #include <limits>
 #include <memory>
 
-#include <QColor>
-#include <QApplication>
-#include <QCoreApplication>
-#include <QMouseEvent>
-#include <QWheelEvent>
-#include <QImage>
-#include <QLabel>
-#include <QSize>
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
@@ -23,10 +15,16 @@
 #include <spacetime/visualizer/default/objects/PlotPanel.hpp>
 #include <spacetime/visualizer/default/objects/PlotWidget.hpp>
 
+#include "OverlayRender.hpp"
+
 namespace Spacetime
 {
     using namespace Visualization;
     using namespace Visualization::Default;
+    using VisualizerTests::canRender;
+    using VisualizerTests::hasColor;
+    using VisualizerTests::hasInk;
+    using VisualizerTests::renderOverlay;
 
     static_assert(IsVisualizable<PlotWidget<Priors::WNOA::Node<gtsam::Pose3>>>);
     static_assert(IsVisualizableWithToggle<PlotWidget<Priors::WNOA::Node<gtsam::Pose3>>>);
@@ -36,172 +34,107 @@ namespace Spacetime
     namespace
     {
         constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-        const QSize kSize(400, 200);
+        const Size kSize{400, 200};
 
-        /// Whether any pixel of `image` differs from white.
-        bool hasInk(const QImage &image)
+        /// One plot painted alone (see paintPlot), as an RGB frame of kSize.
+        vtkSmartPointer<vtkImageData> renderPlot(const PlotSeries &series, const std::vector<double> &gt_x, const std::vector<double> &gt_y,
+                                                 const std::string &title, Color color, double marker_x = kNaN,
+                                                 const std::optional<PlotRange> &range = std::nullopt)
         {
-            for (int y = 0; y < image.height(); y++)
-                for (int x = 0; x < image.width(); x++)
-                    if (image.pixelColor(x, y) != QColor(Qt::white))
-                        return true;
-            return false;
+            return renderOverlay(kSize, [&](Canvas &canvas)
+                                 { paintPlot(canvas, Point{0, 0}, series, gt_x, gt_y, title, color, kSize, marker_x, range); });
         }
 
-        /// Whether `image` contains a pixel close to `color`.
-        bool hasColor(const QImage &image, const QColor &color)
-        {
-            for (int y = 0; y < image.height(); y++)
-                for (int x = 0; x < image.width(); x++)
-                {
-                    const QColor c = image.pixelColor(x, y);
-                    if (std::abs(c.red() - color.red()) < 30 && std::abs(c.green() - color.green()) < 30 && std::abs(c.blue() - color.blue()) < 30)
-                        return true;
-                }
-            return false;
-        }
-
-        /**
-         * @brief Owns the one offscreen QApplication the widget tests share, and destroys it
-         *        once every test has run, while main() is still running. A function-static
-         *        QApplication would instead be destroyed by the exit handlers, after Qt's own
-         *        global state (e.g. its input-device registry), and crash the process on exit.
-         */
-        class QtApplicationEnvironment : public ::testing::Environment
-        {
-        public:
-            void TearDown() override { s_app.reset(); }
-
-            /// Creates the application on first use (only the tests needing it pay for it).
-            static void ensure()
-            {
-                if (QCoreApplication::instance())
-                    return;
-                qputenv("QT_QPA_PLATFORM", "offscreen");
-                s_app = std::make_unique<QApplication>(s_argc, s_argv);
-            }
-
-        private:
-            static inline int s_argc = 1;
-            static inline char s_name[] = "tests";
-            static inline char *s_argv[] = {s_name, nullptr};
-            static inline std::unique_ptr<QApplication> s_app;
-        };
-        // Registered before main(), so gtest tears it down after the last test.
-        [[maybe_unused]] ::testing::Environment *const qt_application_environment =
-            ::testing::AddGlobalTestEnvironment(new QtApplicationEnvironment);
-
-        /// Text rendering and widgets need a QApplication; one offscreen instance serves every test.
-        void ensureApplication() { QtApplicationEnvironment::ensure(); }
-
-        class PlotRendering : public ::testing::Test
+        class PlotRenderingTest : public ::testing::Test
         {
         protected:
-            static void SetUpTestSuite() { ensureApplication(); }
+            void SetUp() override
+            {
+                if (!canRender())
+                    GTEST_SKIP() << "VTK renders through X only, and there is no display";
+            }
         };
 
         class PlotViewTest : public ::testing::Test
         {
         protected:
-            static void SetUpTestSuite() { ensureApplication(); }
-
             void SetUp() override
             {
                 PlotView::Content content;
                 content.series = PlotSeries{{0.0, 1.0, 2.0}, {0.0, 1.0, 0.5}, {kNaN, kNaN, kNaN}, {kNaN, kNaN, kNaN}};
                 content.title = "test";
-                content.color = Qt::red;
+                content.color = Color{255, 0, 0, 255};
                 content.size = kSize;
                 view.setContent(content);
                 fit = *fitRange(content.series, {}, {});
                 area = plotArea(kSize);
             }
 
-            /// Sends a one-notch wheel event (up = zoom in) at `position`; returns whether it was accepted.
-            bool wheel(QPoint position, int notches = 1)
-            {
-                QWheelEvent event(position, position, QPoint(), QPoint(0, 120 * notches), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-                QCoreApplication::sendEvent(&view, &event);
-                return event.isAccepted();
-            }
-
-            void mouse(QEvent::Type type, QPoint position, Qt::MouseButton button, Qt::MouseButtons buttons)
-            {
-                QMouseEvent event(type, position, position, button, buttons, Qt::NoModifier);
-                QCoreApplication::sendEvent(&view, &event);
-            }
+            Point center() const { return Point{area.x + area.width / 2, area.y + area.height / 2}; }
 
             static double xSpan(const PlotRange &r) { return r.x_max - r.x_min; }
             static double ySpan(const PlotRange &r) { return r.y_max - r.y_min; }
 
             PlotView view;
             PlotRange fit{};
-            QRect area;
+            Rect area;
         };
     } // namespace
 
-    TEST_F(PlotRendering, EmptySeriesRendersPlaceholderAtTheRequestedSize)
+    TEST_F(PlotRenderingTest, EmptySeriesRendersAPlaceholder)
     {
-        const QImage image = renderPlot(PlotSeries{}, {}, {}, "empty", Qt::red, kSize);
-        EXPECT_EQ(image.size(), kSize);
+        const auto image = renderPlot(PlotSeries{}, {}, {}, "empty", Color{255, 0, 0, 255});
         EXPECT_TRUE(hasInk(image)); // the "No data available" text
-        EXPECT_FALSE(hasColor(image, Qt::red));
+        EXPECT_FALSE(hasColor(image, 255, 0, 0));
     }
 
-    TEST_F(PlotRendering, ConstantSeriesIsDrawnInItsColor)
+    TEST_F(PlotRenderingTest, ConstantSeriesIsDrawnInItsColor)
     {
         PlotSeries series{{0.0, 1.0, 2.0}, {5.0, 5.0, 5.0}, {kNaN, kNaN, kNaN}, {kNaN, kNaN, kNaN}};
-        const QImage image = renderPlot(series, {}, {}, "constant", QColor(0, 0, 255), kSize);
-        EXPECT_TRUE(hasColor(image, QColor(0, 0, 255)));
+        EXPECT_TRUE(hasColor(renderPlot(series, {}, {}, "constant", Color{0, 0, 255, 255}), 0, 0, 255));
     }
 
-    TEST_F(PlotRendering, PartialNaNBoundsAndGroundTruthAreHandled)
+    TEST_F(PlotRenderingTest, PartialNaNBoundsAndGroundTruthAreHandled)
     {
         PlotSeries series{{0.0, 1.0, 2.0}, {0.0, 1.0, 0.5}, {-1.0, kNaN, 0.0}, {1.0, kNaN, 1.0}};
         const std::vector<double> gt_x{0.5, 1.5, 3.0};
         const std::vector<double> gt_y{0.2, kNaN, 0.4};
-        const QImage image = renderPlot(series, gt_x, gt_y, "bounds", QColor(255, 0, 0), kSize, /*marker_x=*/1.0);
-        EXPECT_EQ(image.size(), kSize);
-        EXPECT_TRUE(hasColor(image, QColor(255, 0, 0)));
+        EXPECT_TRUE(hasColor(renderPlot(series, gt_x, gt_y, "bounds", Color{255, 0, 0, 255}, /*marker_x=*/1.0), 255, 0, 0));
     }
 
-    TEST_F(PlotRendering, GroundTruthOnlyIsPlotted)
-    {
-        const QImage image = renderPlot(PlotSeries{}, {0.0, 1.0}, {1.0, 2.0}, "gt", Qt::red, kSize);
-        const QImage placeholder = renderPlot(PlotSeries{}, {}, {}, "gt", Qt::red, kSize);
-        EXPECT_NE(image, placeholder); // axes and dots, not the "No data available" placeholder
-    }
-
-    TEST_F(PlotRendering, DegenerateSizeIsClampedToAMinimum)
-    {
-        const QImage image = renderPlot(PlotSeries{}, {}, {}, "tiny", Qt::red, QSize(0, -5));
-        EXPECT_GT(image.width(), 0);
-        EXPECT_GT(image.height(), 0);
-    }
-
-    TEST_F(PlotRendering, PlotAreaRegionsAreTheAxesAndTheInterior)
-    {
-        const QRect area = plotArea(kSize);
-        EXPECT_TRUE(QRect(QPoint(0, 0), kSize).contains(area));
-        EXPECT_EQ(regionAt(area.center(), kSize), PlotRegion::Plot);
-        EXPECT_EQ(regionAt(QPoint(area.left() - 5, area.center().y()), kSize), PlotRegion::YAxis);
-        EXPECT_EQ(regionAt(QPoint(area.center().x(), area.bottom() + 5), kSize), PlotRegion::XAxis);
-        EXPECT_EQ(regionAt(QPoint(area.center().x(), 1), kSize), PlotRegion::Outside); // title strip
-        EXPECT_EQ(regionAt(QPoint(area.left() - 5, area.bottom() + 5), kSize), PlotRegion::Outside); // corner
-    }
-
-    TEST_F(PlotRendering, ExplicitRangeReplacesTheFittedOne)
+    TEST_F(PlotRenderingTest, ExplicitRangeReplacesTheFittedOne)
     {
         PlotSeries series{{0.0, 1.0, 2.0}, {0.0, 1.0, 0.5}, {kNaN, kNaN, kNaN}, {kNaN, kNaN, kNaN}};
-        const QImage fitted = renderPlot(series, {}, {}, "range", QColor(0, 0, 255), kSize);
-        const QImage away = renderPlot(series, {}, {}, "range", QColor(0, 0, 255), kSize, kNaN, PlotRange{100.0, 101.0, 100.0, 101.0});
-        EXPECT_TRUE(hasColor(fitted, QColor(0, 0, 255)));
-        EXPECT_FALSE(hasColor(away, QColor(0, 0, 255))); // the data lies outside the view
+        EXPECT_TRUE(hasColor(renderPlot(series, {}, {}, "range", Color{0, 0, 255, 255}), 0, 0, 255));
+        EXPECT_FALSE(hasColor(renderPlot(series, {}, {}, "range", Color{0, 0, 255, 255}, kNaN, PlotRange{100.0, 101.0, 100.0, 101.0}), 0, 0, 255))
+            << "the data lies outside the view";
+    }
+
+    TEST(PlotRendering, DegenerateSizeIsClampedToAMinimum)
+    {
+        const Size size = clampedPlotSize(Size{0, -5});
+        EXPECT_EQ(size.width, 100);
+        EXPECT_EQ(size.height, 60);
+    }
+
+    TEST(PlotRendering, PlotAreaRegionsAreTheAxesAndTheInterior)
+    {
+        const Rect area = plotArea(kSize);
+        EXPECT_GE(area.left(), 0);
+        EXPECT_GE(area.top(), 0);
+        EXPECT_LT(area.right(), kSize.width);
+        EXPECT_LT(area.bottom(), kSize.height);
+        const Point center{area.x + area.width / 2, area.y + area.height / 2};
+        EXPECT_EQ(regionAt(center, kSize), PlotRegion::Plot);
+        EXPECT_EQ(regionAt(Point{area.left() - 5, center.y}, kSize), PlotRegion::YAxis);
+        EXPECT_EQ(regionAt(Point{center.x, area.bottom() + 5}, kSize), PlotRegion::XAxis);
+        EXPECT_EQ(regionAt(Point{center.x, 1}, kSize), PlotRegion::Outside);                  // title strip
+        EXPECT_EQ(regionAt(Point{area.left() - 5, area.bottom() + 5}, kSize), PlotRegion::Outside); // corner
     }
 
     TEST_F(PlotViewTest, WheelInsideZoomsBothAxes)
     {
-        EXPECT_TRUE(wheel(area.center()));
+        EXPECT_TRUE(view.wheel(center(), 1.0));
         ASSERT_TRUE(view.view().has_value());
         EXPECT_LT(xSpan(*view.view()), xSpan(fit));
         EXPECT_LT(ySpan(*view.view()), ySpan(fit));
@@ -210,7 +143,7 @@ namespace Spacetime
 
     TEST_F(PlotViewTest, WheelOnTheYAxisZoomsOnlyVertically)
     {
-        EXPECT_TRUE(wheel(QPoint(area.left() - 5, area.center().y())));
+        EXPECT_TRUE(view.wheel(Point{area.left() - 5, center().y}, 1.0));
         ASSERT_TRUE(view.view().has_value());
         EXPECT_DOUBLE_EQ(view.view()->x_min, fit.x_min);
         EXPECT_DOUBLE_EQ(view.view()->x_max, fit.x_max);
@@ -219,7 +152,7 @@ namespace Spacetime
 
     TEST_F(PlotViewTest, WheelOnTheXAxisZoomsOnlyHorizontally)
     {
-        EXPECT_TRUE(wheel(QPoint(area.center().x(), area.bottom() + 5), -1)); // zoom out
+        EXPECT_TRUE(view.wheel(Point{center().x, area.bottom() + 5}, -1.0)); // zoom out
         ASSERT_TRUE(view.view().has_value());
         EXPECT_GT(xSpan(*view.view()), xSpan(fit));
         EXPECT_DOUBLE_EQ(view.view()->y_min, fit.y_min);
@@ -228,29 +161,30 @@ namespace Spacetime
 
     TEST_F(PlotViewTest, WheelOutsideTheAxesIsLeftForThePanelToScroll)
     {
-        EXPECT_FALSE(wheel(QPoint(area.center().x(), 1)));
+        EXPECT_FALSE(view.wheel(Point{center().x, 1}, 1.0));
         EXPECT_FALSE(view.view().has_value());
     }
 
     TEST_F(PlotViewTest, DragInsidePansBothAxes)
     {
-        const QPoint start = area.center();
-        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
-        mouse(QEvent::MouseMove, start + QPoint(40, 20), Qt::NoButton, Qt::LeftButton);
-        mouse(QEvent::MouseButtonRelease, start + QPoint(40, 20), Qt::LeftButton, Qt::NoButton);
+        const Point start = center();
+        ASSERT_TRUE(view.press(start));
+        view.move(Point{start.x + 40, start.y + 20});
+        view.release();
         ASSERT_TRUE(view.view().has_value());
         // Content follows the cursor: dragging right/down shows earlier x and larger y.
-        EXPECT_NEAR(view.view()->x_min, fit.x_min - 40.0 * xSpan(fit) / area.width(), 1e-9);
-        EXPECT_NEAR(view.view()->y_min, fit.y_min + 20.0 * ySpan(fit) / area.height(), 1e-9);
+        EXPECT_NEAR(view.view()->x_min, fit.x_min - 40.0 * xSpan(fit) / area.width, 1e-9);
+        EXPECT_NEAR(view.view()->y_min, fit.y_min + 20.0 * ySpan(fit) / area.height, 1e-9);
         EXPECT_NEAR(xSpan(*view.view()), xSpan(fit), 1e-12);
+        EXPECT_FALSE(view.dragging());
     }
 
     TEST_F(PlotViewTest, DragOnAnAxisPansOnlyThatAxis)
     {
-        const QPoint start(area.center().x(), area.bottom() + 5);
-        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
-        mouse(QEvent::MouseMove, start + QPoint(30, 30), Qt::NoButton, Qt::LeftButton);
-        mouse(QEvent::MouseButtonRelease, start + QPoint(30, 30), Qt::LeftButton, Qt::NoButton);
+        const Point start{center().x, area.bottom() + 5};
+        ASSERT_TRUE(view.press(start));
+        view.move(Point{start.x + 30, start.y + 30});
+        view.release();
         ASSERT_TRUE(view.view().has_value());
         EXPECT_LT(view.view()->x_min, fit.x_min);
         EXPECT_DOUBLE_EQ(view.view()->y_min, fit.y_min);
@@ -258,7 +192,7 @@ namespace Spacetime
 
     TEST_F(PlotViewTest, ViewSurvivesNewContentUntilReset)
     {
-        wheel(area.center());
+        view.wheel(center(), 1.0);
         const PlotRange zoomed = *view.view();
         PlotView::Content content;
         content.series = PlotSeries{{0.0, 5.0}, {3.0, 4.0}, {kNaN, kNaN}, {kNaN, kNaN}};
@@ -277,14 +211,13 @@ namespace Spacetime
         PlotView::Content content;
         content.size = kSize;
         empty.setContent(content);
-        QWheelEvent event(area.center(), area.center(), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-        QCoreApplication::sendEvent(&empty, &event);
+        EXPECT_FALSE(empty.wheel(center(), 1.0));
         EXPECT_FALSE(empty.view().has_value());
     }
 
     TEST_F(PlotViewTest, PanelResetsEveryPlotsView)
     {
-        PlotPanel panel(nullptr, {});
+        PlotPanel panel({});
         panel.setGroups({{"a", 2}, {"b", 1}});
         PlotView::Content content;
         content.series = PlotSeries{{0.0, 1.0}, {0.0, 1.0}, {kNaN, kNaN}, {kNaN, kNaN}};
@@ -294,8 +227,7 @@ namespace Spacetime
         ASSERT_NE(panel.plot(1, 0), nullptr);
         EXPECT_EQ(panel.plot(2, 0), nullptr);
 
-        QWheelEvent event(area.center(), area.center(), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-        QCoreApplication::sendEvent(panel.plot(1, 0), &event);
+        ASSERT_TRUE(panel.plot(1, 0)->wheel(center(), 1.0));
         ASSERT_TRUE(panel.plot(1, 0)->view().has_value());
 
         panel.resetViews();
@@ -303,39 +235,89 @@ namespace Spacetime
         EXPECT_FALSE(panel.plot(1, 0)->view().has_value());
     }
 
-    // The InfoWidget tests live here to share this file's QApplication (one per process).
-    class InfoWidgetTest : public ::testing::Test
+    // The panel routes the mouse: the mode button, a plot's pan and zoom, and scrolling elsewhere.
+    TEST(PlotPanel, RoutesTheMouseToTheButtonThePlotsAndTheScroll)
     {
-    protected:
-        static void SetUpTestSuite() { ensureApplication(); }
+        int clicks = 0;
+        PlotPanel panel([&clicks]()
+                        { clicks++; });
+        panel.setVisible(true);
+        panel.setGeometry(Rect{100, 50, 500, 400});
+        panel.setGroups({{"a", 3}, {"b", 3}});
+        PlotView::Content content;
+        content.series = PlotSeries{{0.0, 1.0}, {0.0, 1.0}, {kNaN, kNaN}, {kNaN, kNaN}};
+        content.size = panel.plotSize();
+        for (std::size_t g = 0; g < 2; g++)
+            for (std::size_t c = 0; c < 3; c++)
+                panel.setPlot(g, c, content);
+        EXPECT_TRUE(panel.takesMouseAt(150, 60));
+        EXPECT_FALSE(panel.takesMouseAt(50, 60));
 
-        QLabel *content() const { return qobject_cast<QLabel *>(widget.widget()); }
+        // The mode button is at the top.
+        EXPECT_FALSE(panel.mousePress(350, 50 + 15)); // pressed, nothing to drag
+        EXPECT_EQ(clicks, 1);
 
-        InfoWidget widget;
-        int value = 1;
-    };
+        // A plot: find the first one, and pan it.
+        int y = 50;
+        while (y < 450 && panel.itemAt(350, y).kind != PlotPanel::Item::Kind::Plot)
+            y++;
+        const PlotPanel::Item item = panel.itemAt(350, y + panel.plotSize().height / 2);
+        ASSERT_EQ(item.kind, PlotPanel::Item::Kind::Plot);
+        EXPECT_EQ(item.group, 0u);
+        EXPECT_EQ(item.component, 0u);
+        const int cx = item.rect.x + item.rect.width / 2, cy = item.rect.y + item.rect.height / 2;
+        ASSERT_TRUE(panel.mousePress(cx, cy));
+        panel.mouseMove(cx + 30, cy);
+        panel.mouseRelease(cx + 30, cy);
+        EXPECT_TRUE(panel.plot(0, 0)->view().has_value());
 
-    TEST_F(InfoWidgetTest, RefreshShowsChangedValues)
-    {
-        widget.addLabel("Value", [this]() { return std::to_string(value); });
-        ASSERT_NE(content(), nullptr);
-        EXPECT_TRUE(content()->text().contains("Value: 1"));
-        value = 2;
-        widget.refresh();
-        EXPECT_TRUE(content()->text().contains("Value: 2"));
+        // A wheel turn over the filter line scrolls; six plots do not fit, so it moves.
+        panel.wheel(350, 50 + 50, -1.0);
+        EXPECT_GT(panel.scrollOffset(), 0);
+        panel.wheel(350, 50 + 50, 100.0);
+        EXPECT_EQ(panel.scrollOffset(), 0);
     }
 
-    TEST_F(InfoWidgetTest, RefreshWithUnchangedValuesLeavesTheContentAlone)
+    TEST(InfoWidget, RefreshShowsChangedValuesAndBreaksLines)
     {
-        widget.addLabel("Value", [this]() { return std::to_string(value); });
-        const QSize fitted = content()->size();
-        content()->resize(1, 1); // a marker: only a re-layout (adjustSize) would undo it
-        widget.refresh();
-        EXPECT_EQ(content()->size(), QSize(1, 1)) << "an unchanged panel must not be re-laid out every frame";
-
+        InfoWidget widget;
+        int value = 1;
+        widget.addHeader("Header");
+        widget.addLabel("Value", [&value]()
+                        { return std::to_string(value); });
+        widget.addLabel("Split", []()
+                        { return std::string("<br>a<br>b"); });
+        EXPECT_EQ(widget.lines(), (std::vector<std::string>{"Header", "Value: 1", "Split: ", "a", "b"}));
         value = 2;
         widget.refresh();
-        EXPECT_EQ(content()->size(), fitted) << "a changed panel is re-laid out to fit";
+        EXPECT_EQ(widget.lines()[1], "Value: 2");
+    }
+
+    TEST(InfoWidget, ScrollsWhenTheTextDoesNotFit)
+    {
+        InfoWidget widget;
+        widget.setVisible(true);
+        for (int i = 0; i < 40; i++)
+            widget.addLabel("Row " + std::to_string(i));
+        widget.setGeometry(Rect{10, 10, 340, 120});
+        EXPECT_TRUE(widget.takesMouseAt(20, 20));
+        widget.wheel(20, 20, -2.0);
+        EXPECT_EQ(widget.scrollOffset(), 6);
+        widget.wheel(20, 20, 10.0);
+        EXPECT_EQ(widget.scrollOffset(), 0);
+    }
+
+    TEST_F(PlotRenderingTest, InfoWidgetDrawsItsTextOnADarkBackground)
+    {
+        InfoWidget widget;
+        widget.setVisible(true);
+        widget.addLabel("Value: 1");
+        const auto image = renderOverlay(Size{360, 80}, [&](Canvas &canvas)
+                                         {
+            widget.setGeometry(Rect{10, 10, 340, 60});
+            widget.paint(canvas); });
+        EXPECT_EQ(VisualizerTests::pixel(image, 5, 5)[0], 255) << "white outside the panel";
+        EXPECT_LT(VisualizerTests::pixel(image, 15, 12)[0], 200) << "dark inside it";
     }
 
     namespace

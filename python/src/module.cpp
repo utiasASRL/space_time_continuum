@@ -35,12 +35,9 @@ PYBIND11_MODULE(_spacetime, m)
     auto ros2 = interface_module.def_submodule("ros2", "Live (or rosbag) estimation on ROS2 nodes.");
     SpacetimePython::bindRos2(ros2);
 #endif
-#if defined(SPACETIME_PYTHON_VISUALIZER) || defined(SPACETIME_PYTHON_ROS2)
-    auto visualizer = m.def_submodule("visualizer", "Visualizing the estimate: the Qt/VTK visualizer and/or rviz2 publishing.");
-#endif
-#ifdef SPACETIME_PYTHON_VISUALIZER
+    auto visualizer = m.def_submodule("visualizer", "Visualizing the estimate: the visualizer window, the video renderer and/or rviz2 publishing.");
+    SpacetimePython::bindRenderer(visualizer);
     SpacetimePython::bindVisualizer(visualizer);
-#endif
 #ifdef SPACETIME_PYTHON_ROS2
     auto rviz = visualizer.def_submodule("rviz", "Publishing the estimator's snapshots for rviz2.");
     SpacetimePython::bindRviz(rviz);

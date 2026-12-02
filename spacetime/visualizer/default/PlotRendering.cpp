@@ -1,10 +1,6 @@
 #include <algorithm>
 #include <cmath>
-
-#include <QFont>
-#include <QFontMetrics>
-#include <QPainter>
-#include <QPen>
+#include <cstdio>
 
 #include "PlotRendering.hpp"
 
@@ -24,63 +20,66 @@ namespace Spacetime::Visualization::Default
             return !xs.empty() && xs.size() == ys.size();
         }
 
-        /// `size` clamped to the smallest plot drawn.
-        QSize clampedSize(QSize size) { return QSize(std::max(100, size.width()), std::max(60, size.height())); }
+        /// Title font size [px] for a plot `height` pixels tall.
+        double titleSize(int height) { return 1.33 * std::clamp(height / 25, 8, 12); }
+        /// Height [px] of the title line.
+        int titleHeight(int height) { return static_cast<int>(std::ceil(1.5 * titleSize(height))); }
 
-        /// Bold title font for a plot `height` pixels tall.
-        QFont titleFont(int height)
+        /// `value` formatted as printf's `format`.
+        std::string format(const char *format, double value)
         {
-            QFont font;
-            font.setBold(true);
-            font.setPointSize(std::clamp(height / 25, 8, 12));
-            return font;
+            char buffer[48];
+            std::snprintf(buffer, sizeof(buffer), format, value);
+            return buffer;
         }
     } // namespace
 
-    QRect plotArea(QSize size)
+    Size clampedPlotSize(Size size) { return Size{std::max(100, size.width), std::max(60, size.height)}; }
+
+    Rect plotArea(Size size)
     {
-        size = clampedSize(size);
-        const int width = size.width(), height = size.height();
+        size = clampedPlotSize(size);
+        const int width = size.width, height = size.height;
         const int left_margin = std::max(50, width / 8);
         const int margin = std::max(25, std::min(width, height) / 15);
-        const int top_margin = std::max(margin, QFontMetrics(titleFont(height)).height() + 10);
-        return QRect(left_margin, top_margin, width - left_margin - margin, height - top_margin - margin);
+        const int top_margin = std::max(margin, titleHeight(height) + 10);
+        return Rect{left_margin, top_margin, width - left_margin - margin, height - top_margin - margin};
     }
 
-    PlotRegion regionAt(QPoint position, QSize size)
+    PlotRegion regionAt(Point position, Size size)
     {
-        const QRect area = plotArea(size);
-        const bool in_x = position.x() >= area.left() && position.x() <= area.right();
-        const bool in_y = position.y() >= area.top() && position.y() <= area.bottom();
+        const Rect area = plotArea(size);
+        const bool in_x = position.x >= area.left() && position.x <= area.right();
+        const bool in_y = position.y >= area.top() && position.y <= area.bottom();
         if (in_x && in_y)
             return PlotRegion::Plot;
-        if (in_y && position.x() >= 0 && position.x() < area.left())
+        if (in_y && position.x >= 0 && position.x < area.left())
             return PlotRegion::YAxis;
-        if (in_x && position.y() > area.bottom() && position.y() < clampedSize(size).height())
+        if (in_x && position.y > area.bottom() && position.y < clampedPlotSize(size).height)
             return PlotRegion::XAxis;
         return PlotRegion::Outside;
     }
 
-    QImage renderPlot(const PlotSeries &series, const std::vector<double> &gt_x, const std::vector<double> &gt_y,
-                      const QString &title, const QColor &color, QSize size, double marker_x, const std::optional<PlotRange> &range)
+    void paintPlot(Canvas &canvas, Point origin, const PlotSeries &series, const std::vector<double> &gt_x, const std::vector<double> &gt_y,
+                   const std::string &title, Color color, Size size, double marker_x, const std::optional<PlotRange> &range)
     {
-        size = clampedSize(size);
-        const int width = size.width();
-        const int height = size.height();
-        QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::white);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
+        size = clampedPlotSize(size);
+        const int width = size.width;
+        const int height = size.height;
+        const Rect image{origin.x, origin.y, width, height};
+        canvas.fillRect(image, Color{255, 255, 255, 255});
 
         const bool has_mean = matched(series.x, series.mean);
         const bool has_bounds = has_mean && series.lower.size() == series.x.size() && series.upper.size() == series.x.size();
         const bool has_gt = matched(gt_x, gt_y);
 
+        TextStyle label_style;
+        label_style.size = std::max(8, height / 25);
         const std::optional<PlotRange> fitted = fitRange(series, gt_x, gt_y);
         if (!fitted)
         {
-            painter.drawText(image.rect(), Qt::AlignCenter, "No data available");
-            return image;
+            canvas.text(image, "No data available", label_style);
+            return;
         }
         const PlotRange shown = range ? *range : *fitted;
         const double x_min = shown.x_min, x_max = shown.x_max;
@@ -97,69 +96,67 @@ namespace Spacetime::Visualization::Default
             scale = std::pow(10.0, -exponent);
         }
 
-        const QFont title_font = titleFont(height);
-        const int title_height = QFontMetrics(title_font).height();
-        const QRect plot_rect = plotArea(size);
-        const int left_margin = plot_rect.left();
+        const Rect area = plotArea(size);
+        const Rect plot_rect{origin.x + area.x, origin.y + area.y, area.width, area.height};
         auto px = [&](double x)
-        { return plot_rect.left() + (x - x_min) / (x_max - x_min) * plot_rect.width(); };
+        { return plot_rect.left() + (x - x_min) / (x_max - x_min) * plot_rect.width; };
         auto py = [&](double y)
-        { return plot_rect.bottom() - (y - y_min) / (y_max - y_min) * plot_rect.height(); };
+        { return plot_rect.bottom() - (y - y_min) / (y_max - y_min) * plot_rect.height; };
 
-        painter.setPen(QPen(Qt::black, 1));
-        painter.drawRect(plot_rect);
-
-        painter.setFont(title_font);
-        painter.drawText(QRect(0, 4, width, title_height), Qt::AlignCenter, title);
-
-        QFont label_font = painter.font();
-        label_font.setBold(false);
-        label_font.setPointSize(std::max(6, height / 30));
-        painter.setFont(label_font);
+        TextStyle title_style;
+        title_style.size = titleSize(height);
+        title_style.bold = true;
+        canvas.text(Rect{origin.x, origin.y + 4, width, titleHeight(height)}, title, title_style);
         if (exponent != 0)
-            painter.drawText(QRect(plot_rect.left() + 5, plot_rect.top() - 18, 80, 15), Qt::AlignLeft, QString("\xc3\x97" "10^%1").arg(exponent));
+        {
+            TextStyle exponent_style = label_style;
+            exponent_style.align = TextStyle::Align::Left;
+            canvas.text(Rect{plot_rect.left() + 5, plot_rect.top() - 18, 80, 15}, "x10^" + std::to_string(exponent), exponent_style);
+        }
 
         // Grid with tick labels.
+        const Color grid{211, 211, 211, 255}, black{0, 0, 0, 255};
         const int x_grids = std::max(3, std::min(6, width / 120));
         for (int i = 0; i <= x_grids; i++)
         {
             const double x = x_min + (x_max - x_min) * i / x_grids;
             const int sx = static_cast<int>(px(x));
-            painter.setPen(QPen(Qt::lightGray, 1));
-            painter.drawLine(sx, plot_rect.top(), sx, plot_rect.bottom());
-            painter.setPen(QPen(Qt::black, 1));
-            painter.drawText(QRect(sx - 25, plot_rect.bottom() + 5, 50, 15), Qt::AlignCenter, QString::number(x, 'g', 3));
+            canvas.setPen(grid, 1.0f);
+            canvas.line(sx, plot_rect.top(), sx, plot_rect.bottom());
+            canvas.text(Rect{sx - 25, plot_rect.bottom() + 5, 50, 15}, format("%.3g", x), label_style);
         }
         const double scaled_range = y_range * scale;
         const int decimals = scaled_range < 0.1 ? 3 : (scaled_range > 100 ? 1 : 2);
         const int y_grids = std::max(3, std::min(6, height / 60));
+        TextStyle y_style = label_style;
+        y_style.align = TextStyle::Align::Right;
         for (int i = 0; i <= y_grids; i++)
         {
             const double y = y_min + (y_max - y_min) * i / y_grids;
             const int sy = static_cast<int>(py(y));
-            painter.setPen(QPen(Qt::lightGray, 1));
-            painter.drawLine(plot_rect.left(), sy, plot_rect.right(), sy);
-            painter.setPen(QPen(Qt::black, 1));
+            canvas.setPen(grid, 1.0f);
+            canvas.line(plot_rect.left(), sy, plot_rect.right(), sy);
             const double display = y * scale;
-            const QString label = std::abs(display) < 1000 ? QString::number(display, 'f', decimals) : QString::number(display, 'e', 1);
-            painter.drawText(QRect(5, sy - 8, left_margin - 10, 16), Qt::AlignRight | Qt::AlignVCenter, label);
+            const std::string label = std::abs(display) < 1000 ? format(decimals == 3 ? "%.3f" : decimals == 2 ? "%.2f" : "%.1f", display) : format("%.1e", display);
+            canvas.text(Rect{origin.x + 5, sy - 8, area.x - 10, 16}, label, y_style);
         }
+        canvas.setPen(black, 1.0f);
+        canvas.noBrush();
+        canvas.rect(plot_rect);
 
         if (std::isfinite(marker_x) && marker_x >= x_min && marker_x <= x_max)
         {
-            QPen marker_pen(Qt::darkGray, 1);
-            marker_pen.setStyle(Qt::DashLine);
-            painter.setPen(marker_pen);
-            painter.drawLine(QPointF(px(marker_x), plot_rect.top()), QPointF(px(marker_x), plot_rect.bottom()));
+            canvas.setPen(Color{128, 128, 128, 255}, 1.0f, true);
+            canvas.line(px(marker_x), plot_rect.top(), px(marker_x), plot_rect.bottom());
         }
 
-        painter.setClipRect(plot_rect);
+        canvas.clip(plot_rect);
 
         // A polyline through the finite samples of `ys`, broken at non-finite ones.
         auto draw_line = [&](const std::vector<double> &ys)
         {
             bool has_previous = false;
-            QPointF previous;
+            double previous_x = 0.0, previous_y = 0.0;
             for (std::size_t i = 0; i < series.x.size(); i++)
             {
                 if (!finitePair(series.x, ys, i))
@@ -167,40 +164,40 @@ namespace Spacetime::Visualization::Default
                     has_previous = false;
                     continue;
                 }
-                const QPointF point(px(series.x[i]), py(ys[i]));
+                const double x = px(series.x[i]), y = py(ys[i]);
                 if (has_previous)
-                    painter.drawLine(previous, point);
-                previous = point;
+                    canvas.line(previous_x, previous_y, x, y);
+                previous_x = x, previous_y = y;
                 has_previous = true;
             }
         };
 
         if (has_mean)
         {
-            painter.setPen(QPen(color, 2));
+            canvas.setPen(color, 2.0f);
             draw_line(series.mean);
-            painter.setBrush(color);
+            canvas.noPen();
+            canvas.setBrush(color);
             for (std::size_t i = 0; i < series.x.size(); i++)
                 if (finitePair(series.x, series.mean, i))
-                    painter.drawEllipse(QPointF(px(series.x[i]), py(series.mean[i])), 2.0, 2.0);
-            painter.setBrush(Qt::NoBrush);
+                    canvas.circle(px(series.x[i]), py(series.mean[i]), 2.0);
+            canvas.noBrush();
         }
         if (has_bounds)
         {
-            QPen bound_pen(color, 1);
-            bound_pen.setStyle(Qt::DashLine);
-            painter.setPen(bound_pen);
+            canvas.setPen(color, 1.0f, true);
             draw_line(series.lower);
             draw_line(series.upper);
         }
         if (has_gt)
         {
-            painter.setPen(QPen(Qt::black, 1));
-            painter.setBrush(Qt::black);
+            canvas.noPen();
+            canvas.setBrush(black);
             for (std::size_t i = 0; i < gt_x.size(); i++)
                 if (finitePair(gt_x, gt_y, i))
-                    painter.drawEllipse(QPointF(px(gt_x[i]), py(gt_y[i])), 1.5, 1.5);
+                    canvas.circle(px(gt_x[i]), py(gt_y[i]), 1.5);
+            canvas.noBrush();
         }
-        return image;
+        canvas.unclip();
     }
 } // namespace Spacetime::Visualization::Default

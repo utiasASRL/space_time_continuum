@@ -1,7 +1,7 @@
 // -*- C++ -*-
 /**
  * @file default
- * @brief Aggregation header of spacetime/visualizer/default/: the default (Qt/VTK) visualizer backend: its visualizer, visualizer host, video writer and object views.
+ * @brief Aggregation header of spacetime/visualizer/default/: the default (VTK) visualizer backend: its scene, overlays, video renderer and writer, visualizer window and host, and object views.
  *        It only includes this folder's headers and its subfolders' aggregation headers, so
  *        adding a header to the folder means adding one line here. For downstream code only:
  *        library headers include the specific headers they need.
@@ -12,10 +12,16 @@
 
 #if defined(VISUALIZER) && defined(SPACETIME_VISUALIZER_BACKEND_DEFAULT)
 
+#include <spacetime/visualizer/default/Key.hpp>
+#include <spacetime/visualizer/default/Overlay.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
+#include <spacetime/visualizer/default/VideoRenderer.hpp>
+#include <spacetime/visualizer/default/VideoWriter.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
 #include <spacetime/visualizer/default/Visualizer.hpp>
-#include <spacetime/visualizer/default/VisualizerHost.hpp>
-#include <spacetime/visualizer/default/VideoWriter.hpp>
+#if defined(SPACETIME_INTERFACE_STANDALONE)
+#include <spacetime/visualizer/default/VisualizerHost.hpp> // its GUI thread's priority is the standalone interface's
+#endif
 
 #include <spacetime/visualizer/default/objects/objects>
 

@@ -15,7 +15,7 @@
 #include <vtkSmartPointer.h>
 
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
@@ -101,7 +101,7 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Adds the (initially hidden) actor, sharing the visualizer's unit mapper, and binds its visibility toggle (if set).
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             initActors(m_has_offset ? visualizer.unitCylinderMapper() : visualizer.unitSphereMapper());
             visualizer.addActor(mp_actor);

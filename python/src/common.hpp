@@ -342,9 +342,8 @@ namespace SpacetimePython
     void bindEstimator(py::module_ &m);
     void bindInterface(py::module_ &m);
     void bindUtilities(py::module_ &m);
-#ifdef SPACETIME_PYTHON_VISUALIZER
+    void bindRenderer(py::module_ &m);
     void bindVisualizer(py::module_ &m);
-#endif
 #ifdef SPACETIME_PYTHON_ROS2
     void bindRos2(py::module_ &m);
     void bindRviz(py::module_ &m);

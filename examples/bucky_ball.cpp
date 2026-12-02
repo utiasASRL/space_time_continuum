@@ -23,7 +23,7 @@
  *
  * The C++ counterpart of python/examples/bucky_ball.py.
  *
- * Usage: bucky_ball [--headless] [--output <dir>]
+ * Usage: bucky_ball [--headless] [--output <dir>] [--video <file>]
  */
 
 #include <algorithm>

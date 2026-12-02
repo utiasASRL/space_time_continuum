@@ -32,13 +32,11 @@ namespace SpacetimePython
                  "EstimatorOptions from the \"estimator\" section (missing entries keep the defaults); raises ValueError on an unknown "
                  "smoother or lm_params.orderingType.")
             .def("loadExtraction", &ConfigLoader::loadExtraction, "Extraction from \"estimator.extraction\" (default Final); raises ValueError on another value.")
-#ifdef SPACETIME_PYTHON_VISUALIZER // VisualizerOptions is bound by the visualizer module
             .def("loadVisualizerOptions", &ConfigLoader::loadVisualizerOptions,
                  "visualizer.VisualizerOptions from the \"visualizer\" section: \"cameras\" ({position, look_at, up}), \"robot.radius\" and \"robot.spatial_interpolation_points\".")
             .def("loadGroundPlaneOptions", &ConfigLoader::loadGroundPlaneOptions,
                  "visualizer.GroundPlaneOptions from \"visualizer.ground_plane\" ({normal, position, size}), or None if there is none; "
                  "raises ValueError on a malformed entry.")
-#endif
             .def("loadPriorType", &ConfigLoader::loadPriorType,
                  "\"prior.type\": \"wnoa\", \"wnov\" or \"wnoa_quasi_static\" (\"wnoa\", with a warning, if missing); raises ValueError on another.")
             .def(

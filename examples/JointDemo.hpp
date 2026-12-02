@@ -31,11 +31,6 @@
 
 #include <spacetime>
 
-#ifdef VISUALIZER
-#include <vtkAutoInit.h>
-VTK_MODULE_INIT(vtkRenderingOpenGL2);
-VTK_MODULE_INIT(vtkRenderingFreeType);
-#endif
 
 namespace JointDemo
 {
@@ -217,7 +212,6 @@ namespace JointDemo
             joints << r.id << "," << r.residual << "," << r.travel_a << "," << r.travel_b << "\n";
     }
 
-#ifdef VISUALIZER
     /**
      * @brief The floor the robots stand on: a horizontal plane (normal +z) at z = 0, centred
      *        under the robots' bases and sized to their horizontal spread, with a margin.
@@ -239,14 +233,23 @@ namespace JointDemo
         plane.size = std::max(0.3, 3.0 * spread);
         return plane;
     }
-#endif
+
+    /// The file after `--video` among the arguments, or "" if there is none.
+    inline std::string videoRequested(int argc, char *argv[])
+    {
+        for (int i = 1; i + 1 < argc; i++)
+            if (std::string(argv[i]) == "--video")
+                return argv[i + 1];
+        return "";
+    }
 
     /**
      * @brief Estimates [start_time, end_time] with a batch `estimator` already holding every
      *        robot, joint, end effector and sensor, then (unless `headless`) replays it in the
-     *        visualizer, and prints each joint's residual at the end time -- or, if
-     *        `summary_only`, just their largest and mean residuals and travels. The visualizer
-     *        draws the floor under the robots (groundPlaneUnder), toggled with P.
+     *        visualizer -- or, with `--video <file>` among the arguments, renders it to that mp4
+     *        without a window -- and prints each joint's residual at the end time -- or, if
+     *        `summary_only`, just their largest and mean residuals and travels. The scene has the
+     *        floor under the robots (groundPlaneUnder), toggled with P.
      * @param show_node_frames Whether the robots' node frames start shown (toggle A), e.g. not where
      *        end effectors' frames already mark them.
      * @param on_estimated Called with the estimate once the run is solved (before the replay), e.g.
@@ -265,80 +268,84 @@ namespace JointDemo
         Spacetime::Session session(session_options);
 
         const auto initial_wall_time = std::chrono::steady_clock::now();
-#ifdef VISUALIZER
-        std::unique_ptr<Spacetime::Visualization::Default::VisualizerHost> visualizer;
-        if (!headless)
+        const std::string video_path = videoRequested(argc, argv);
+        Spacetime::Interface::Viewer *viewer = nullptr;
+        namespace Vis = Spacetime::Visualization;
+        Vis::VisualizerOptions vis_options;
+        vis_options.online = false;
+        vis_options.estimator_window = estimator.isBatch() ? Spacetime::Estimator::BATCH_LAG : estimator.smootherLag();
+        vis_options.estimation_period = period; // one video frame per estimation tick (V, or --video)
+        // The 3D views, drawn in the window and in the video alike.
+        auto build_scene = [&](Vis::Default::Scene &scene)
         {
-            Spacetime::Visualization::VisualizerOptions vis_options;
-            vis_options.online = false;
-            vis_options.estimator_window = estimator.isBatch() ? Spacetime::Estimator::BATCH_LAG : estimator.smootherLag();
-            vis_options.estimation_period = period; // one video frame per estimation tick (V)
-            auto build = [&](Spacetime::Visualization::Default::Visualizer &vis)
+            using RobotView = Vis::Default::ContinuumRobot<Node>;
+            // Every robot view shares the backbone toggle (B), every sensor view the sensor toggle (S).
+            std::map<const Spacetime::Types::State *, std::shared_ptr<RobotView>> views;
+            for (const auto &demo_robot : robots)
             {
-                using RobotView = Spacetime::Visualization::Default::ContinuumRobot<Node>;
-                // Every robot view shares the backbone toggle (B), every sensor view the sensor toggle (S).
-                std::map<const Spacetime::Types::State *, std::shared_ptr<RobotView>> views;
-                for (const auto &demo_robot : robots)
+                auto view = std::make_shared<RobotView>(demo_robot.state);
+                view->setToggleKey(Vis::Default::Key::B);
+                view->show_node_frames = show_node_frames;
+                scene.addVisualizable(view);
+                view->bindPriorInterpolator(demo_robot.prior);
+                view->bindSnapshotSource(scene.snapshotSource(estimator)); // offline: the snapshot of the drawn time
+                views[demo_robot.state.get()] = view;
+            }
+            for (const auto &queue : estimator.getMeasurementQueues())
+                if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Types::SensorBase>(queue))
                 {
-                    auto view = std::make_shared<RobotView>(demo_robot.state);
-                    view->setToggleKey(Qt::Key_B);
-                    view->show_node_frames = show_node_frames;
-                    vis.addVisualizable(view);
-                    view->bindPriorInterpolator(demo_robot.prior);
-                    view->bindSnapshotSource([&estimator](double)
-                                             { return estimator.getSnapshot(); });
-                    views[demo_robot.state.get()] = view;
+                    auto sensor_view = Vis::Default::makeSensorView<Values>(sensor);
+                    sensor_view->setToggleKey(Vis::Default::Key::S);
+                    scene.addVisualizable(sensor_view);
                 }
-                for (const auto &queue : estimator.getMeasurementQueues())
-                    if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Types::SensorBase>(queue))
-                    {
-                        auto sensor_view = Spacetime::Visualization::Default::makeSensorView<Values>(sensor);
-                        sensor_view->setToggleKey(Qt::Key_S);
-                        vis.addVisualizable(sensor_view);
-                    }
-                for (const auto &joint : joints)
+            for (const auto &joint : joints)
+            {
+                auto joint_view = Vis::Default::Joint::of(*joint, views.at(joint->priorA()->state().get()), views.at(joint->priorB()->state().get()));
+                joint_view->setToggleKey(Vis::Default::Key::N);
+                scene.addVisualizable(joint_view);
+            }
+            // Each end effector's frame (toggle E), and its joints like any other (N).
+            for (const auto &end_effector : end_effectors)
+            {
+                auto frame = std::make_shared<Vis::Default::EndEffector<Pose>>(end_effector);
+                frame->setToggleKey(Vis::Default::Key::E);
+                frame->bindSnapshotSource(scene.snapshotSource(estimator));
+                scene.addVisualizable(frame);
+                for (const auto &joint : jointsOf(*end_effector))
                 {
-                    auto joint_view = Spacetime::Visualization::Default::Joint::of(*joint, views.at(joint->priorA()->state().get()), views.at(joint->priorB()->state().get()));
-                    joint_view->setToggleKey(Qt::Key_N);
-                    vis.addVisualizable(joint_view);
+                    auto joint_view = Vis::Default::Joint::of(*joint, views.at(joint->priorA()->state().get()), frame);
+                    joint_view->setToggleKey(Vis::Default::Key::N);
+                    scene.addVisualizable(joint_view);
                 }
-                // Each end effector's frame (toggle E), and its joints like any other (N).
-                for (const auto &end_effector : end_effectors)
-                {
-                    auto frame = std::make_shared<Spacetime::Visualization::Default::EndEffector<Pose>>(end_effector);
-                    frame->setToggleKey(Qt::Key_E);
-                    frame->bindSnapshotSource([&estimator](double)
-                                              { return estimator.getSnapshot(); });
-                    vis.addVisualizable(frame);
-                    for (const auto &joint : jointsOf(*end_effector))
-                    {
-                        auto joint_view = Spacetime::Visualization::Default::Joint::of(*joint, views.at(joint->priorA()->state().get()), frame);
-                        joint_view->setToggleKey(Qt::Key_N);
-                        vis.addVisualizable(joint_view);
-                    }
-                }
-                // The floor under the robots (toggle P).
-                vis.addVisualizable(std::make_shared<Spacetime::Visualization::Default::GroundPlane>(groundPlaneUnder(robots)));
-                // Estimator phase timings along the bottom of the window, toggled with H (the run has ended before playback: its average and total, or total only in batch mode).
-                vis.addVisualizable(std::make_shared<Spacetime::Visualization::Default::RuntimeWidget>([&estimator]()
-                                                                                                        { return estimator.getSnapshot(); }));
-            };
-            visualizer = std::make_unique<Spacetime::Visualization::Default::VisualizerHost>(argc, argv, vis_options, "", build);
+            }
+            // The floor under the robots (toggle P).
+            scene.addVisualizable(std::make_shared<Vis::Default::GroundPlane>(groundPlaneUnder(robots)));
+        };
+        std::unique_ptr<Vis::Default::VideoRenderer> video;
+        if (!headless && !video_path.empty())
+        {
+            video = std::make_unique<Vis::Default::VideoRenderer>(vis_options, Vis::Default::VideoOptions{video_path}, build_scene);
+            viewer = video.get();
         }
-#else
-        (void)headless;
-        (void)show_node_frames;
-        (void)argc;
-        (void)argv;
-#endif
+        std::unique_ptr<Vis::Default::VisualizerHost> visualizer;
+        if (!headless && video_path.empty())
+        {
+            auto build = [&](Vis::Default::Visualizer &vis)
+            {
+                build_scene(vis);
+                // Estimator phase timings along the bottom of the window, toggled with H (the run has ended before playback: its average and total, or total only in batch mode).
+                vis.addVisualizable(std::make_shared<Vis::Default::RuntimeWidget>([&estimator]()
+                                                                                  { return estimator.getSnapshot(); }));
+            };
+            visualizer = std::make_unique<Vis::Default::VisualizerHost>(vis_options, "", build);
+            viewer = visualizer.get();
+        }
 
-        // Offline: estimate everything first (reported below), then replay it in the window, if
-        // any (session.join()). Closing the window stops the session.
-#ifdef VISUALIZER
-        if (visualizer)
-            session.start(estimator, *visualizer);
+        // Offline: estimate everything first (reported below), then replay it in the window, or
+        // render the video, if any (session.join()). Closing the window stops the session.
+        if (viewer)
+            session.start(estimator, *viewer);
         else
-#endif
             session.start(estimator);
         session.joinEstimation();
         const double total_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - initial_wall_time).count();
@@ -383,7 +390,9 @@ namespace JointDemo
         if (const std::string output_path = outputRequested(argc, argv); !output_path.empty())
             writeOutput(output_path, values, reports);
 
-        session.join(); // runs the window, if any, until it is closed
+        session.join(); // runs the window, if any, until it is closed (or renders the video)
+        if (video)
+            std::cout << "Video written to " << video->path().string() << " (" << video->framesWritten() << " frames)." << std::endl;
         return session.viewerExitCode();
     }
 

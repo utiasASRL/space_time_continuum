@@ -13,19 +13,13 @@
 #include <typeinfo>
 #include <vector>
 
-#include <QColor>
-#include <QRect>
-#include <QSize>
-#include <QString>
+#include <cstdio>
 #include <gtsam/geometry/Pose3.h>
 #include <vtkActor.h>
-#include <vtkCallbackCommand.h>
-#include <vtkCommand.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
 #include <vtkPropPicker.h>
-#include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 
@@ -35,8 +29,9 @@
 #include <spacetime/visualizer/MeasurementHistory.hpp>
 #include <spacetime/visualizer/PlotData.hpp>
 #include <spacetime/visualizer/default/PlotRendering.hpp>
+#include <spacetime/visualizer/default/Overlay.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include <spacetime/visualizer/default/objects/PlotPanel.hpp>
@@ -135,21 +130,21 @@ namespace Spacetime::Visualization::Default
         PlotterRegistry &plotters() { return m_sources.front().history.plotters(); }
 
         /// Creates the panel (and, with a robot view, the selection highlight), and binds H (panel) plus, with a robot view, M (mode), J/K and left-click (selected node).
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             const bool with_robot = hasRobotView();
-            mp_panel = new PlotPanel(&visualizer, [this]()
-                                     { toggleMode(); });
+            mp_panel = std::make_unique<PlotPanel>([this]()
+                                                   { toggleMode(); });
             mp_panel->setModeButtonVisible(with_robot);
-            visualizer.addOverlayWidget(mp_panel, [](QSize window)
-                                        {
+            visualizer.addOverlay(mp_panel.get(), [](Size window)
+                                  {
                 // Right of the diagnostics panel, above the timeline (as in the legacy visualizer).
-                const int width = std::clamp(window.width() - 370, 320, 910);
-                return QRect(window.width() - width - 10, 10, width, std::max(100, window.height() - 70 - Visualizer::bottomBarHeight())); });
+                const int width = std::clamp(window.width - 370, 320, 910);
+                return Rect{window.width - width - 10, 10, width, std::max(100, window.height - 70 - Scene::bottomBarHeight())}; });
             visible_ = visualizer.diagnosticsVisible(); // H toggles both, so start in sync
             mp_panel->setVisible(visible_);
 
-            visualizer.bindShortcut(Qt::Key_H, [this]()
+            visualizer.bindShortcut(Key::H, [this]()
                                     { toggleVisibility(); });
             visualizer.addControlInfo("Toggle plots [h]");
             bindVisibilityToggle(visualizer, info(true));
@@ -164,22 +159,19 @@ namespace Spacetime::Visualization::Default
             mp_highlight->SetVisibility(false);
             visualizer.addActor(mp_highlight);
 
-            visualizer.bindShortcut(Qt::Key_M, [this]()
+            visualizer.bindShortcut(Key::M, [this]()
                                     { toggleMode(); });
-            visualizer.bindShortcut(Qt::Key_J, [this]()
+            visualizer.bindShortcut(Key::J, [this]()
                                     { stepSelection(-1); });
-            visualizer.bindShortcut(Qt::Key_K, [this]()
+            visualizer.bindShortcut(Key::K, [this]()
                                     { stepSelection(+1); });
             visualizer.addControlInfo("Switch plot mode [m]");
             visualizer.addControlInfo("Select plotted node [j, k, click]");
 
             mp_renderer = visualizer.getRenderer();
             mp_picker = vtkSmartPointer<vtkPropPicker>::New();
-            mp_click_callback = vtkSmartPointer<vtkCallbackCommand>::New();
-            mp_click_callback->SetClientData(const_cast<PlotWidget *>(this));
-            mp_click_callback->SetCallback([](vtkObject *caller, unsigned long, void *client_data, void *)
-                                           { static_cast<const PlotWidget *>(client_data)->onLeftClick(static_cast<vtkRenderWindowInteractor *>(caller)); });
-            visualizer.getInteractor()->AddObserver(vtkCommand::LeftButtonPressEvent, mp_click_callback);
+            visualizer.addClickHandler([this](int x, int y)
+                                       { onLeftClick(x, y); });
         }
 
         /**
@@ -297,7 +289,7 @@ namespace Spacetime::Visualization::Default
             std::vector<unsigned long> history_revisions;  ///< Per source, NodeHistory::revision().
             unsigned long selection_revision;              ///< PlotSelection::revision().
             std::vector<std::optional<std::size_t>> rows;  ///< Per source, the displayed row.
-            QSize size;                                    ///< Plot size.
+            Size size;                                     ///< Plot size.
             /// Whether nothing shown changed.
             bool operator==(const RenderKey &other) const
             {
@@ -379,21 +371,21 @@ namespace Spacetime::Visualization::Default
             GroundTruthPoints ground_truth;
             const unsigned int spatial = m_selection.spatialIndex();
             if (!with_robot)
-                mp_panel->setFilterText(QString("Against time, up to %1 s").arg(*row_time, 0, 'f', 4));
+                mp_panel->setFilterText(formatted("Against time, up to %.4f s", *row_time));
             else
             {
                 const auto &arclengths = m_sources.front().state->arclengths;
                 std::vector<std::vector<Types::MeasurementQueue::pMeasurementType>> measurements;
                 if (by_time)
                 {
-                    mp_panel->setFilterText(QString("Node %1 at arclength %2 m").arg(spatial).arg(arclengths[spatial], 0, 'f', 4));
+                    mp_panel->setFilterText("Node " + std::to_string(spatial) + formatted(" at arclength %.4f m", arclengths[spatial]));
                     for (const auto &history : m_ground_truth)
                         measurements.push_back(history.measurementsBetween(-std::numeric_limits<double>::infinity(), *row_time));
                     ground_truth = poseGroundTruthAtArclength(measurements, arclengths[spatial], arclengthTolerance(spatial), *row_time);
                 }
                 else
                 {
-                    mp_panel->setFilterText(QString("At time %1 s").arg(*row_time, 0, 'f', 4));
+                    mp_panel->setFilterText(formatted("At time %.4f s", *row_time));
                     const double tolerance = timeTolerance(*robotHistory().latestRowAtOrBefore(display_time));
                     for (const auto &history : m_ground_truth)
                         measurements.push_back(history.measurementsBetween(*row_time - tolerance, *row_time + tolerance));
@@ -401,11 +393,10 @@ namespace Spacetime::Visualization::Default
                 }
             }
 
-            const QString x_name = by_time ? "Time" : "Arclength";
+            const std::string x_name = by_time ? "Time" : "Arclength";
             std::vector<PlotPanel::GroupLayout> layout;
             for (const auto &group : groups)
-                layout.push_back({group.supported ? QString("<b>%1</b> \xe2\x80\x94 vs %2").arg(QString::fromStdString(group.name), x_name)
-                                                  : QString("<b>%1</b> \xe2\x80\x94 no plotter for this variable type").arg(QString::fromStdString(group.name)),
+                layout.push_back({group.supported ? group.name + " - vs " + x_name : group.name + " - no plotter for this variable type",
                                   static_cast<int>(group.series.size())});
             mp_panel->setGroups(layout);
 
@@ -415,7 +406,7 @@ namespace Spacetime::Visualization::Default
                 if (groups[g].type == typeid(gtsam::Pose3))
                     ground_truth_group = g;
 
-            const QSize size = mp_panel->plotSize();
+            const Size size = mp_panel->plotSize();
             const double marker = by_time || !with_robot ? std::numeric_limits<double>::quiet_NaN() : m_sources.front().state->arclengths[spatial];
             static const std::vector<double> none;
             for (std::size_t g = 0; g < groups.size(); g++)
@@ -426,7 +417,7 @@ namespace Spacetime::Visualization::Default
                     const bool with_ground_truth = g == ground_truth_group && c < ground_truth.components.size();
                     mp_panel->setPlot(g, c, PlotView::Content{groups[g].series[c], with_ground_truth ? ground_truth.x : none,
                                                               with_ground_truth ? ground_truth.components[c] : none,
-                                                              QString::fromStdString(title), kColors[c % kColors.size()], size, marker});
+                                                              title, kColors[c % kColors.size()], size, marker});
                 }
         }
 
@@ -448,12 +439,11 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Selects the node whose frame was clicked, if any (only while the panel is shown). Camera interaction is unaffected.
-        void onLeftClick(vtkRenderWindowInteractor *interactor) const
+        void onLeftClick(int x, int y) const
         {
             if (!visible_ || !mp_renderer || !mp_node_frames)
                 return;
-            const int *position = interactor->GetEventPosition();
-            if (!mp_picker->Pick(position[0], position[1], 0, mp_renderer))
+            if (!mp_picker->Pick(x, y, 0, mp_renderer))
                 return;
             const vtkProp *picked = mp_picker->GetViewProp();
             const auto &axes = *mp_node_frames;
@@ -469,8 +459,16 @@ namespace Spacetime::Visualization::Default
         /// Ground-truth measurements kept per sensor; above MeasurementHistory's default, as plots span the whole run.
         static constexpr std::size_t kGroundTruthCapacity = 100000;
         /// Component colours (as in the legacy plots), cycled per component.
-        inline static const std::vector<QColor> kColors = {QColor(255, 0, 0), QColor(0, 160, 0), QColor(0, 0, 255),
-                                                           QColor(255, 140, 0), QColor(128, 0, 128), QColor(255, 105, 180)};
+        inline static const std::vector<Color> kColors = {Color{255, 0, 0, 255}, Color{0, 160, 0, 255}, Color{0, 0, 255, 255},
+                                                          Color{255, 140, 0, 255}, Color{128, 0, 128, 255}, Color{255, 105, 180, 255}};
+
+        /// `value` formatted as printf's `format`.
+        static std::string formatted(const char *format, double value)
+        {
+            char buffer[96];
+            std::snprintf(buffer, sizeof(buffer), format, value);
+            return buffer;
+        }
 
         /// The plotted states, in panel order (just the robot view's state with a robot view).
         mutable std::vector<Source> m_sources;
@@ -491,14 +489,13 @@ namespace Spacetime::Visualization::Default
         /// What the plots were last rendered for, to skip unchanged re-renders.
         mutable std::optional<RenderKey> m_last_render;
 
-        /// Owned by the visualizer (its Qt child); created by visualize().
-        mutable PlotPanel *mp_panel = nullptr;
+        /// The panel overlay; created by visualize().
+        mutable std::unique_ptr<PlotPanel> mp_panel;
         /// Translucent orange sphere at the selected node (robot view only).
         mutable vtkSmartPointer<vtkActor> mp_highlight;
-        /// Renderer, picker and interactor observer behind click selection (robot view only).
+        /// Renderer and picker behind click selection (robot view only).
         mutable vtkSmartPointer<vtkRenderer> mp_renderer;
         mutable vtkSmartPointer<vtkPropPicker> mp_picker;
-        mutable vtkSmartPointer<vtkCallbackCommand> mp_click_callback;
     };
 } // namespace Spacetime::Visualization::Default
 

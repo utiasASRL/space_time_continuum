@@ -11,7 +11,7 @@ Geometry (world z up): base anchors at 0/120/240 deg +- 12 deg on a 15 cm circle
 anchors on an 8 cm circle rotated by 60 deg (the classic 6-6 layout). The platform height makes
 every straight leg exactly its length, so the initial guess satisfies the joints.
 
-Usage: python stewart_gough.py [--headless] [--output DIR]
+Usage: python stewart_gough.py [--headless] [--output DIR] [--video FILE]
 """
 
 import math

@@ -1,0 +1,270 @@
+/**
+ * @file scene_spec.hpp
+ * @brief What Python draws in a scene: the robots (priors), joints, end effectors, meshes and
+ *        ground planes registered with spacetime.visualizer.Visualizer or VideoRenderer, checked
+ *        when added and built into a Default::Scene once it exists (see buildViews). Shared by
+ *        both, so the window and the video draw the same views.
+ */
+
+#ifndef SPACETIME_PYTHON_SCENE_SPEC_HPP
+#define SPACETIME_PYTHON_SCENE_SPEC_HPP
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <vtkActor.h>
+#include <vtkProperty.h>
+
+#include <spacetime/estimator/Estimator.hpp>
+#include <spacetime/visualizer/VisualizerOptions.hpp>
+#include <spacetime/visualizer/default/Key.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
+#include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
+#include <spacetime/visualizer/default/objects/EndEffector.hpp>
+#include <spacetime/visualizer/default/objects/GroundPlane.hpp>
+#include <spacetime/visualizer/default/objects/Joint.hpp>
+#include <spacetime/visualizer/default/objects/SensorViews.hpp>
+#include <spacetime/visualizer/default/utilities.hpp>
+
+#include "common.hpp"
+
+namespace SpacetimePython
+{
+    namespace Vis = Spacetime::Visualization;
+
+    /**
+     * The views a Python scene draws (see the file comment): B toggles the robots' backbones, S
+     * the estimator's pose sensors on them, N the joints, E the end effectors and P the ground
+     * planes. `owner` names the Python class in error messages. Registration ends with lock()
+     * (when the scene is opened).
+     */
+    class SceneSpec
+    {
+    public:
+        SceneSpec(std::string owner, const Vis::VisualizerOptions &options) : m_owner(std::move(owner)), m_robot_options(options.robot)
+        {
+            constexpr unsigned int max_points = Vis::Default::ContinuumRobot<WnoaNode>::kMaxSpatialInterpolationPoints;
+            if (m_robot_options.spatial_interpolation_points > max_points)
+                throw py::value_error(m_owner + ": options.robot.spatial_interpolation_points must be at most " + std::to_string(max_points) + ".");
+        }
+
+        /// The robot of `prior` (any of RobotPriors).
+        void addPrior(const pStateful &prior)
+        {
+            if (!visitPrior(RobotPriors{}, prior, [this](auto typed)
+                            { addRobotView<typename decltype(typed)::element_type::NodeType>(typed); }))
+                throw py::type_error(m_owner + ".addPrior: the prior must be a wnoa, wnov or wnoa_quasi_static Prior.");
+        }
+
+        /// A joint between two robots added already.
+        void addJoint(const std::shared_ptr<JointBase> &joint)
+        {
+            requireNotLocked();
+            if (std::dynamic_pointer_cast<EndEffectorPrior>(joint->priorModelB()))
+                throw py::value_error(m_owner + ".addJoint: this joint is an end effector's; add the end effector (addEndEffector), which draws its joints.");
+            requireRobot(joint->stateA().get());
+            requireRobot(joint->stateB().get());
+            m_joints.push_back(joint);
+        }
+
+        /// An end effector, whose joints' robots are added already.
+        void addEndEffector(const std::shared_ptr<EndEffector> &end_effector)
+        {
+            requireNotLocked();
+            for (const auto &joint : end_effector->joints())
+                requireRobot(joint->stateA().get());
+            m_end_effectors.push_back(end_effector);
+        }
+
+        /// An STL mesh drawn rigidly attached to the robot of `prior` (added already) at `arclength`; see Default::ContinuumRobot::addSTL.
+        void addSTL(const pStateful &prior, const std::string &stl_path, double arclength, double scale, const gtsam::Pose3 &offset,
+                    std::optional<Eigen::Vector3d> color)
+        {
+            requireNotLocked();
+            const Spacetime::Types::State *state = nullptr;
+            double length = 0.0;
+            if (!visitPrior(RobotPriors{}, prior, [&](auto typed)
+                            { state = typed->state().get(), length = typed->state()->length; }))
+                throw py::type_error(m_owner + ".addSTL: the prior must be a wnoa, wnov or wnoa_quasi_static Prior.");
+            if (std::find(m_robot_order.begin(), m_robot_order.end(), state) == m_robot_order.end())
+                throw py::value_error(m_owner + ".addSTL: add the robot (addPrior) before its meshes.");
+            // Checked here rather than when the view is built, so the error points at this call.
+            if (!(arclength >= 0.0 && arclength <= length))
+                throw py::value_error(m_owner + ".addSTL: arclength " + std::to_string(arclength) + " is outside the robot [0, " +
+                                      std::to_string(length) + "].");
+            if (!(scale > 0.0 && std::isfinite(scale)))
+                throw py::value_error(m_owner + ".addSTL: the scale must be positive and finite.");
+            // Read once here to reject a missing or unreadable file now: a view that fails to build fails Session.start.
+            try
+            {
+                Vis::Default::Utilities::loadSTLMesh(stl_path);
+            }
+            catch (const std::runtime_error &error)
+            {
+                throw py::value_error(m_owner + ".addSTL: " + error.what());
+            }
+            m_meshes[state].push_back({stl_path, arclength, scale, offset, std::move(color)});
+        }
+
+        /// A ground plane (toggle P); see Default::GroundPlane.
+        void addGroundPlane(const Vis::GroundPlaneOptions &options)
+        {
+            requireNotLocked();
+            try
+            {
+                Vis::Default::GroundPlane check(options); // validates now, so the error points at this call
+            }
+            catch (const std::invalid_argument &error)
+            {
+                throw py::value_error(m_owner + ".addGroundPlane: " + error.what());
+            }
+            m_ground_planes.push_back(options);
+        }
+
+        std::size_t robotCount() const { return m_robot_order.size(); }
+
+        /// Ends registration: adding afterwards raises.
+        void lock() { m_locked = true; }
+
+        /// Builds every registered view into `scene`, reading `estimator`'s snapshots (Scene::snapshotSource). Called on the scene's thread, once, before estimation starts.
+        void buildViews(Vis::Default::Scene &scene, Spacetime::Estimator &estimator)
+        {
+            for (const auto &plane : m_ground_planes)
+                scene.addVisualizable(std::make_shared<Vis::Default::GroundPlane>(plane));
+            for (const auto &builder : m_robot_builders)
+                builder(scene, estimator);
+            const auto add_joint = [&scene](Vis::Default::Joint::PointPoseFn point_a, Vis::Default::Joint::PointPoseFn point_b, bool has_offset)
+            {
+                auto view = std::make_shared<Vis::Default::Joint>(std::move(point_a), std::move(point_b), has_offset);
+                view->setToggleKey(Vis::Default::Key::N);
+                scene.addVisualizable(view);
+            };
+            const auto point_on = [this](const JointBase &joint)
+            { return m_point_sources.at(joint.stateA().get())(joint.arclengthA()); };
+            for (const auto &joint : m_joints)
+                add_joint(point_on(*joint), m_point_sources.at(joint->stateB().get())(joint->arclengthB()), joint->hasOffset());
+            for (const auto &end_effector : m_end_effectors)
+            {
+                auto frame = std::make_shared<Vis::Default::EndEffector<Pose>>(end_effector);
+                frame->setToggleKey(Vis::Default::Key::E);
+                frame->bindSnapshotSource(scene.snapshotSource(estimator));
+                scene.addVisualizable(frame);
+                for (const auto &joint : end_effector->joints())
+                    add_joint(point_on(*joint), frame->pointPose(), joint->hasOffset());
+            }
+        }
+
+    private:
+        std::string m_owner;
+        Vis::VisualizerOptions::RobotOptions m_robot_options;
+        bool m_locked = false;
+
+        /// Builds each robot's view in the scene.
+        std::vector<std::function<void(Vis::Default::Scene &, Spacetime::Estimator &)>> m_robot_builders;
+        std::vector<const Spacetime::Types::State *> m_robot_order;
+        std::vector<std::shared_ptr<JointBase>> m_joints;
+        std::vector<std::shared_ptr<EndEffector>> m_end_effectors;
+        std::vector<Vis::GroundPlaneOptions> m_ground_planes;
+        /// Per robot (built with the views): the source of its drawn pose at an arclength, for its joints' views.
+        std::map<const Spacetime::Types::State *, std::function<Vis::Default::Joint::PointPoseFn(double)>> m_point_sources;
+
+        struct Mesh
+        {
+            std::string path;
+            double arclength;
+            double scale;
+            gtsam::Pose3 offset;
+            std::optional<Eigen::Vector3d> color;
+        };
+        /// The meshes added with addSTL, per robot; attached when the robot's view is built.
+        std::map<const Spacetime::Types::State *, std::vector<Mesh>> m_meshes;
+
+        template <typename NodeT, typename PriorT>
+        void addRobotView(const std::shared_ptr<PriorT> &prior)
+        {
+            requireNotLocked();
+            m_robot_order.push_back(prior->state().get());
+            m_robot_builders.push_back(
+                [this, prior](Vis::Default::Scene &scene, Spacetime::Estimator &estimator)
+                {
+                    auto view = std::make_shared<Vis::Default::ContinuumRobot<NodeT>>(prior->state());
+                    view->radius = m_robot_options.radius;
+                    view->setToggleKey(Vis::Default::Key::B);
+                    scene.addVisualizable(view);
+                    view->bindPriorInterpolator(prior);
+                    view->setSpatialInterpolationPoints(m_robot_options.spatial_interpolation_points); // after the interpolator, without which it is a no-op
+                    view->bindSnapshotSource(scene.snapshotSource(estimator)); // offline: the snapshot of the drawn time
+                    if (const auto meshes = m_meshes.find(prior->state().get()); meshes != m_meshes.end())
+                        for (const auto &mesh : meshes->second)
+                        {
+                            const auto actor = view->addSTL(mesh.path, mesh.arclength, mesh.scale, mesh.offset);
+                            if (mesh.color)
+                                actor->GetProperty()->SetColor(mesh.color->x(), mesh.color->y(), mesh.color->z());
+                        }
+                    for (const auto &queue : estimator.getMeasurementQueues())
+                        if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Types::SensorBase>(queue); sensor && sensor->stateful() == prior)
+                        {
+                            auto sensor_view = Vis::Default::makeSensorView<typename NodeT::ValuesType>(sensor);
+                            sensor_view->setToggleKey(Vis::Default::Key::S);
+                            scene.addVisualizable(sensor_view);
+                        }
+                    m_point_sources[prior->state().get()] = [view](double s)
+                    { return Vis::Default::Joint::pointOn(view, s); };
+                });
+        }
+
+        void requireRobot(const Spacetime::Types::State *state) const
+        {
+            if (std::find(m_robot_order.begin(), m_robot_order.end(), state) == m_robot_order.end())
+                throw py::value_error(m_owner + ": add the joint's robots (addPrior) before the joint.");
+        }
+
+        void requireNotLocked() const
+        {
+            if (m_locked)
+                throw std::runtime_error(m_owner + ": already opened (by Session.start); add everything before.");
+        }
+    };
+
+    /// Binds SceneSpec's registration methods on `cls`, whose C++ class has a `SceneSpec &spec()`.
+    template <typename Class>
+    void defSceneMethods(Class &cls)
+    {
+        using T = typename Class::type;
+        cls.def("addPrior", [](T &self, const pStateful &prior)
+                { self.spec().addPrior(prior); }, py::arg("prior"), py::keep_alive<1, 2>(),
+                "Draws the robot of `prior` (wnoa, wnov or wnoa_quasi_static; else TypeError), and its pose sensors.")
+            .def("addJoint", [](T &self, const std::shared_ptr<JointBase> &joint)
+                 { self.spec().addJoint(joint); }, py::arg("joint"), py::keep_alive<1, 2>(),
+                 "Draws a joint between two robots added already (else ValueError). An end effector's joints are drawn by addEndEffector.")
+            .def("addEndEffector", [](T &self, const std::shared_ptr<EndEffector> &end_effector)
+                 { self.spec().addEndEffector(end_effector); }, py::arg("end_effector"), py::keep_alive<1, 2>(),
+                 "Draws an end effector's frame and joints; its robots must be added already (else ValueError).")
+            .def("addSTL", [](T &self, const pStateful &prior, const std::string &stl_path, double arclength, double scale, const gtsam::Pose3 &offset,
+                              std::optional<Eigen::Vector3d> color)
+                 { self.spec().addSTL(prior, stl_path, arclength, scale, offset, std::move(color)); },
+                 py::arg("prior"), py::arg("stl_path"), py::arg("arclength"), py::arg("scale") = 1.0,
+                 py::arg("offset") = gtsam::Pose3(), py::arg("color") = py::none(),
+                 "Draws the STL mesh at `stl_path` rigidly attached to the robot of `prior` (WNOA, WNOV or WNOA quasi-static, added already with addPrior) at "
+                 "`arclength` [m]: at world_T_point * offset * Scale(scale), i.e. scaled by `scale` in its own frame (e.g. 0.001 for a mesh "
+                 "in millimetres), then placed by `offset` (gtsam.Pose3, point_T_mesh) relative to the robot's frame there. `color` is an "
+                 "optional RGB triple in [0, 1]. It is shown with the robot's backbone (B). ValueError if the robot was not added, "
+                 "`arclength` is outside [0, length], `scale` is not positive and finite, or the file is missing or holds no STL geometry. "
+                 "Add meshes before Session.start.")
+            .def("addGroundPlane", [](T &self, const Vis::GroundPlaneOptions &options)
+                 { self.spec().addGroundPlane(options); }, py::arg("options") = Vis::GroundPlaneOptions(),
+                 "Draws a square ground plane (P toggles it). Raises ValueError for a zero normal or a non-positive size.")
+            .def("robotCount", [](const T &self)
+                 { return self.spec().robotCount(); }, "The number of robots added.");
+    }
+} // namespace SpacetimePython
+
+#endif // SPACETIME_PYTHON_SCENE_SPEC_HPP

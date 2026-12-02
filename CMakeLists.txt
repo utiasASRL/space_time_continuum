@@ -20,8 +20,12 @@ include(GNUInstallDirs)
 option(BuildTests "BuildTests" ON)
 option(Profile "Profile" OFF)
 option(Debug "Debug" OFF)
-option(Visualizer "Visualizer" ON)
-# Which visualizer backend (spacetime/visualizer/<backend>/) to build when Visualizer is ON.
+# The visualizer (spacetime::visualizer: the window and the headless video renderer) is always
+# built, on VTK, a required dependency. VTKMinimumVersion is the oldest VTK accepted (9.3, the
+# oldest tested). The Python wheels are built against one exact VTK instead (ci/build_deps.py's
+# VTK_VERSION, which they set as the minimum too, and pyproject.toml's `vtk==` pin).
+set(VTKMinimumVersion "9.3" CACHE STRING "Oldest VTK version to accept")
+# Which visualizer backend (spacetime/visualizer/<backend>/) to build.
 set(VisualizerBackend "default" CACHE STRING "Visualizer backend to build (default)")
 set_property(CACHE VisualizerBackend PROPERTY STRINGS default)
 # -march=native changes Eigen's alignment, so it must match how GTSAM was built. MSVC has no
@@ -46,7 +50,6 @@ option(BuildExamples "Build the demos in examples/" ON)
 message("BuildTests: ${BuildTests}")
 message("Profile: ${Profile}")
 message("Debug: ${Debug}")
-message("Visualizer: ${Visualizer}")
 message("VisualizerBackend: ${VisualizerBackend}")
 message("MarchNative: ${MarchNative}")
 message("InterfaceStandalone: ${InterfaceStandalone}")
@@ -59,9 +62,6 @@ if(InterfaceMujoco)
 endif()
 if(InterfaceROS2 AND NOT InterfaceStandalone)
     message(FATAL_ERROR "The ROS2 interface lowers its non-estimator threads' priority as the standalone interface does: InterfaceROS2=ON requires InterfaceStandalone=ON.")
-endif()
-if(Visualizer AND NOT InterfaceStandalone)
-    message(FATAL_ERROR "The visualizer runs on the standalone interface's threads: Visualizer=ON requires InterfaceStandalone=ON.")
 endif()
 if(Python AND NOT InterfaceStandalone)
     message(FATAL_ERROR "The Python bindings run problems through the standalone interface: Python=ON requires InterfaceStandalone=ON.")
@@ -173,21 +173,21 @@ if(InterfaceROS2)
     find_package(sensor_msgs REQUIRED)
     find_package(visualization_msgs REQUIRED)
 endif()
-if(Visualizer AND NOT VisualizerBackend STREQUAL "default")
+if(NOT VisualizerBackend STREQUAL "default")
     message(FATAL_ERROR "Unknown VisualizerBackend '${VisualizerBackend}'. Available backends: default")
 endif()
-if(Visualizer)
-    # Found through CMake's usual search: a system install is found as is; for one elsewhere
-    # (e.g. a Qt online-installer prefix such as ~/Qt/6.8.0/gcc_64), pass its prefix with
-    # -DCMAKE_PREFIX_PATH=<prefix> (or set Qt6_DIR / VTK_DIR to the folders holding
-    # Qt6Config.cmake / vtk-config.cmake).
-    find_package(VTK 9.3 REQUIRED) # VTK
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Xml Network Widgets OpenGLWidgets) # Qt
-
-    qt_standard_project_setup()
-    # QT_NO_KEYWORDS is set on the visualizer target (see spacetime/CMakeLists.txt), so
-    # that it reaches everything built against it, here or through the installed package.
-endif()
+# The VTK modules the visualizer uses: the 3D scene, its 2D overlays, the window's interaction,
+# and screenshots / video frames.
+set(SPACETIME_VTK_COMPONENTS
+    CommonCore CommonDataModel CommonExecutionModel CommonMath CommonTransforms
+    FiltersCore FiltersGeneral FiltersSources ImagingCore IOGeometry IOImage
+    RenderingCore RenderingContext2D RenderingContextOpenGL2 RenderingFreeType RenderingOpenGL2 InteractionStyle)
+# Found through CMake's usual search: a system install is found as is; for one elsewhere (e.g. a
+# VTK build, or a VTK wheel SDK), pass its prefix with -DCMAKE_PREFIX_PATH=<prefix> (or set VTK_DIR
+# to the folder holding vtk-config.cmake).
+find_package(VTK ${VTKMinimumVersion} REQUIRED COMPONENTS ${SPACETIME_VTK_COMPONENTS}) # VTK
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckVTKStringABI.cmake)
+spacetime_check_vtk_string_abi()
 
 add_subdirectory(spacetime)
 if(InterfaceStandalone AND BuildExamples)
@@ -206,7 +206,8 @@ endif()
 
 ### Install / export: find_package(spacetime) with the targets spacetime::estimator,
 ### spacetime::interface, spacetime::interfaces (every built interface) and (if built)
-### spacetime::standalone, spacetime::ros2 (with spacetime::rviz) and spacetime::visualizer.
+### spacetime::visualizer and (if built) spacetime::standalone, spacetime::ros2 (with
+### spacetime::rviz).
 set(SPACETIME_EXPORTED_TARGETS estimator interface interfaces)
 if(InterfaceStandalone)
     list(APPEND SPACETIME_EXPORTED_TARGETS standalone)
@@ -214,9 +215,7 @@ endif()
 if(InterfaceROS2)
     list(APPEND SPACETIME_EXPORTED_TARGETS ros2 rviz)
 endif()
-if(Visualizer)
-    list(APPEND SPACETIME_EXPORTED_TARGETS visualizer)
-endif()
+list(APPEND SPACETIME_EXPORTED_TARGETS visualizer)
 install(TARGETS ${SPACETIME_EXPORTED_TARGETS}
     EXPORT ${PROJECT_NAME}Targets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

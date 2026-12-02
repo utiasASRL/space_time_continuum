@@ -1,26 +1,23 @@
 /**
- * Built as its own executable (see tests/CMakeLists.txt): a process can only have one
- * QApplication at a time, and the main test executable already keeps one alive for the
- * widget tests, whereas these create (and destroy) one per test, on the host's GUI thread:
- * its own thread (HostMode::WorkerThread) or the test's (HostMode::CallingThread). Every
- * test runs in each mode this platform supports.
+ * Built as its own executable (see tests/CMakeLists.txt): each test runs a host's window
+ * (offscreen, ticking on its own loop) on the host's GUI thread: its own thread
+ * (HostMode::WorkerThread) or the test's (HostMode::CallingThread). Every test runs in each
+ * mode this platform supports. Keys are pressed through the window's key bindings.
  */
 #include <atomic>
 #include <iterator>
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <array>
 #include <climits>
+#include <cmath>
 #include <stdexcept>
 #include <thread>
 
-#include <QApplication>
-#include <QLabel>
-#include <QRect>
-#include <QImage>
-#include <QShortcut>
-#include <QSlider>
-#include <QTimer>
+#include <string>
+#include <vector>
+
 #include <gtest/gtest.h>
 #include <gtsam/geometry/Pose3.h>
 #include <vtkLight.h>
@@ -38,26 +35,23 @@
 
 #include "../ProcessId.hpp"
 #include "../TestEstimatorOptions.hpp"
+#include "../visualizer/OverlayRender.hpp"
 #include "../visualizer/VideoProbe.hpp"
 
 namespace Spacetime::Visualization::Default
 {
     namespace
     {
-        int argc = 1;
-        char name[] = "visualizer_thread_tests";
-        char *argv[] = {name, nullptr};
-
         using Interface::Standalone::currentThreadPriority;
 
         /// The mode the running test hosts the visualizer in (its parameter).
         HostMode current_mode = HostMode::WorkerThread;
 
-        /// A VisualizerHost in the running test's mode.
+        /// A VisualizerHost in the running test's mode, its window offscreen.
         struct Host : VisualizerHost
         {
             Host(VisualizerOptions options, std::string output_path, BuildFn build)
-                : VisualizerHost(argc, argv, std::move(options), std::move(output_path), std::move(build), current_mode) {}
+                : VisualizerHost(std::move(options), std::move(output_path), std::move(build), current_mode, 10, WindowMode::Offscreen) {}
         };
 
         class VisualizerHostTest : public ::testing::TestWithParam<HostMode>
@@ -68,7 +62,8 @@ namespace Spacetime::Visualization::Default
         protected:
             void SetUp() override
             {
-                qputenv("QT_QPA_PLATFORM", "offscreen");
+                if (!VisualizerTests::canRender())
+                    GTEST_SKIP() << "VTK renders through X only, and there is no display";
                 current_mode = GetParam();
             }
         };
@@ -114,31 +109,38 @@ namespace Spacetime::Visualization::Default
             std::thread thread;
         };
 
-        /// Runs `key`'s action, as a key press would (offscreen, a QShortcut never sees real key events).
-        void press(Visualizer &visualizer, Qt::Key key)
+        /// Runs `key`'s actions, as a key press does.
+        void press(Visualizer &visualizer, Key key) { visualizer.pressKey(key); }
+
+        /// Whether anything is bound to `key`.
+        bool isBound(Visualizer &visualizer, Key key) { return visualizer.isBound(key); }
+
+        /// The diagnostics panel's text, one line per row.
+        std::string diagnosticsText(const Visualizer &visualizer)
         {
-            for (QShortcut *shortcut : visualizer.findChildren<QShortcut *>())
-                if (shortcut->key() == QKeySequence(key))
-                    Q_EMIT shortcut->activated();
+            std::string text;
+            for (const auto &line : visualizer.diagnostics().lines())
+                text += line + "\n";
+            return text;
         }
 
-        /// Whether any of the visualizer's shortcuts is bound to `key`.
-        bool isBound(Visualizer &visualizer, Qt::Key key)
+        /// How many times `needle` occurs in `text`.
+        int count(const std::string &text, const std::string &needle)
         {
-            for (QShortcut *shortcut : visualizer.findChildren<QShortcut *>())
-                if (shortcut->key() == QKeySequence(key))
-                    return true;
-            return false;
+            int n = 0;
+            for (std::size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size()))
+                n++;
+            return n;
         }
 
         /// Presses X once, then quits.
         void screenshotOnce(Visualizer &visualizer, std::atomic<bool> &pressed)
         {
-            QTimer::singleShot(50, &visualizer, [&visualizer, &pressed]()
-                               {
-                press(visualizer, Qt::Key_X);
+            visualizer.schedule(50, [&visualizer, &pressed]()
+                                {
+                press(visualizer, Key::X);
                 pressed = true;
-                QApplication::quit(); });
+                visualizer.quit(); });
         }
 
         /// A scratch folder, emptied now and removed when destroyed; named apart per host mode and process, as ctest runs tests concurrently.
@@ -201,11 +203,11 @@ namespace Spacetime::Visualization::Default
         std::atomic<bool> measured{false};
         int running_priority = control_priority;
         Host vis(VisualizerOptions(), "", [&](Visualizer &visualizer)
-                 { QTimer::singleShot(50, &visualizer, [&]()
+                 { visualizer.schedule(50, [&]()
                                       {
                 running_priority = currentThreadPriority();
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -252,9 +254,9 @@ namespace Spacetime::Visualization::Default
     HOST_TEST(QuitFromTheGuiReportsClosed)
     {
         std::atomic<int> closed{0};
-        Host vis(VisualizerOptions(), "", [](Visualizer &)
-                 { QTimer::singleShot(50, []()
-                                      { QApplication::quit(); }); });
+        Host vis(VisualizerOptions(), "", [](Visualizer &visualizer)
+                 { visualizer.schedule(50, [&visualizer]()
+                                       { visualizer.quit(); }); });
         vis.open([&]()
                  { closed++; });
         vis.beginPlayback(0.0, 1.0);
@@ -332,27 +334,28 @@ namespace Spacetime::Visualization::Default
         VisualizerOptions options;
         options.show_timeline_widget = true;
         std::atomic<bool> measured{false};
-        QRect bar, timeline;
+        Rect bar, timeline;
         Host vis(options, "", [&](Visualizer &visualizer)
                              {
-            visualizer.addVisualizable(std::make_shared<RuntimeWidget>([]()
-                                                                       { return std::shared_ptr<const EstimatorSnapshot>(); }));
-            // Once shown, so the resize is delivered right away.
-            QTimer::singleShot(50, &visualizer, [&]()
+            auto widget = std::make_shared<RuntimeWidget>([]()
+                                                          { return std::shared_ptr<const EstimatorSnapshot>(); });
+            visualizer.addVisualizable(widget);
+            visualizer.schedule(50, [&, widget]()
                                {
                 visualizer.resize(1000, 600);
-                bar = visualizer.findChild<QLabel *>(RuntimeWidget::kObjectName)->geometry();
-                timeline = visualizer.findChild<TimelineWidget *>()->geometry();
+                visualizer.update(0.0); // lays the overlays out for the new size
+                bar = widget->geometry();
+                timeline = visualizer.timeline().geometry();
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
 
         ASSERT_TRUE(measured.load());
-        EXPECT_EQ(bar.y() + bar.height(), 600);
-        EXPECT_GT(bar.width(), 0);
-        EXPECT_EQ(timeline.y() + timeline.height(), bar.y());
+        EXPECT_EQ(bar.y + bar.height, 600);
+        EXPECT_GT(bar.width, 0);
+        EXPECT_EQ(timeline.y + timeline.height, bar.y);
     }
 
     // The runtime bar starts in sync with the (hidden by default) diagnostics panel, and H toggles both.
@@ -369,16 +372,15 @@ namespace Spacetime::Visualization::Default
                 auto widget = std::make_shared<RuntimeWidget>([]()
                                                               { return std::shared_ptr<const EstimatorSnapshot>(); });
                 visualizer.addVisualizable(widget);
-                QTimer::singleShot(50, &visualizer, [&, widget]()
+                visualizer.schedule(50, [&, widget]()
                                    {
-                    const QLabel *bar = visualizer.findChild<QLabel *>(RuntimeWidget::kObjectName);
-                    initially = bar->isVisible();
+                    initially = widget->shown();
                     widget->toggleVisibility(); // what H runs
-                    toggled = bar->isVisible();
+                    toggled = widget->shown();
                     widget->toggleVisibility();
-                    restored = bar->isVisible();
+                    restored = widget->shown();
                     measured = true;
-                    QApplication::quit(); }); });
+                    visualizer.quit(); }); });
             vis.open();
             vis.beginPlayback(0.0, 1.0);
             vis.run();
@@ -396,14 +398,14 @@ namespace Spacetime::Visualization::Default
         ScratchFolder output("spacetime_screenshot_test");
         std::atomic<bool> pressed{false};
         Host vis(VisualizerOptions(), output.path.string(), [&](Visualizer &visualizer)
-                             { QTimer::singleShot(50, &visualizer, [&]()
+                             { visualizer.schedule(50, [&]()
                                                   {
-                press(visualizer, Qt::Key_X);
-                QTimer::singleShot(300, &visualizer, [&]()
+                press(visualizer, Key::X);
+                visualizer.schedule(300, [&]()
                                    {
-                    press(visualizer, Qt::Key_X);
-                    QTimer::singleShot(300, &visualizer, [&]()
-                                       { pressed = true; QApplication::quit(); }); }); }); });
+                    press(visualizer, Key::X);
+                    visualizer.schedule(300, [&]()
+                                       { pressed = true; visualizer.quit(); }); }); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -459,17 +461,24 @@ namespace Spacetime::Visualization::Default
         std::atomic<bool> measured{false};
         bool identical = false, still_shown = false;
         Host vis(VisualizerOptions(), "", [&](Visualizer &visualizer)
-                             { QTimer::singleShot(50, &visualizer, [&]()
+                             { visualizer.schedule(50, [&]()
                                                   {
                 visualizer.playback().pause(); // a still scene, so frames only differ by the message
                 visualizer.update(0.0);
-                const QImage without = visualizer.grabFrame();
+                const auto without = visualizer.grabFrame();
                 visualizer.sendMessage("Recording video...");
-                const QImage with = visualizer.grabFrame();
-                identical = with == without;
-                still_shown = visualizer.findChild<QLabel *>("info_label") && visualizer.findChild<QLabel *>("info_label")->isVisible();
+                const auto with = visualizer.grabFrame();
+                const auto bytes = [](vtkImageData *frame)
+                {
+                    int d[3];
+                    frame->GetDimensions(d);
+                    const auto *p = static_cast<const unsigned char *>(frame->GetScalarPointer());
+                    return std::vector<unsigned char>(p, p + static_cast<std::size_t>(d[0]) * d[1] * 3);
+                };
+                identical = bytes(with) == bytes(without);
+                still_shown = visualizer.messageShown();
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -490,22 +499,19 @@ namespace Spacetime::Visualization::Default
         std::atomic<bool> started{false}, finished{false};
         Host vis(options, output.path.string(), [&](Visualizer &visualizer)
                              {
-            QTimer::singleShot(50, &visualizer, [&]()
+            visualizer.schedule(50, [&]()
                                {
-                press(visualizer, Qt::Key_V);
+                press(visualizer, Key::V);
                 started = visualizer.exportingVideo();
                 // Poll until the export ends (a guard quits regardless after 30 s).
-                auto *poll = new QTimer(&visualizer);
-                QObject::connect(poll, &QTimer::timeout, &visualizer, [&visualizer, &finished, poll]()
-                                 {
-                    if (visualizer.exportingVideo())
+                visualizer.addTickCallback([&visualizer, &finished]()
+                                           {
+                    if (finished || visualizer.exportingVideo())
                         return;
-                    poll->stop();
                     finished = true;
-                    QApplication::quit(); });
-                poll->start(20); });
-            QTimer::singleShot(30000, &visualizer, []()
-                               { QApplication::quit(); }); });
+                    visualizer.quit(); }); });
+            visualizer.schedule(30000, [&visualizer]()
+                               { visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -529,18 +535,18 @@ namespace Spacetime::Visualization::Default
             options.online = online;
             options.estimation_period = 0.1;
             bool bound = online;
-            QString text;
+            std::string text;
             Host vis(options, "", [&](Visualizer &visualizer)
                                  {
-                bound = isBound(visualizer, Qt::Key_V);
-                text = qobject_cast<QLabel *>(visualizer.findChild<InfoWidget *>()->widget())->text(); });
+                bound = isBound(visualizer, Key::V);
+                text = diagnosticsText(visualizer); });
             vis.open();
             vis.requestClose();
             vis.run();
 
             EXPECT_EQ(bound, !online);
-            EXPECT_EQ(text.contains("Record video [V]: 0"), !online) << text.toStdString();
-            EXPECT_TRUE(text.contains("Screenshot [x]")) << text.toStdString();
+            EXPECT_EQ(count(text, "Record video [V]: 0") == 1, !online) << text;
+            EXPECT_EQ(count(text, "Screenshot [x]"), 1) << text;
         }
     }
 
@@ -556,22 +562,22 @@ namespace Spacetime::Visualization::Default
             bool left = online, right = online;
             double after_right = -1.0, after_left = -1.0;
             Host vis(options, "", [&](Visualizer &visualizer)
-                                 { QTimer::singleShot(50, &visualizer, [&]()
+                                 { visualizer.schedule(50, [&]()
                                                       {
-                left = isBound(visualizer, Qt::Key_Left);
-                right = isBound(visualizer, Qt::Key_Right);
+                left = isBound(visualizer, Key::Left);
+                right = isBound(visualizer, Key::Right);
                 if (!online)
                 {
                     visualizer.playback().pause();
                     visualizer.playback().seek(0.23); // between ticks
-                    press(visualizer, Qt::Key_Right);
+                    press(visualizer, Key::Right);
                     after_right = visualizer.playback().displayedTime();
-                    press(visualizer, Qt::Key_Left);
-                    press(visualizer, Qt::Key_Left);
+                    press(visualizer, Key::Left);
+                    press(visualizer, Key::Left);
                     after_left = visualizer.playback().displayedTime();
                 }
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
             vis.open();
             vis.beginPlayback(0.0, 1.0);
             vis.run();
@@ -600,17 +606,19 @@ namespace Spacetime::Visualization::Default
             bool ignores_mouse = !online;
             double before = -1.0, after = -1.0;
             Host vis(options, "", [&](Visualizer &visualizer)
-                                 { QTimer::singleShot(50, &visualizer, [&]()
+                                 { visualizer.schedule(50, [&]()
                                                       {
                 visualizer.playback().pause();
-                QSlider *slider = visualizer.findChild<TimelineWidget *>()->slider;
-                ignores_mouse = slider->testAttribute(Qt::WA_TransparentForMouseEvents);
+                visualizer.update(visualizer.playback().displayedTime()); // lays the overlays out
+                const Rect bar = visualizer.timeline().bar();
+                const int x = bar.x + static_cast<int>(std::lround(0.75 * (bar.width - 1))), y = bar.y + bar.height / 2;
                 before = visualizer.playback().displayedTime();
-                slider->setSliderPosition(750); // as a drag does, then the action it triggers
-                slider->triggerAction(QAbstractSlider::SliderMove);
+                // A click on the bar, as the window delivers it.
+                ignores_mouse = !visualizer.mousePress(x, y);
+                visualizer.mouseRelease(x, y);
                 after = visualizer.playback().displayedTime();
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
             vis.open();
             vis.beginPlayback(0.0, 2.0);
             vis.run();
@@ -631,33 +639,32 @@ namespace Spacetime::Visualization::Default
         options.show_timeline_widget = true;
         options.estimator_window = 2.0;
         std::atomic<bool> measured{false};
-        QColor in_window, before_window, after_time;
+        std::array<int, 3> in_window{}, before_window{}, after_time{};
         Host vis(options, "", [&](Visualizer &visualizer)
-                             { QTimer::singleShot(50, &visualizer, [&]()
+                             { visualizer.schedule(50, [&]()
                                                   {
                 visualizer.resize(1000, 600);
                 visualizer.playback().pause();
                 visualizer.playback().seek(5.0);
                 visualizer.update(5.0);
-                TimelineWidget *timeline = visualizer.findChild<TimelineWidget *>();
-                const QImage image = timeline->grab().toImage();
-                const QRect groove = timeline->slider->geometry();
-                const auto x = [&](double t) { return groove.x() + static_cast<int>(t / 10.0 * groove.width()); };
-                const int y = groove.y() + groove.height() / 2;
-                in_window = image.pixelColor(x(4.0), y);
-                before_window = image.pixelColor(x(1.0), y);
-                after_time = image.pixelColor(x(8.0), y);
+                const auto image = visualizer.grabFrame();
+                const Rect groove = visualizer.timeline().bar();
+                const auto x = [&](double t) { return groove.x + static_cast<int>(t / 10.0 * groove.width); };
+                const int y = groove.y + groove.height / 2;
+                in_window = VisualizerTests::pixel(image, x(4.0), y);
+                before_window = VisualizerTests::pixel(image, x(1.0), y);
+                after_time = VisualizerTests::pixel(image, x(8.0), y);
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 10.0);
         vis.run();
 
         ASSERT_TRUE(measured.load());
-        EXPECT_EQ(in_window, QColor(255, 120, 120));
-        EXPECT_EQ(before_window, QColor(255, 201, 201));
-        EXPECT_NE(after_time, QColor(255, 120, 120));
-        EXPECT_NE(after_time, QColor(255, 201, 201));
+        EXPECT_EQ(in_window, (std::array<int, 3>{255, 120, 120}));
+        EXPECT_EQ(before_window, (std::array<int, 3>{255, 201, 201}));
+        EXPECT_NE(after_time, (std::array<int, 3>{255, 120, 120}));
+        EXPECT_NE(after_time, (std::array<int, 3>{255, 201, 201}));
     }
 
     HOST_TEST(ArrowKeysStepAPercentOfTheRangeWithoutAPeriod)
@@ -665,14 +672,14 @@ namespace Spacetime::Visualization::Default
         std::atomic<bool> measured{false};
         double after_right = -1.0;
         Host vis(VisualizerOptions(), "", [&](Visualizer &visualizer)
-                             { QTimer::singleShot(50, &visualizer, [&]()
+                             { visualizer.schedule(50, [&]()
                                                   {
                 visualizer.playback().pause();
                 visualizer.playback().seek(2.0);
-                press(visualizer, Qt::Key_Right);
+                press(visualizer, Key::Right);
                 after_right = visualizer.playback().displayedTime();
                 measured = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 10.0);
         vis.run();
@@ -688,12 +695,12 @@ namespace Spacetime::Visualization::Default
         std::atomic<bool> pressed{false};
         bool exporting = true;
         Host vis(VisualizerOptions(), output.path.string(), [&](Visualizer &visualizer)
-                             { QTimer::singleShot(50, &visualizer, [&]()
+                             { visualizer.schedule(50, [&]()
                                                   {
-                press(visualizer, Qt::Key_V);
+                press(visualizer, Key::V);
                 exporting = visualizer.exportingVideo();
                 pressed = true;
-                QApplication::quit(); }); });
+                visualizer.quit(); }); });
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -706,19 +713,19 @@ namespace Spacetime::Visualization::Default
     // Many instances of one view (e.g. one robot view per robot) describe their shared controls once.
     HOST_TEST(RepeatedControlInfoIsListedOnce)
     {
-        QString text;
+        std::string text;
         Host vis(VisualizerOptions(), "", [&](Visualizer &visualizer)
                              {
             for (int i = 0; i < 3; i++)
                 visualizer.addControlInfo("Adjust things [[, ]]");
             visualizer.addControlInfo("Other control [o]");
-            text = qobject_cast<QLabel *>(visualizer.findChild<InfoWidget *>()->widget())->text(); });
+            text = diagnosticsText(visualizer); });
         vis.open();
         vis.requestClose();
         vis.run();
 
-        EXPECT_EQ(text.count("Adjust things [[, ]]"), 1);
-        EXPECT_EQ(text.count("Other control [o]"), 1);
+        EXPECT_EQ(count(text, "Adjust things [[, ]]"), 1);
+        EXPECT_EQ(count(text, "Other control [o]"), 1);
     }
 
     // A light kit: every light moves with the camera, one of them a headlight, so whichever side
@@ -752,17 +759,17 @@ namespace Spacetime::Visualization::Default
         {
             VisualizerOptions options;
             options.online = online;
-            QString text;
+            std::string text;
             Host vis(options, "", [&](Visualizer &visualizer)
-                                 { text = qobject_cast<QLabel *>(visualizer.findChild<InfoWidget *>()->widget())->text(); });
+                                 { text = diagnosticsText(visualizer); });
             vis.open();
             vis.requestClose();
             vis.run();
 
             if (online)
-                EXPECT_FALSE(text.contains("Loop replay")) << text.toStdString();
+                EXPECT_EQ(count(text, "Loop replay"), 0) << text;
             else
-                EXPECT_TRUE(text.contains("Loop replay [L]: 0")) << text.toStdString();
+                EXPECT_EQ(count(text, "Loop replay [L]: 0"), 1) << text;
         }
     }
     // A session running the window (online, so both run at once) keeps its estimator thread
@@ -796,15 +803,13 @@ namespace Spacetime::Visualization::Default
         options.online = true;
         Host vis(options, "", [&](Visualizer &visualizer)
                  {
-            auto *poll = new QTimer(&visualizer);
-            QObject::connect(poll, &QTimer::timeout, &visualizer, [&]()
-                             {
+            visualizer.addTickCallback([&]()
+                                       {
                 gui_priority = currentThreadPriority();
                 if (session.finished())
-                    QApplication::quit(); });
-            poll->start(20);
-            QTimer::singleShot(10000, &visualizer, []()
-                               { QApplication::quit(); }); });
+                    visualizer.quit(); });
+            visualizer.schedule(10000, [&visualizer]()
+                               { visualizer.quit(); }); });
         session.start(estimator, vis);
         session.join();
 

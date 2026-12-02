@@ -5,6 +5,7 @@
 
 #include <spacetime/visualizer/Visualizable.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/Visualizer.hpp>
 
 namespace Spacetime
@@ -37,12 +38,12 @@ namespace Spacetime
         struct FakeVisualizer
         {
             bool bound = false;
-            Qt::Key bound_key = Qt::Key(0);
+            Visualization::Default::Key bound_key = Visualization::Default::Key(0);
             std::string bound_label;
             std::function<void()> toggle_fn;
             std::function<bool()> state_fn;
 
-            void bindToggleShortcut(Qt::Key key, std::function<void()> toggleFn, std::function<bool()> stateFn, const std::string &label)
+            void bindToggleShortcut(Visualization::Default::Key key, std::function<void()> toggleFn, std::function<bool()> stateFn, const std::string &label)
             {
                 bound = true;
                 bound_key = key;
@@ -58,9 +59,11 @@ namespace Spacetime
     // this is the actual bug the Visualizable extraction fixes: previously
     // Robot/SensorBase each declared their own copy of these four methods,
     // with nothing checking they matched the concepts' expectations.
+    static_assert(Visualization::Default::IsSceneVisualizable<TestVisualizable>);
+    // The backend-agnostic base alone can't be drawn by the default backend: it has no visualize().
+    static_assert(!Visualization::Default::IsSceneVisualizable<GenericVisualizable>);
     static_assert(Visualization::Default::IsVisualizable<TestVisualizable>);
     static_assert(Visualization::Default::IsVisualizableWithToggle<TestVisualizable>);
-    // The backend-agnostic base alone can't be drawn by the default backend: it has no visualize().
     static_assert(!Visualization::Default::IsVisualizable<GenericVisualizable>);
 
     TEST(Visualizable, ToggleVisibilityFlipsStateAndIsIdempotentOverTwoCalls)
@@ -107,12 +110,12 @@ namespace Spacetime
     TEST(Visualizable, BindVisibilityToggleWiresTheConfiguredKeyAndLiveState)
     {
         TestVisualizable v;
-        v.setToggleKey(Qt::Key_B);
+        v.setToggleKey(Visualization::Default::Key::B);
         FakeVisualizer visualizer;
         v.bindToggle(visualizer);
 
         ASSERT_TRUE(visualizer.bound);
-        EXPECT_EQ(visualizer.bound_key, Qt::Key_B);
+        EXPECT_EQ(visualizer.bound_key, Visualization::Default::Key::B);
         EXPECT_EQ(visualizer.bound_label, "Toggle Test visibility");
 
         EXPECT_TRUE(visualizer.state_fn());

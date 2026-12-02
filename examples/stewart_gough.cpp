@@ -19,7 +19,7 @@
  * arclength PSD) but free at its base (loose in the unary factor), where the tight elongation
  * measurement sets it. Everything is hard-coded; no configuration file.
  *
- * Usage: stewart_gough [--headless] [--output <dir>]
+ * Usage: stewart_gough [--headless] [--output <dir>] [--video <file>]
  */
 
 #include <cmath>

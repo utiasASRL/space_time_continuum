@@ -116,7 +116,7 @@ if(InterfaceROS2)
 
     message("Building rviz visualization..")
     # Publishes the estimator's snapshots as standard messages rviz2 draws (markers, poses,
-    # TF). Independent of the Visualizer option: a ROS2 node, not a visualizer backend.
+    # TF). A ROS2 node, not a visualizer backend.
     file(GLOB RVIZ_CPP_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/rviz/*.cpp
     )
@@ -152,62 +152,56 @@ if(InterfaceROS2)
 endif()
 add_library(spacetime::interfaces ALIAS interfaces)
 
-if(Visualizer)
-    message("Building estimator visualizer (${VisualizerBackend} backend)..")
-    # Backend-agnostic layer (spacetime/visualizer/*) plus the selected backend's folder.
-    file(GLOB CPP_FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/*.cpp
-    )
-    file(GLOB H_FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/*.hpp
-    )
-    file(GLOB_RECURSE BACKEND_CPP_FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/${VisualizerBackend}/*.cpp
-    )
-    # Include header files so MOC can process Q_OBJECT macros
-    file(GLOB_RECURSE BACKEND_H_FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/${VisualizerBackend}/*.hpp
-    )
-    add_library(visualizer
-        ${CPP_FILES}
-        ${H_FILES}
-        ${BACKEND_CPP_FILES}
-        ${BACKEND_H_FILES}
-    )
-    string(TOUPPER ${VisualizerBackend} VISUALIZER_BACKEND_UPPER)
-    # Qt's bare `emit`/`signals`/`slots` macros collide with identically-named,
-    # unrelated identifiers in oneTBB headers pulled in transitively by GTSAM
-    # (e.g. oneapi::tbb::profiling_tag::emit()), so everything built against the
-    # visualizer disables them; our own code uses Q_SLOTS instead.
-    target_compile_definitions(visualizer PUBLIC
-        VISUALIZER=1
-        SPACETIME_VISUALIZER_BACKEND_${VISUALIZER_BACKEND_UPPER}=1
-        QT_NO_KEYWORDS
-    )
-
-    target_include_directories(visualizer PUBLIC
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-        PRIVATE
-        ${gtsam_INCLUDE_DIRS}
-    )
-
-    target_link_libraries(visualizer
-        PUBLIC
-        ${VTK_LIBRARIES}
-        Qt6::Core
-        Qt6::Gui
-        Qt6::Xml
-        Qt6::Network
-        Qt6::Widgets
-        Qt6::OpenGLWidgets
-        # The object views are header-only templates over the estimator/sensor types.
-        estimator
-        # Thread priority, for the visualizer's GUI thread (see default/VisualizerHost).
-        standalone
-        PRIVATE
-        gtsam
-        Eigen3::Eigen
-    )
-    add_library(spacetime::visualizer ALIAS visualizer)
+# The visualizer: the backend-agnostic layer (spacetime/visualizer/*) plus the selected backend's
+# folder (the 3D scene, its overlays, the window and its host, the video renderer), on VTK only.
+message("Building estimator visualizer (${VisualizerBackend} backend)..")
+file(GLOB CPP_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/*.cpp
+)
+file(GLOB H_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/*.hpp
+)
+file(GLOB_RECURSE BACKEND_CPP_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/${VisualizerBackend}/*.cpp
+)
+file(GLOB_RECURSE BACKEND_H_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/visualizer/${VisualizerBackend}/*.hpp
+)
+# The window's host lowers its GUI thread with the standalone interface's thread priority.
+if(NOT InterfaceStandalone)
+    list(FILTER BACKEND_CPP_FILES EXCLUDE REGEX "/VisualizerHost\\.cpp$")
+    list(FILTER BACKEND_H_FILES EXCLUDE REGEX "/VisualizerHost\\.hpp$")
 endif()
+add_library(visualizer
+    ${CPP_FILES}
+    ${H_FILES}
+    ${BACKEND_CPP_FILES}
+    ${BACKEND_H_FILES}
+)
+string(TOUPPER ${VisualizerBackend} VISUALIZER_BACKEND_UPPER)
+target_compile_definitions(visualizer PUBLIC
+    VISUALIZER=1
+    SPACETIME_VISUALIZER_BACKEND_${VISUALIZER_BACKEND_UPPER}=1
+)
+target_include_directories(visualizer PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+    ${gtsam_INCLUDE_DIRS}
+)
+target_link_libraries(visualizer
+    PUBLIC
+    ${VTK_LIBRARIES}
+    # The object views are header-only templates over the estimator/sensor types.
+    estimator
+    # Interface::Viewer, which VisualizerHost and VideoRenderer are.
+    interface
+    PRIVATE
+    gtsam
+    Eigen3::Eigen
+)
+if(InterfaceStandalone)
+    # Thread priority, for the visualizer's GUI thread (see default/VisualizerHost).
+    target_link_libraries(visualizer PUBLIC standalone)
+endif()
+add_library(spacetime::visualizer ALIAS visualizer)

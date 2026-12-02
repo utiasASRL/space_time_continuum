@@ -19,7 +19,7 @@
  * inextensible, unshearable legs are close to a rigid truss: lowering or swaying the platform
  * there would take very sharp S-bends (e.g. about 18 rad/m to lower it by 5 cm), so it does not.
  *
- * Usage: robot_joining_parallel [--headless] [--output <dir>]
+ * Usage: robot_joining_parallel [--headless] [--output <dir>] [--video <file>]
  */
 
 #include <cmath>

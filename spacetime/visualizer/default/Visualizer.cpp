@@ -1,178 +1,317 @@
-#include <filesystem>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
-#include <sstream>
+#include <cstring>
+#include <filesystem>
+#include <functional>
 #include <iomanip>
+#include <sstream>
+#include <thread>
 
-#include <QShortcut>
-#include <QApplication>
-#include <QResizeEvent>
-#include <QPixmap>
-
-#include <vtkLightKit.h>
 #include <vtkCamera.h>
-#include <vtkRenderWindowInteractor.h>
-#include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkCommand.h>
+#include <vtkGenericRenderWindowInteractor.h>
 #include <vtkImageData.h>
+#include <vtkImageResize.h>
+#include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkNew.h>
+#include <vtkObjectFactory.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderWindowInteractor.h>
+#include <vtkWindowToImageFilter.h>
 
 #include "Visualizer.hpp"
 #include "utilities.hpp"
+#include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/visualizer/BackendConcept.hpp>
 
 namespace Spacetime::Visualization::Default
 {
-    Visualizer::Visualizer(VisualizerOptions options, std::string output_path)
-        : QVTKOpenGLNativeWidget(), m_options(options), m_playback(options.online), m_output_path(output_path)
+    namespace
     {
-        vtkNew<vtkGenericOpenGLRenderWindow> window;
-        this->setRenderWindow(window);
-        mp_renWin = this->renderWindow();
+        constexpr int kTickMilliseconds = 33; // ~30 FPS
+        /// How late the timer must be before a mouse event ticks instead (see Visualizer::tickIfDue).
+        constexpr int kStarvedTimerMilliseconds = 2 * kTickMilliseconds;
 
-        mp_ren = vtkSmartPointer<vtkRenderer>::New();
-        mp_renWin->AddRenderer(mp_ren);
-        this->setGeometry(100, 100, 1280, 720);
+        /// The Key of the key just pressed on `interactor`, if it is one the visualizer binds.
+        std::optional<Key> pressedKey(vtkRenderWindowInteractor *interactor)
+        {
+            const std::string sym = interactor->GetKeySym() ? interactor->GetKeySym() : "";
+            if (sym == "Left")
+                return Key::Left;
+            if (sym == "Right")
+                return Key::Right;
+            if (sym == "Up")
+                return Key::Up;
+            if (sym == "Down")
+                return Key::Down;
+            if (sym == "space")
+                return Key::Space;
+            if (sym == "bracketleft")
+                return Key::BracketLeft;
+            if (sym == "bracketright")
+                return Key::BracketRight;
+            if (sym == "comma")
+                return Key::Comma;
+            if (sym == "period")
+                return Key::Period;
+            if (sym == "minus")
+                return Key::Minus;
+            if (sym == "equal")
+                return Key::Equal;
+            // Letters (either case) and the same punctuation by character, for platforms naming them otherwise.
+            char code = interactor->GetKeyCode();
+            if (code == 0 && sym.size() == 1)
+                code = sym[0];
+            if (std::isalpha(static_cast<unsigned char>(code)))
+                return static_cast<Key>(std::toupper(static_cast<unsigned char>(code)));
+            switch (code)
+            {
+            case ' ':
+                return Key::Space;
+            case '[':
+                return Key::BracketLeft;
+            case ']':
+                return Key::BracketRight;
+            case ',':
+                return Key::Comma;
+            case '.':
+                return Key::Period;
+            case '-':
+                return Key::Minus;
+            case '=':
+                return Key::Equal;
+            default:
+                return std::nullopt;
+            }
+        }
+    } // namespace
 
-        m_infoLabel = new QLabel(this);
-        m_infoLabel->setObjectName("info_label");
-        m_infoLabel->setAlignment(Qt::AlignCenter);
-        m_infoLabel->setStyleSheet("QLabel { background-color : white; color : black; font-size: 16px; font-weight: bold; }");
-        m_infoLabel->setGeometry(this->width() / 2 - 150, 10, 300, 50);
-        m_infoLabel->setVisible(false);
+    /**
+     * The window's interaction: keys go to the scene's bindings (never to VTK's own key
+     * shortcuts, which would clash with them); the mouse goes to the overlays first (see
+     * Scene::mousePress), and only then turns the camera (trackball). A left click that did not
+     * drag also runs the scene's click handlers. The window ticks through here too: on every
+     * timer event (on_timer; while the camera is being dragged, the style takes the
+     * interactor's timer events, so an observer of them on the interactor would stop ticking),
+     * and on mouse events if the timer is well overdue (on_input, a fallback). The interactor's
+     * own renders are off (see the Visualizer constructor): mouse events only move the camera,
+     * and the next tick draws it with the animation.
+     */
+    class SceneInteractorStyle : public vtkInteractorStyleTrackballCamera
+    {
+    public:
+        static SceneInteractorStyle *New();
+        vtkTypeMacro(SceneInteractorStyle, vtkInteractorStyleTrackballCamera);
+        Scene *scene = nullptr;
+        /// Run on every timer event (Visualizer::tick).
+        std::function<void()> on_timer;
+        /// Run after every mouse event (Visualizer::tickIfDue: ticks only if the timer is overdue).
+        std::function<void()> on_input;
 
-        m_timelineWidget = new TimelineWidget(this);
-        m_timelineWidget->setVisible(m_options.show_timeline_widget);
+        /// Ticks the window. Not VTK's own OnTimer: it only serves timer-driven interaction, which is
+        /// off (UseTimers), and mid-drag would apply the last camera step again on every tick.
+        void OnTimer() override
+        {
+            if (on_timer)
+                on_timer();
+        }
+
+        void OnKeyPress() override
+        {
+            if (const auto key = pressedKey(this->Interactor); key && scene)
+                scene->pressKey(*key);
+        }
+        void OnChar() override {}       // no VTK key shortcuts (q, e, w, s, p, j, t, 3, f, r, u)
+        void OnKeyRelease() override {} // nothing on release
+
+        void OnLeftButtonDown() override
+        {
+            const auto [x, y] = position();
+            if (scene && scene->mousePress(x, y))
+            {
+                m_overlay_press = true;
+                return;
+            }
+            m_press_position[0] = this->Interactor->GetEventPosition()[0];
+            m_press_position[1] = this->Interactor->GetEventPosition()[1];
+            m_pressed = true;
+            vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+        }
+        void OnLeftButtonUp() override
+        {
+            if (m_overlay_press)
+            {
+                const auto [x, y] = position();
+                if (scene)
+                    scene->mouseRelease(x, y);
+                m_overlay_press = false;
+                return;
+            }
+            vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
+            if (!m_pressed)
+                return;
+            m_pressed = false;
+            const int *at = this->Interactor->GetEventPosition();
+            if (scene && std::abs(at[0] - m_press_position[0]) <= 3 && std::abs(at[1] - m_press_position[1]) <= 3)
+                scene->sceneClick(at[0], at[1]);
+        }
+        void OnMouseMove() override
+        {
+            const auto [x, y] = position();
+            if (m_overlay_press)
+            {
+                if (scene)
+                    scene->mouseMove(x, y);
+                input();
+                return;
+            }
+            vtkInteractorStyleTrackballCamera::OnMouseMove();
+            input();
+        }
+        void OnMouseWheelForward() override
+        {
+            const auto [x, y] = position();
+            if (!scene || !scene->mouseWheel(x, y, 1.0))
+                vtkInteractorStyleTrackballCamera::OnMouseWheelForward();
+            input();
+        }
+        void OnMouseWheelBackward() override
+        {
+            const auto [x, y] = position();
+            if (!scene || !scene->mouseWheel(x, y, -1.0))
+                vtkInteractorStyleTrackballCamera::OnMouseWheelBackward();
+            input();
+        }
+        void OnRightButtonDown() override
+        {
+            if (!overOverlay())
+                vtkInteractorStyleTrackballCamera::OnRightButtonDown();
+        }
+        void OnMiddleButtonDown() override
+        {
+            if (!overOverlay())
+                vtkInteractorStyleTrackballCamera::OnMiddleButtonDown();
+        }
+
+    private:
+        void input()
+        {
+            if (on_input)
+                on_input();
+        }
+
+        bool m_overlay_press = false;
+        bool m_pressed = false;
+        int m_press_position[2] = {0, 0};
+
+        /// The event position in window pixels with the origin at the top left (overlays' coordinates).
+        std::pair<int, int> position() const
+        {
+            const int *at = this->Interactor->GetEventPosition();
+            const int *size = this->Interactor->GetRenderWindow()->GetSize();
+            return {at[0], size[1] - 1 - at[1]};
+        }
+        bool overOverlay() const
+        {
+            const auto [x, y] = position();
+            return scene && scene->takesMouseAt(x, y);
+        }
+    };
+    vtkStandardNewMacro(SceneInteractorStyle);
+
+    Visualizer::Visualizer(VisualizerOptions options, std::string output_path, WindowMode window)
+        : Scene(std::move(options)), m_window_mode(window), m_output_path(std::move(output_path))
+    {
+        vtkSmartPointer<vtkRenderWindow> render_window = vtkSmartPointer<vtkRenderWindow>::New();
+        render_window->SetSize(1280, 720);
+        render_window->SetWindowName("Spacetime Continuum");
+        if (m_window_mode == WindowMode::Offscreen)
+            render_window->SetOffScreenRendering(1);
+        attachRenderWindow(render_window);
+        // Offscreen, an interactor with no platform window behind it: exec() runs a loop of its
+        // own, and events can still be sent to it (e.g. by tests).
+        if (m_window_mode == WindowMode::OnScreen)
+            mp_interactor = vtkSmartPointer<vtkRenderWindowInteractor>::New();
+        else
+            mp_interactor = vtkSmartPointer<vtkGenericRenderWindowInteractor>::New();
+        mp_interactor->SetRenderWindow(render_window);
+        // Only the tick renders. Otherwise the camera style renders on every mouse and wheel event,
+        // and X11's event loop (VTK's) dispatches every queued event before it fires a timer: a
+        // render per event backs the queue up (zooming goes on long after the wheel stops) and
+        // holds the timer up, drawing the camera and the animation out of step (jitter). Mouse
+        // events now only move the camera, and the tick (every 33 ms) draws both in one frame.
+        mp_interactor->EnableRenderOff();
+        vtkNew<SceneInteractorStyle> style;
+        style->scene = this;
+        // The interactor's timer events tick the window (on the screen, the timer exec() starts;
+        // offscreen, exec() ticks itself and nothing sends them).
+        style->on_timer = [this]()
+        { tick(); };
+        style->on_input = [this]()
+        { tickIfDue(); };
+        mp_interactor->SetInteractorStyle(style);
+
+        m_message.setVisible(false);
+        addOverlay(&m_message, [](Size window)
+                   { return Rect{window.width / 2 - 150, 10, 300, 50}; });
+
+        m_timeline.setVisible(m_options.show_timeline_widget);
         if (!m_options.online) // a live stream has nothing to seek through
-            m_timelineWidget->setSeekCallback([this](double time)
-                                              {
-                                                  if (!exportingVideo())
-                                                      m_playback.seek(time); });
+            m_timeline.setSeekCallback([this](double time)
+                                       {
+                                           if (!exportingVideo())
+                                               m_playback.seek(time); });
+        addOverlay(&m_timeline, [](Size window)
+                   { return Rect{150, window.height - bottomBarHeight() - 50, window.width - 300, 50}; });
 
-        m_diagnosticsLabel = new InfoWidget(this);
-        m_diagnosticsLabel->addHeader("Information");
-        m_diagnosticsLabel->addLabel("Mode", [this]()
-                                     { return std::string(m_options.online ? "online" : "offline"); });
-        m_diagnosticsLabel->addLabel("Time", [this]()
-                                     { std::ostringstream oss; oss << m_playback.displayedTime(); return oss.str(); });
-        m_diagnosticsLabel->addLabel("Delay [,, .]", [this]()
-                                     { std::ostringstream oss; oss << m_playback.delay(); return oss.str(); });
-        m_diagnosticsLabel->addLabel("Shown time", [this]()
-                                     { std::ostringstream oss; oss << m_playback.queryTime(); return oss.str(); });
-        m_diagnosticsLabel->addLabel("Speed [\xe2\x86\x91, \xe2\x86\x93]", [this]()
-                                     { std::ostringstream oss; oss << m_playback.speed(); return oss.str(); });
-        m_diagnosticsLabel->addLabel("Playing [Space]", [this]()
-                                     { return std::string(m_playback.state() == PlaybackState::Playing ? "1" : "0"); });
-        m_diagnosticsLabel->addLabel("Update [ms]", [this]()
-                                     { std::ostringstream oss; oss << std::fixed << std::setprecision(1) << m_update_seconds * 1e3; return oss.str(); });
-        m_diagnosticsLabel->addLabel("Render [ms]", [this]()
-                                     { std::ostringstream oss; oss << std::fixed << std::setprecision(1) << m_render_seconds * 1e3; return oss.str(); });
-        m_diagnosticsLabel->addLabel("Camera position", [this]()
-                                     {
+        m_diagnostics.addHeader("Information");
+        m_diagnostics.addLabel("Mode", [this]()
+                               { return std::string(m_options.online ? "online" : "offline"); });
+        m_diagnostics.addLabel("Time", [this]()
+                               { std::ostringstream oss; oss << m_playback.displayedTime(); return oss.str(); });
+        m_diagnostics.addLabel("Delay [,, .]", [this]()
+                               { std::ostringstream oss; oss << m_playback.delay(); return oss.str(); });
+        m_diagnostics.addLabel("Shown time", [this]()
+                               { std::ostringstream oss; oss << m_playback.queryTime(); return oss.str(); });
+        m_diagnostics.addLabel("Speed [Up, Down]", [this]()
+                               { std::ostringstream oss; oss << m_playback.speed(); return oss.str(); });
+        m_diagnostics.addLabel("Playing [Space]", [this]()
+                               { return std::string(m_playback.state() == PlaybackState::Playing ? "1" : "0"); });
+        m_diagnostics.addLabel("Update [ms]", [this]()
+                               { std::ostringstream oss; oss << std::fixed << std::setprecision(1) << m_update_seconds * 1e3; return oss.str(); });
+        m_diagnostics.addLabel("Render [ms]", [this]()
+                               { std::ostringstream oss; oss << std::fixed << std::setprecision(1) << m_render_seconds * 1e3; return oss.str(); });
+        m_diagnostics.addLabel("Camera position", [this]()
+                               {
             double pos[3];
             this->mp_ren->GetActiveCamera()->GetPosition(pos);
             std::ostringstream oss;
-            oss << "<br>" << pos[0] << ",<br>" << pos[1] << ",<br>" << pos[2];
+            oss << "<br>  " << pos[0] << ",<br>  " << pos[1] << ",<br>  " << pos[2];
             return oss.str(); });
-        m_diagnosticsLabel->addLabel("Camera focal", [this]()
-                                     {
+        m_diagnostics.addLabel("Camera focal", [this]()
+                               {
             double fp[3];
             this->mp_ren->GetActiveCamera()->GetFocalPoint(fp);
             std::ostringstream oss;
-            oss << "<br>" << fp[0] << ",<br>" << fp[1] << ",<br>" << fp[2];
+            oss << "<br>  " << fp[0] << ",<br>  " << fp[1] << ",<br>  " << fp[2];
             return oss.str(); });
-        m_diagnosticsLabel->addHeader("Controls");
-        m_diagnosticsLabel->addLabel("Quit [q]");
-        m_diagnosticsLabel->addLabel("Screenshot [x]");
-        m_diagnosticsLabel->addLabel("Reset camera [r]");
-        m_diagnosticsLabel->addLabel("Toggle diagnostics [h]");
-        m_diagnosticsLabel->addLabel("Toggle timeline [y]", [this]()
-                                     { return std::string(m_timelineWidget->isVisible() ? "1" : "0"); });
-        // A fixed, window-bounded viewport: content that grows past it (e.g. as
-        // more Visualizables register their own keybindings) scrolls instead of
-        // being cropped or endlessly growing the panel itself.
-        m_diagnosticsLabel->setGeometry(10, 10, 340, diagnosticsLabelHeight());
-        m_diagnosticsLabel->setVisible(m_options.show_diagnostics_label);
+        m_diagnostics.addHeader("Controls");
+        m_diagnostics.addLabel("Quit [q]");
+        m_diagnostics.addLabel("Screenshot [x]");
+        m_diagnostics.addLabel("Reset camera [r]");
+        m_diagnostics.addLabel("Toggle diagnostics [h]");
+        m_diagnostics.addLabel("Toggle timeline [y]", [this]()
+                               { return std::string(m_timeline.isVisible() ? "1" : "0"); });
+        m_diagnostics.setVisible(m_options.show_diagnostics_label);
+        // A window-bounded panel: content that grows past it (e.g. as more views register
+        // their keys) scrolls instead of being cropped or endlessly growing the panel.
+        addOverlay(&m_diagnostics, [](Size window)
+                   { return Rect{10, 10, 340, diagnosticsLabelHeight(window)}; });
 
-        m_animation_timer.setInterval(33); // ~30 FPS
-        connect(&m_animation_timer, &QTimer::timeout, this, &Visualizer::slotAnimationTimer);
-        m_last_tick_time = std::chrono::steady_clock::now(); // otherwise the first tick's wall_dt is measured against the epoch (e.g. machine uptime), instantly blowing displayedTime() far past any valid range
-        m_animation_timer.start();
+        bindBuiltInKeys();
 
-        m_infoTimer.setSingleShot(true);
-        connect(&m_infoTimer, &QTimer::timeout, this, &Visualizer::hideMessage);
-
-        // Playback controls
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Space), this), &QShortcut::activated, [this]()
-                         {
-            if (exportingVideo()) return; // the export steps through the ticks itself
-            if (m_playback.state() == PlaybackState::Playing) m_playback.pause();
-            else m_playback.play(); });
-
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Up), this), &QShortcut::activated, [this]()
-                         { m_playback.setSpeed(m_playback.speed() * 1.5); });
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Down), this), &QShortcut::activated, [this]()
-                         { m_playback.setSpeed(m_playback.speed() / 1.5); });
-
-        // Stepping through a replay (a live stream has nothing to step through).
-        if (!m_options.online)
-        {
-            QObject::connect(new QShortcut(QKeySequence(Qt::Key_Left), this), &QShortcut::activated, [this]()
-                             { stepTime(-1); });
-            QObject::connect(new QShortcut(QKeySequence(Qt::Key_Right), this), &QShortcut::activated, [this]()
-                             { stepTime(+1); });
-        }
-
-        // Phase delay: draw objects at (playback time - delay) to inspect earlier points in the estimator window
-        if (m_options.estimator_window > 0)
-            m_playback.setMaxDelay(m_options.estimator_window);
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Comma), this), &QShortcut::activated, [this]()
-                         {
-            m_playback.setDelay(m_playback.delay() - delayStep());
-            update(m_playback.displayedTime()); });
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Period), this), &QShortcut::activated, [this]()
-                         {
-            m_playback.setDelay(m_playback.delay() + delayStep());
-            update(m_playback.displayedTime()); });
-
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_R), this), &QShortcut::activated, [this]()
-                         { this->resetCameraView(); });
-
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_X), this), &QShortcut::activated, [this]()
-                         { takeScreenshot(); });
-
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Q), this), &QShortcut::activated, []()
-                         { QApplication::quit(); });
-
-        // Bound through the key-binding registry so other objects (e.g. PlotWidget) can share H.
-        bindShortcut(Qt::Key_H, [this]()
-                     { m_diagnosticsLabel->setVisible(m_diagnosticsLabel->isHidden()); });
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Y), this), &QShortcut::activated, [this]()
-                         { m_timelineWidget->setVisible(m_timelineWidget->isHidden()); });
-
-        // Replaying from the start once the end is reached (a live stream has no end).
-        if (!m_options.online)
-            bindToggleShortcut(Qt::Key_L, [this]()
-                               { m_playback.setLooping(!m_playback.looping()); }, [this]()
-                               { return m_playback.looping(); }, "Loop replay");
-
-        // Exporting every estimation tick to a video, then cancelling it (a live stream has no end).
-        if (!m_options.online)
-        {
-            m_video_timer.setInterval(0);
-            connect(&m_video_timer, &QTimer::timeout, this, &Visualizer::exportNextVideoFrame);
-            bindToggleShortcut(Qt::Key_V, [this]()
-                               { exportingVideo() ? finishVideoExport(true) : startVideoExport(); }, [this]()
-                               { return exportingVideo(); }, "Record video");
-        }
-
-        bindToggleShortcut(Qt::Key_O, [this]()
-                           { m_orbiting = !m_orbiting; }, [this]()
-                           { return m_orbiting; }, "Orbit camera");
-
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Equal), this), &QShortcut::activated, [this]()
-                         { this->mp_ren->GetActiveCamera()->Zoom(1.1); this->mp_renWin->Render(); });
-        QObject::connect(new QShortcut(QKeySequence(Qt::Key_Minus), this), &QShortcut::activated, [this]()
-                         { this->mp_ren->GetActiveCamera()->Zoom(0.9); this->mp_renWin->Render(); });
-
+        m_last_tick_time = std::chrono::steady_clock::now(); // otherwise the first tick's wall_dt is measured against the epoch, blowing displayedTime() far past any valid range
         m_playback.play(); // default to playing in both modes
 
         initScene();
@@ -180,163 +319,222 @@ namespace Spacetime::Visualization::Default
 
     static_assert(VisualizerBackend<Visualizer>);
 
-    Visualizer::~Visualizer() {}
+    Visualizer::~Visualizer()
+    {
+        if (mp_renWin)
+            mp_renWin->Finalize();
+    }
+
+    void Visualizer::bindBuiltInKeys()
+    {
+        // Playback controls
+        bindShortcut(Key::Space, [this]()
+                     {
+            if (exportingVideo()) return; // the export steps through the ticks itself
+            if (m_playback.state() == PlaybackState::Playing) m_playback.pause();
+            else m_playback.play(); });
+        bindShortcut(Key::Up, [this]()
+                     { m_playback.setSpeed(m_playback.speed() * 1.5); });
+        bindShortcut(Key::Down, [this]()
+                     { m_playback.setSpeed(m_playback.speed() / 1.5); });
+
+        // Stepping through a replay (a live stream has nothing to step through).
+        if (!m_options.online)
+        {
+            bindShortcut(Key::Left, [this]()
+                         { stepTime(-1); });
+            bindShortcut(Key::Right, [this]()
+                         { stepTime(+1); });
+        }
+
+        // Phase delay (bounded by the estimator window, see Scene): draw objects at (playback time - delay) to inspect earlier points in the estimator window.
+        bindShortcut(Key::Comma, [this]()
+                     {
+            m_playback.setDelay(m_playback.delay() - delayStep());
+            update(m_playback.displayedTime()); });
+        bindShortcut(Key::Period, [this]()
+                     {
+            m_playback.setDelay(m_playback.delay() + delayStep());
+            update(m_playback.displayedTime()); });
+
+        bindShortcut(Key::R, [this]()
+                     { resetCameraView(); });
+        bindShortcut(Key::X, [this]()
+                     { takeScreenshot(); });
+        bindShortcut(Key::Q, [this]()
+                     { quit(); });
+
+        // Through the key-binding registry, so other objects (e.g. PlotWidget) can share H.
+        bindShortcut(Key::H, [this]()
+                     { m_diagnostics.setVisible(m_diagnostics.isHidden()); });
+        bindShortcut(Key::Y, [this]()
+                     { m_timeline.setVisible(m_timeline.isHidden()); });
+
+        // Replaying from the start once the end is reached (a live stream has no end).
+        if (!m_options.online)
+            bindToggleShortcut(Key::L, [this]()
+                               { m_playback.setLooping(!m_playback.looping()); }, [this]()
+                               { return m_playback.looping(); }, "Loop replay");
+
+        // Exporting every estimation tick to a video, then cancelling it (a live stream has no end).
+        if (!m_options.online)
+            bindToggleShortcut(Key::V, [this]()
+                               { exportingVideo() ? finishVideoExport(true) : startVideoExport(); }, [this]()
+                               { return exportingVideo(); }, "Record video");
+
+        bindToggleShortcut(Key::O, [this]()
+                           { m_orbiting = !m_orbiting; }, [this]()
+                           { return m_orbiting; }, "Orbit camera");
+
+        bindShortcut(Key::Equal, [this]()
+                     { mp_ren->GetActiveCamera()->Zoom(1.1); });
+        bindShortcut(Key::Minus, [this]()
+                     { mp_ren->GetActiveCamera()->Zoom(0.9); });
+    }
 
     void Visualizer::setTimeRange(double start_time, double end_time)
     {
-        m_time_range_start = start_time;
-        m_time_range_end = end_time;
-        m_timelineWidget->setRange(0, 1000, start_time, end_time, m_options.estimator_window > 0 ? m_options.estimator_window : -1.0);
-        m_playback.setTimeBounds(start_time, end_time); // offline only; harmless no-op influence in online mode since tick()'s online branch never checks these bounds
-        m_playback.seek(start_time); // offline only; no-op (ignored) in online mode
+        Scene::setTimeRange(start_time, end_time);
+        m_timeline.setRange(0, 1000, start_time, end_time, m_options.estimator_window > 0 ? m_options.estimator_window : -1.0);
     }
 
-    void Visualizer::sendMessage(QString message)
+    void Visualizer::addToggleRow(Key key, const std::string &label)
     {
-        QMetaObject::invokeMethod(&m_infoTimer, "stop", Qt::QueuedConnection);
-        m_infoLabel->setText(message);
-        m_infoLabel->setVisible(true);
+        m_diagnostics.addLabel(label + " [" + keyName(key) + "]", [this, key]()
+                               { return std::string(m_key_bindings.allOn(key) ? "1" : "0"); });
     }
-    void Visualizer::sendMessage(QString message, int duration)
+
+    void Visualizer::sendMessage(const std::string &message)
     {
-        QMetaObject::invokeMethod(&m_infoTimer, "stop", Qt::QueuedConnection);
-        m_infoLabel->setText(message);
-        m_infoLabel->setVisible(true);
-        QMetaObject::invokeMethod(&m_infoTimer, "start", Qt::QueuedConnection, Q_ARG(int, duration));
+        m_message_until.reset();
+        m_message.text = message;
+        m_message.setVisible(true);
     }
+
+    void Visualizer::sendMessage(const std::string &message, int duration)
+    {
+        sendMessage(message);
+        m_message_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(duration);
+    }
+
     void Visualizer::hideMessage()
     {
-        m_infoLabel->setVisible(false);
-    }
-
-    vtkSmartPointer<vtkPolyDataMapper> Visualizer::unitSphereMapper()
-    {
-        if (!mp_unit_sphere_mapper)
-            mp_unit_sphere_mapper = Utilities::createUnitSphereMapper();
-        return mp_unit_sphere_mapper;
-    }
-
-    vtkSmartPointer<vtkPolyDataMapper> Visualizer::unitCylinderMapper()
-    {
-        if (!mp_unit_cylinder_mapper)
-            mp_unit_cylinder_mapper = Utilities::createUnitCylinderMapper();
-        return mp_unit_cylinder_mapper;
-    }
-
-    vtkSmartPointer<vtkPolyDataMapper> Visualizer::frameMapper(double cylinderRadius, double totalLength)
-    {
-        auto &mapper = m_frame_mappers[{cylinderRadius, totalLength}];
-        if (!mapper)
-            mapper = Utilities::createFrameMapper(cylinderRadius, totalLength);
-        return mapper;
+        m_message_until.reset();
+        m_message.setVisible(false);
     }
 
     void Visualizer::update(double time)
     {
-        const auto smooth = [](double &average, std::chrono::steady_clock::time_point start)
+        updateViews(time);
+        m_diagnostics.refresh();
+        if (m_time_range_end > m_time_range_start && !m_timeline.isDragging())
         {
-            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-            average += kFrameTimeSmoothing * (seconds - average);
-        };
-
-        const auto update_start = std::chrono::steady_clock::now();
-        const double query_time = time - m_playback.delay();
-        for (const auto &fn : m_visualizables)
-            fn(query_time, time);
-        smooth(m_update_seconds, update_start);
-
-        if (m_diagnosticsLabel)
-            m_diagnosticsLabel->refresh();
-
-        if (m_timelineWidget && m_time_range_end > m_time_range_start && !m_timelineWidget->isDragging())
-        {
-            double fraction = std::clamp((time - m_time_range_start) / (m_time_range_end - m_time_range_start), 0.0, 1.0);
-            m_timelineWidget->setValue(static_cast<int>(fraction * 1000));
+            const double fraction = std::clamp((time - m_time_range_start) / (m_time_range_end - m_time_range_start), 0.0, 1.0);
+            m_timeline.setValue(static_cast<int>(fraction * 1000));
         }
-
-        const auto render_start = std::chrono::steady_clock::now();
-        mp_ren->ResetCameraClippingRange();
-        mp_renWin->Render();
-        smooth(m_render_seconds, render_start);
+        renderScene();
     }
 
-    void Visualizer::slotAnimationTimer()
+    void Visualizer::tick()
     {
-        auto now = std::chrono::steady_clock::now();
-        double wall_dt = std::chrono::duration<double>(now - m_last_tick_time).count();
+        const auto now = std::chrono::steady_clock::now();
+        const double wall_dt = std::chrono::duration<double>(now - m_last_tick_time).count();
         m_last_tick_time = now;
+
+        // Scheduled calls that are due (they may schedule more).
+        std::vector<Scheduled> due;
+        for (auto it = m_scheduled.begin(); it != m_scheduled.end();)
+            if (it->due <= now)
+            {
+                due.push_back(std::move(*it));
+                it = m_scheduled.erase(it);
+            }
+            else
+                ++it;
+        for (auto &call : due)
+            call.fn();
+        for (const auto &fn : m_tick_callbacks)
+            fn();
+        if (m_quit)
+            return;
+        if (m_message_until && now >= *m_message_until)
+            hideMessage();
+
         if (exportingVideo())
-            return; // exportNextVideoFrame drives the frames
+        {
+            // A few frames per tick, while keeping the window responsive.
+            const auto budget = now + std::chrono::milliseconds(kTickMilliseconds);
+            while (exportingVideo() && std::chrono::steady_clock::now() < budget)
+                exportNextVideoFrame();
+            return;
+        }
 
         const double previous_time = m_playback.displayedTime();
-        double displayed_time = m_playback.tick(wall_dt);
+        const double displayed_time = m_playback.tick(wall_dt);
         if (m_orbiting) // follows playback: still while paused or at the end
             Utilities::orbitAboutVertical(mp_ren->GetActiveCamera(), kOrbitDegreesPerSecond * M_PI / 180.0 * std::max(0.0, displayed_time - previous_time));
         update(displayed_time);
     }
 
-    void Visualizer::resizeEvent(QResizeEvent *event)
+    void Visualizer::tickIfDue()
     {
-        QVTKOpenGLNativeWidget::resizeEvent(event);
-        m_infoLabel->setGeometry(this->width() / 2 - 150, 10, 300, 50);
-        if (m_timelineWidget)
-            m_timelineWidget->setGeometry(150, this->height() - bottomBarHeight() - 50, this->width() - 300, 50);
-        if (m_diagnosticsLabel)
-            m_diagnosticsLabel->setGeometry(10, 10, 340, diagnosticsLabelHeight());
-        for (const auto &[widget, layout] : m_overlays)
-            widget->setGeometry(layout(size()));
+        if (std::chrono::steady_clock::now() - m_last_tick_time >= std::chrono::milliseconds(kStarvedTimerMilliseconds))
+            tick();
     }
 
-    int Visualizer::diagnosticsLabelHeight() const
+    void Visualizer::show()
     {
-        return std::max(100, std::min(500, this->height() - 20));
+        mp_interactor->Initialize();
+        m_last_tick_time = std::chrono::steady_clock::now();
+        renderScene();
+    }
+
+    int Visualizer::exec()
+    {
+        if (m_quit)
+            return 0;
+        m_running = true;
+        if (m_window_mode == WindowMode::OnScreen)
+        {
+            // Ticks through the interactor style (see SceneInteractorStyle::OnTimer), during camera drags too.
+            const int timer = mp_interactor->CreateRepeatingTimer(kTickMilliseconds);
+            mp_interactor->Start(); // until quit() (or the window is closed)
+            mp_interactor->DestroyTimer(timer);
+        }
+        else
+        {
+            // Offscreen: no window events, only the timer.
+            while (!m_quit)
+            {
+                const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(kTickMilliseconds);
+                tick();
+                std::this_thread::sleep_until(next);
+            }
+        }
+        m_running = false;
+        return 0;
+    }
+
+    void Visualizer::quit()
+    {
+        m_quit = true;
+        if (m_running && m_window_mode == WindowMode::OnScreen)
+            mp_interactor->TerminateApp();
+    }
+
+    void Visualizer::schedule(int delay_ms, std::function<void()> fn)
+    {
+        m_scheduled.push_back({std::chrono::steady_clock::now() + std::chrono::milliseconds(delay_ms), std::move(fn)});
+    }
+
+    int Visualizer::diagnosticsLabelHeight(Size window)
+    {
+        return std::max(100, std::min(500, window.height - 20));
     }
 
     double Visualizer::delayStep() const
     {
-        return 0.01; // m_options.estimator_window > 0 ? m_options.estimator_window / 10.0 : 0.05;
-    }
-
-    void Visualizer::initScene()
-    {
-        info() << "Visualizer::initScene()";
-        mp_ren->SetBackground(1., 1., 1.);
-
-        initLights();
-        if (m_options.show_world_frame)
-            initWorldFrame();
-
-        resetCameraView();
-
-        mp_renWin->Render();
-    }
-
-    void Visualizer::initLights()
-    {
-        // Key, fill, back and head lights, all moving with the camera: whichever side of the
-        // scene the camera looks at is lit, and the headlight keeps nearer surfaces readable.
-        vtkNew<vtkLightKit> light_kit;
-        light_kit->AddLightsToRenderer(mp_ren);
-    }
-
-    void Visualizer::initWorldFrame()
-    {
-        mp_ren->AddActor(Utilities::createFrameActor(0.05, 0.01));
-    }
-
-    void Visualizer::resetCameraView()
-    {
-        if (m_options.cameras.empty())
-        {
-            mp_ren->ResetCamera();
-            mp_renWin->Render();
-            return;
-        }
-        mp_ren->GetActiveCamera()->SetPosition(m_options.cameras[0].position(0), m_options.cameras[0].position(1), m_options.cameras[0].position(2));
-        mp_ren->GetActiveCamera()->SetFocalPoint(m_options.cameras[0].focal_point(0), m_options.cameras[0].focal_point(1), m_options.cameras[0].focal_point(2));
-        mp_ren->GetActiveCamera()->SetViewUp(m_options.cameras[0].view_up(0), m_options.cameras[0].view_up(1), m_options.cameras[0].view_up(2));
-        mp_ren->ResetCameraClippingRange();
-        mp_renWin->Render();
+        return 0.01;
     }
 
     void Visualizer::screenshot()
@@ -365,17 +563,15 @@ namespace Spacetime::Visualization::Default
         mp_ren->GetActiveCamera()->SetFocalPoint(camera_config.focal_point(0), camera_config.focal_point(1), camera_config.focal_point(2));
         mp_ren->GetActiveCamera()->SetViewUp(camera_config.view_up(0), camera_config.view_up(1), camera_config.view_up(2));
         mp_ren->ResetCameraClippingRange();
-        mp_renWin->Render();
 
-        const std::filesystem::path file_path = screenshotsFolder() / subfolder_name /
-                                                (std::to_string(m_screenshot_frame_idx) + ".png");
+        const std::filesystem::path file_path = screenshotsFolder() / subfolder_name / (std::to_string(m_screenshot_frame_idx) + ".png");
         writeFrame(file_path);
 
         mp_ren->GetActiveCamera()->SetPosition(current_pos);
         mp_ren->GetActiveCamera()->SetFocalPoint(current_focal);
         mp_ren->GetActiveCamera()->SetViewUp(current_up);
         mp_ren->ResetCameraClippingRange();
-        mp_renWin->Render();
+        renderScene();
 
         if (m_verbose)
             info() << "Screenshot saved for camera: " << subfolder_name << " at " << file_path;
@@ -392,33 +588,33 @@ namespace Spacetime::Visualization::Default
         return screenshotsFolder().parent_path() / "videos";
     }
 
-    QImage Visualizer::grabFrame()
+    vtkSmartPointer<vtkImageData> Visualizer::grabFrame()
     {
-        // The info message (e.g. "Recording video...") is for the viewer, not the exported frame.
-        const bool message_shown = m_infoLabel->isVisible();
-        m_infoLabel->setVisible(false);
-        QImage frame = this->grab().toImage();
-        m_infoLabel->setVisible(message_shown);
+        // The message (e.g. "Recording video...") is for the viewer, not the exported frame.
+        const bool message_shown = m_message.isVisible();
+        m_message.setVisible(false);
+        renderScene();
+        vtkNew<vtkWindowToImageFilter> grab;
+        grab->SetInput(mp_renWin);
+        grab->SetInputBufferTypeToRGB();
+        grab->ReadFrontBufferOff();
+        grab->ShouldRerenderOff(); // just rendered
+        grab->Update();
+        auto frame = vtkSmartPointer<vtkImageData>::New();
+        frame->DeepCopy(grab->GetOutput());
+        m_message.setVisible(message_shown);
         return frame;
     }
 
     void Visualizer::writeFrame(const std::filesystem::path &file_path)
     {
         std::filesystem::create_directories(file_path.parent_path());
-
-        QImage image = grabFrame().convertToFormat(QImage::Format_RGBA8888);
-        QImage flippedImage = image.mirrored(false, true); // Flip vertically to correct VTK coordinate system
-
-        vtkSmartPointer<vtkImageData> imageData = vtkSmartPointer<vtkImageData>::New();
-        imageData->SetDimensions(flippedImage.width(), flippedImage.height(), 1);
-        imageData->AllocateScalars(VTK_UNSIGNED_CHAR, 4);
-
-        unsigned char *vtkPixels = static_cast<unsigned char *>(imageData->GetScalarPointer());
-        memcpy(vtkPixels, flippedImage.constBits(), flippedImage.sizeInBytes());
-
-        m_screenshot_writer->SetInputData(imageData);
-        m_screenshot_writer->SetFileName(file_path.c_str());
+        vtkSmartPointer<vtkImageData> frame = grabFrame();
+        m_screenshot_writer->SetInputData(frame);
+        m_screenshot_writer->SetFileName(file_path.string().c_str());
         m_screenshot_writer->Write();
+        if (m_screenshot_writer->GetErrorCode() != 0 || !std::filesystem::exists(file_path))
+            throw std::runtime_error("could not write " + file_path.string());
     }
 
     void Visualizer::stepTime(int direction)
@@ -455,42 +651,47 @@ namespace Spacetime::Visualization::Default
             sendMessage("Video export unavailable: the estimation period is unknown", 3000);
             return;
         }
-        const std::filesystem::path path = videosFolder() / ("video_" + std::to_string(m_video_index) + ".mp4");
-        try
+        if (!findExecutable("ffmpeg"))
         {
-            m_video = std::make_unique<VideoWriter>(path, size() * devicePixelRatio(), 1.0 / period);
-        }
-        catch (const std::exception &e)
-        {
-            error() << "Video export failed: " << e.what();
+            error() << "Video export failed: could not find ffmpeg on PATH.";
             sendMessage("Video export failed: is ffmpeg installed?", 3000);
             return;
         }
+        m_video_path = videosFolder() / ("video_" + std::to_string(m_video_index) + ".mp4");
+        m_video.reset(); // created with the first frame, at its size
+        m_video_exporting = true;
         m_video_index++;
         m_video_tick = 0;
         m_playback.pause();
         sendMessage("Recording video...");
         if (m_verbose)
-            info() << "Exporting the estimation ticks to " << path;
-        m_video_timer.start();
+            info() << "Exporting the estimation ticks to " << m_video_path;
     }
 
     void Visualizer::exportNextVideoFrame()
     {
-        if (!m_video)
+        if (!m_video_exporting)
             return;
-        // The k-th tick, computed (not accumulated) so rounding does not drift; the last one may sit a rounding error past the end.
-        const double time = m_time_range_start + static_cast<double>(m_video_tick) * m_options.estimation_period;
-        if (time > m_time_range_end + 1e-9 * std::max(1.0, std::abs(m_time_range_end)))
+        const std::optional<double> time = tickTime(m_time_range_start, m_time_range_end, m_options.estimation_period, m_video_tick);
+        if (!time)
         {
             finishVideoExport(false);
             return;
         }
-        m_playback.seek(time);
-        update(m_playback.displayedTime());
+        m_playback.seek(*time);
+        updateViews(m_playback.displayedTime());
+        m_diagnostics.refresh();
+        m_timeline.setValue(static_cast<int>(std::clamp((*time - m_time_range_start) / std::max(1e-12, m_time_range_end - m_time_range_start), 0.0, 1.0) * 1000));
         try
         {
-            m_video->write(grabFrame());
+            vtkSmartPointer<vtkImageData> frame = grabFrame();
+            if (!m_video)
+            {
+                int dimensions[3];
+                frame->GetDimensions(dimensions);
+                m_video = std::make_unique<VideoWriter>(m_video_path, dimensions[0], dimensions[1], 1.0 / m_options.estimation_period);
+            }
+            writeVideoFrame(frame);
         }
         catch (const std::exception &e)
         {
@@ -500,13 +701,36 @@ namespace Spacetime::Visualization::Default
         m_video_tick++;
     }
 
+    void Visualizer::writeVideoFrame(vtkImageData *frame)
+    {
+        int dimensions[3];
+        frame->GetDimensions(dimensions);
+        vtkSmartPointer<vtkImageData> image = frame;
+        if (dimensions[0] < m_video->width() || dimensions[1] < m_video->height() ||
+            dimensions[0] > m_video->width() + 1 || dimensions[1] > m_video->height() + 1)
+        {
+            // The window was resized mid-export: scale to the video's size.
+            vtkNew<vtkImageResize> resize;
+            resize->SetInputData(frame);
+            resize->SetOutputDimensions(m_video->width(), m_video->height(), 1);
+            resize->Update();
+            image = resize->GetOutput();
+            image->GetDimensions(dimensions);
+        }
+        m_video->write(VideoFrame{dimensions[0], dimensions[1], 3, static_cast<std::size_t>(dimensions[0]) * 3,
+                                  static_cast<const std::uint8_t *>(image->GetScalarPointer()), true});
+    }
+
     void Visualizer::finishVideoExport(bool cancelled)
     {
-        m_video_timer.stop();
-        if (!m_video)
+        if (!m_video_exporting)
             return;
+        m_video_exporting = false;
+        hideMessage();
         // Released first, so the export is over even if finishing throws.
         const std::unique_ptr<VideoWriter> video = std::move(m_video);
+        if (!video)
+            return;
         try
         {
             video->finish();
@@ -520,12 +744,12 @@ namespace Spacetime::Visualization::Default
         const std::string summary = video->path().string() + " (" + std::to_string(video->frames()) + " frames)";
         if (m_verbose)
             info() << (cancelled ? "Video export cancelled; saved " : "Video saved: ") << summary;
-        sendMessage(QString::fromStdString((cancelled ? "Video cancelled, saved: " : "Video saved: ") + summary), 4000);
+        sendMessage((cancelled ? "Video cancelled, saved: " : "Video saved: ") + summary, 4000);
     }
 
     void Visualizer::abortVideoExport(const std::string &what)
     {
-        m_video_timer.stop();
+        m_video_exporting = false;
         m_video.reset(); // finishes the partial file, logging any error
         error() << "Video export failed: " << what;
         sendMessage("Video export failed", 3000);

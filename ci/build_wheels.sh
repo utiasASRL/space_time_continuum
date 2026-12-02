@@ -6,8 +6,8 @@
 #
 # Usage: ci/build_wheels.sh [python version...]   (default: 3.13, Google Colab's)
 #   e.g. ci/build_wheels.sh 3.10 3.11 3.12 3.13 3.14 3.15
-# Needs: Docker, git, python3 (with venv).
-# Environment: WORK_DIR (default: <repo>/local_testing, gitignored) holds the outputs;
+# Needs: Docker, git, and a Python >= 3.11 with venv for cibuildwheel itself (see below).
+# Environment: CIBW_HOST_PYTHON (optional) the Python to run cibuildwheel with; WORK_DIR (default: <repo>/local_testing, gitignored) holds the outputs;
 #   CIBW_JOBS (default: nproc) build parallelism; GTSAM_JOBS / GTSAM_WRAP_JOBS override the number
 #   of parallel libgtsam / GTSAM wrapper compiles (otherwise picked from the available memory, see
 #   ci/build_deps.py), and CMAKE_BUILD_PARALLEL_LEVEL bounds the extension's.
@@ -29,10 +29,30 @@ mkdir -p "$WORK_DIR"
 WORK_DIR="$(cd "$WORK_DIR" && pwd)"
 
 # cibuildwheel in its own venv.
+# cibuildwheel 4.x itself needs Python >= 3.11 on the host (the wheels' Python versions come from
+# the manylinux container, so any of 3.10-3.15 can be built from it). Use $CIBW_HOST_PYTHON if
+# set, else the first Python >= 3.11 found: python3, python3.15 ... python3.11 on PATH, then pyenv's.
 # Upgraded on every run, so an existing venv does not keep an older cibuildwheel (each release
 # only knows the Python versions and manylinux images of its time).
-if [ ! -x "$WORK_DIR/.venv/bin/python" ]; then
-    python3 -m venv "$WORK_DIR/.venv"
+is_host_python() { "$1" -c 'import sys, venv; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; }
+if [ ! -x "$WORK_DIR/.venv/bin/python" ] || ! is_host_python "$WORK_DIR/.venv/bin/python"; then
+    candidates=(${CIBW_HOST_PYTHON:-} python3 python3.15 python3.14 python3.13 python3.12 python3.11)
+    if command -v pyenv >/dev/null; then
+        for v in $(pyenv versions --bare --skip-aliases 2>/dev/null | sort -rV); do
+            candidates+=("$(pyenv root)/versions/$v/bin/python3")
+        done
+    fi
+    host_python=""
+    for candidate in "${candidates[@]}"; do
+        if command -v "$candidate" >/dev/null && is_host_python "$candidate"; then host_python="$candidate"; break; fi
+    done
+    if [ -z "$host_python" ]; then
+        echo "cibuildwheel needs Python >= 3.11 (with venv) on the host: install one or set CIBW_HOST_PYTHON." >&2
+        exit 1
+    fi
+    echo "cibuildwheel venv: $("$host_python" -c 'import sys; print(sys.executable, sys.version.split()[0])')"
+    rm -rf "$WORK_DIR/.venv"
+    "$host_python" -m venv "$WORK_DIR/.venv"
     "$WORK_DIR/.venv/bin/pip" install -q --upgrade pip
 fi
 "$WORK_DIR/.venv/bin/pip" install -q --upgrade "cibuildwheel>=4.3,<5"

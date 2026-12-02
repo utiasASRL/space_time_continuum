@@ -13,7 +13,7 @@
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/visualizer/MeasurementHistory.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
 namespace Spacetime::Visualization::Default
@@ -33,7 +33,7 @@ namespace Spacetime::Visualization::Default
         std::string info(bool brief = true) const override { return brief ? "PoseSensor" : "PoseSensor: last received measurement's pose"; }
 
         /// Adds the (initially hidden) measurement frame and binds its visibility toggle, if any.
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             mp_axes = Utilities::createFrameActor(visualizer.frameMapper(0.01, 0.05));
             mp_axes->SetVisibility(false);

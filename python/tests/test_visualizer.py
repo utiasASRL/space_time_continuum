@@ -1,11 +1,25 @@
-"""Visualizer options and registration, and a session running the window (offscreen)."""
+"""Visualizer options and registration (for the window and the video renderer alike), a session running
+the window (offscreen), and a session rendering a video with no window."""
 
 import numpy as np
 import pytest
 
-visualizer = pytest.importorskip("spacetime.visualizer", reason="built without the visualizer")
+from spacetime import visualizer
 
-from conftest import make_wnoa_robot  # noqa: E402
+from conftest import batch_estimator, make_wnoa_robot  # noqa: E402
+
+# What a scene's views are registered with: the window and the windowless video renderer.
+SCENES = ["Visualizer", "VideoRenderer"]
+
+
+def new_scene(kind, options=None):
+    """A `kind` (one of SCENES) to register views with."""
+    options = visualizer.VisualizerOptions() if options is None else options
+    if kind == "VideoRenderer":
+        if options.estimation_period <= 0:
+            options.estimation_period = 0.1
+        return visualizer.VideoRenderer(options, "unused.mp4")
+    return visualizer.Visualizer(options)
 
 
 def test_cameras_are_editable():
@@ -29,8 +43,9 @@ def test_ground_plane_options():
     assert not hasattr(visualizer.VisualizerOptions(), "show_floor")  # the floor is an object one adds
 
 
-def test_ground_plane_registration_is_checked():
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+@pytest.mark.parametrize("kind", SCENES)
+def test_ground_plane_registration_is_checked(kind):
+    vis = new_scene(kind)
     vis.addGroundPlane()
     vis.addGroundPlane(visualizer.GroundPlaneOptions(normal=[1, 0, 0], position=[0, 0, 0.1], size=0.3))
     for bad in (visualizer.GroundPlaneOptions(normal=[0, 0, 0]), visualizer.GroundPlaneOptions(size=0.0),
@@ -54,30 +69,33 @@ def test_robot_options_are_editable_in_place():
     assert options.estimation_period == pytest.approx(1.0 / 30.0)
 
 
-def test_too_many_spatial_interpolation_points_are_rejected():
+@pytest.mark.parametrize("kind", SCENES)
+def test_too_many_spatial_interpolation_points_are_rejected(kind):
     options = visualizer.VisualizerOptions()
     options.robot.spatial_interpolation_points = 11
     with pytest.raises(ValueError):
-        visualizer.Visualizer(options)
+        new_scene(kind, options)
 
 
-def test_registration_before_start():
+@pytest.mark.parametrize("kind", SCENES)
+def test_registration_before_start(kind):
     from spacetime import joints
     _, prior = make_wnoa_robot()
     _, other = make_wnoa_robot()
     joint = joints.Joint(prior, 0.2, other, 0.0, np.eye(6) * 1e-6)
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(prior)
     vis.addPrior(other)
     vis.addJoint(joint)
     assert vis.robotCount() == 2
 
 
-def test_joint_needs_its_robots_registered_first():
+@pytest.mark.parametrize("kind", SCENES)
+def test_joint_needs_its_robots_registered_first(kind):
     from spacetime import joints
     _, prior = make_wnoa_robot()
     _, other = make_wnoa_robot()
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(prior)
     with pytest.raises(ValueError):
         vis.addJoint(joints.Joint(prior, 0.2, other, 0.0, np.eye(6) * 1e-6))
@@ -95,24 +113,26 @@ endsolid box
 """
 
 
-def test_stl_registration_before_start(tmp_path):
+@pytest.mark.parametrize("kind", SCENES)
+def test_stl_registration_before_start(kind, tmp_path):
     import gtsam
     mesh = tmp_path / "box.stl"
     mesh.write_text(BOX_STL)
     _, prior = make_wnoa_robot(length=0.2)
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(prior)
     vis.addSTL(prior, str(mesh), 0.1)
     vis.addSTL(prior, str(mesh), 0.0, scale=0.001, offset=gtsam.Pose3(gtsam.Rot3(), np.array([0.0, 0.0, 0.01])), color=[1.0, 0.0, 0.0])
     vis.addSTL(prior, str(mesh), 0.2)
 
 
-def test_stl_arguments_are_checked(tmp_path):
+@pytest.mark.parametrize("kind", SCENES)
+def test_stl_arguments_are_checked(kind, tmp_path):
     mesh = tmp_path / "box.stl"
     mesh.write_text(BOX_STL)
     _, prior = make_wnoa_robot(length=0.2)
     _, other = make_wnoa_robot()
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(prior)
     with pytest.raises(ValueError):
         vis.addSTL(other, str(mesh), 0.1)  # robot not added
@@ -130,14 +150,15 @@ def test_stl_arguments_are_checked(tmp_path):
         vis.addSTL(prior, str(garbage), 0.1)
 
 
-def test_quasi_static_robot_and_stl_registration(tmp_path):
+@pytest.mark.parametrize("kind", SCENES)
+def test_quasi_static_robot_and_stl_registration(kind, tmp_path):
     import gtsam
     from spacetime.priors import wnoa_quasi_static
     mesh = tmp_path / "box.stl"
     mesh.write_text(BOX_STL)
     state = wnoa_quasi_static.ContinuumRobotState(0.2, 3)
     prior = wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(gtsam.Pose3(), np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])), np.eye(12), np.eye(6))
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(prior)
     assert vis.robotCount() == 1
     vis.addSTL(prior, str(mesh), 0.2, color=[0.0, 0.0, 1.0])
@@ -145,7 +166,8 @@ def test_quasi_static_robot_and_stl_registration(tmp_path):
         vis.addSTL(prior, str(mesh), 0.3)
 
 
-def test_joints_and_end_effectors_of_any_robot_prior_register():
+@pytest.mark.parametrize("kind", SCENES)
+def test_joints_and_end_effectors_of_any_robot_prior_register(kind):
     import gtsam
     from spacetime import joints
     from spacetime.priors import wnoa_quasi_static
@@ -155,7 +177,7 @@ def test_joints_and_end_effectors_of_any_robot_prior_register():
     _, wnoa_prior = make_wnoa_robot()
     ee = joints.EndEffector(gtsam.Pose3())
     ee.attach(quasi_static, 0.2, np.eye(6) * 1e-6)
-    vis = visualizer.Visualizer(visualizer.VisualizerOptions())
+    vis = new_scene(kind)
     vis.addPrior(quasi_static)
     vis.addPrior(wnoa_prior)
     vis.addJoint(joints.Joint(quasi_static, 0.2, wnoa_prior, 0.0, np.eye(6) * 1e-6))
@@ -180,7 +202,8 @@ options = st.SessionOptions()
 options.end_time = 0.5
 options.period = 0.25
 session = st.Session(options)
-window = visualizer.Visualizer(visualizer.VisualizerOptions(), host_mode=getattr(visualizer.HostMode, sys.argv[1]))
+window = visualizer.Visualizer(visualizer.VisualizerOptions(), host_mode=getattr(visualizer.HostMode, sys.argv[1]),
+                              window_mode=visualizer.WindowMode.Offscreen)
 window.addPrior(prior)
 assert isinstance(window, st.interface.Viewer)
 session.start(estimator, window)
@@ -202,7 +225,7 @@ print("WINDOW-OK", flush=True)
 
 @pytest.mark.parametrize("host_mode", ["WorkerThread", "CallingThread"])
 def test_session_runs_the_window_until_it_is_closed(host_mode, tmp_path):
-    """In its own process: one QApplication per process, on the GUI thread the host mode picks (the main thread in CallingThread mode)."""
+    """In its own process, on the GUI thread the host mode picks (the main thread in CallingThread mode), offscreen."""
     import os
     import subprocess
     import sys
@@ -213,10 +236,101 @@ def test_session_runs_the_window_until_it_is_closed(host_mode, tmp_path):
     script.write_text(WINDOW_SCRIPT)
     tests = os.path.dirname(os.path.abspath(__file__))
     result = subprocess.run([sys.executable, str(script), host_mode, tests], capture_output=True, text=True, timeout=120,
-                            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+                            env=os.environ)
     assert "WINDOW-OK" in result.stdout, result.stdout[-2000:] + result.stderr[-2000:]
-    if result.returncode != 0 and host_mode == "WorkerThread":
-        # Known, and older than HostMode: Qt destroys its platform plugins (QObjects created on the GUI
-        # thread) at process exit, after that worker thread has ended, and reads its freed thread data.
-        pytest.xfail(f"Qt's exit-time plugin cleanup after a worker-thread GUI (exit code {result.returncode})")
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_video_renderer_options_are_checked(tmp_path):
+    import spacetime as st
+    options = visualizer.VisualizerOptions()
+    with pytest.raises(ValueError):  # the estimation period is unknown
+        visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"))
+    options.estimation_period = 0.1
+    for width, height in ((1, 100), (100, 0)):
+        with pytest.raises(ValueError):
+            visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"), width, height)
+    options.online = True
+    with pytest.raises(ValueError):  # a video replays a finished run
+        visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"))
+    options.online = False
+    video = visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"), width=161, height=91)
+    assert isinstance(video, st.interface.Viewer)
+    assert not video.isOnline()
+    assert (video.width, video.height) == (160, 90)
+    assert video.path == str(tmp_path / "a.mp4")
+    assert video.framesWritten() == 0
+
+
+def probe_frames(path):
+    """(frames, width, height, fps) of the video at `path`, by ffprobe."""
+    import subprocess
+    output = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                             "stream=nb_read_frames,width,height,r_frame_rate", "-of", "default=noprint_wrappers=1", str(path)],
+                            capture_output=True, text=True, check=True).stdout
+    fields = dict(line.split("=", 1) for line in output.split())
+    numerator, denominator = fields["r_frame_rate"].split("/")
+    return int(fields["nb_read_frames"]), int(fields["width"]), int(fields["height"]), float(numerator) / float(denominator)
+
+
+def test_session_renders_one_video_frame_per_estimation_tick(tmp_path):
+    import shutil
+    import spacetime as st
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not on PATH")
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    options = st.SessionOptions()
+    options.end_time = 0.5
+    options.period = 0.25
+    session = st.Session(options)
+
+    vis_options = visualizer.VisualizerOptions()
+    vis_options.estimation_period = options.period
+    path = tmp_path / "videos" / "run.mp4"
+    video = visualizer.VideoRenderer(vis_options, str(path), width=320, height=240)
+    video.addPrior(prior)
+    video.addGroundPlane()
+    try:
+        session.start(estimator, video)
+    except RuntimeError as error:
+        if "renders through X only" in str(error):
+            pytest.skip(str(error))
+        raise
+    with pytest.raises(RuntimeError):  # registration ends when the session opens it
+        video.addPrior(prior)
+    session.join()
+
+    assert video.framesWritten() == 3  # 0, 0.25, 0.5
+    assert path.exists()
+    assert probe_frames(path) == (3, 320, 240, pytest.approx(4.0))
+
+
+def test_renderer_opens_and_closes_before_rendering(tmp_path):
+    """Opening builds the views in an offscreen render window (VTK's headless backend without a
+    display); closing before join renders nothing, so this needs no ffmpeg."""
+    import spacetime as st
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    options = st.SessionOptions()
+    options.end_time = 0.5
+    options.period = 0.25
+    session = st.Session(options)
+    vis_options = visualizer.VisualizerOptions()
+    vis_options.estimation_period = options.period
+    path = tmp_path / "closed.mp4"
+    video = visualizer.VideoRenderer(vis_options, str(path))
+    video.addPrior(prior)
+    video.addGroundPlane()
+    try:
+        session.start(estimator, video)
+    except RuntimeError as error:
+        if "renders through X only" in str(error):
+            pytest.skip(str(error))
+        raise
+    video.requestClose()
+    session.join()
+    assert video.framesWritten() == 0
+    assert not path.exists()

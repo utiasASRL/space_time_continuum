@@ -13,13 +13,8 @@ import gtsam
 import numpy as np
 
 import spacetime as st
-from spacetime import joints, types
+from spacetime import joints, types, visualizer
 from spacetime.priors import wnoa
-
-try:
-    from spacetime import visualizer
-except ImportError:  # built without the visualizer
-    visualizer = None
 
 
 @dataclass
@@ -116,6 +111,7 @@ def parse_arguments(description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--headless", action="store_true", help="estimate without opening the visualizer")
     parser.add_argument("--output", metavar="DIR", help="write the estimate to DIR for regression testing")
+    parser.add_argument("--video", metavar="FILE", help="render the run to the mp4 FILE without a window (needs ffmpeg), instead of showing it")
     return parser.parse_args()
 
 
@@ -158,7 +154,8 @@ def ground_plane_under(robots):
 
 def run(estimator, robots, robot_joints, end_effectors, start_time, end_time, period, args, summary_only=False):
     """Estimates [start_time, end_time] with a batch `estimator` already holding every robot,
-    joint, end effector and sensor, then (unless headless) replays it in the visualizer, and
+    joint, end effector and sensor, then (unless headless) replays it in the visualizer, or with
+    --video renders it to an mp4 without a window, and
     prints each joint's residual at the end time -- or, if `summary_only`, just their largest and
     mean residuals and travels."""
     options = st.SessionOptions()
@@ -170,12 +167,15 @@ def run(estimator, robots, robot_joints, end_effectors, start_time, end_time, pe
 
     initial_wall_time = time.perf_counter()
     window = None
-    if not args.headless and visualizer is not None:
+    video = getattr(args, "video", None)
+    if not args.headless:
         vis_options = visualizer.VisualizerOptions()
         vis_options.online = False
         vis_options.estimator_window = st.Estimator.BATCH_LAG if estimator.isBatch() else estimator.smootherLag()
-        vis_options.estimation_period = period  # arrow keys and V step through the estimation ticks
-        window = visualizer.Visualizer(vis_options)
+        vis_options.estimation_period = period  # arrow keys and V step through the estimation ticks; one video frame per tick
+        # The window, or the same views written to an mp4 with no window.
+        window = visualizer.VideoRenderer(vis_options, video) if video else visualizer.Visualizer(vis_options)
+    if window is not None:
         for demo_robot in robots:
             window.addPrior(demo_robot.prior)
         for joint in robot_joints:
@@ -216,5 +216,7 @@ def run(estimator, robots, robot_joints, end_effectors, start_time, end_time, pe
     if args.output:
         write_output(args.output, values, reports)
 
-    session.join()  # shows the window, if any, until it is closed
+    session.join()  # shows the window, if any, until it is closed (or renders the video)
+    if video and window is not None:
+        print(f"Video written to {window.path} ({window.framesWritten()} frames).")
     return session.viewerExitCode()

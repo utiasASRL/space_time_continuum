@@ -1,30 +1,27 @@
 #ifndef KEY_BINDING_REGISTRY_HPP
 #define KEY_BINDING_REGISTRY_HPP
 
-#include <Qt>
 #include <algorithm>
 #include <functional>
 #include <map>
 #include <vector>
 
+#include <spacetime/visualizer/default/Key.hpp>
+
 namespace Spacetime::Visualization::Default
 {
     /**
-     * @brief Per-key bookkeeping behind Visualizer::bindShortcut /
-     *        bindToggleShortcut, so several objects can share one key (e.g.
-     *        every PoseSensor bound to Qt::Key_S). Qt never emits
-     *        QShortcut::activated for a key sequence claimed by more than one
-     *        QShortcut in the same context (only activatedAmbiguously), so the
-     *        Visualizer creates a single QShortcut per key and dispatches to
-     *        every handler registered here. Kept free of any QObject/widget so
-     *        it can be unit-tested without a QApplication. Not thread-safe (the
-     *        Visualizer uses it on the GUI thread only). Handlers cannot be removed.
+     * @brief Per-key bookkeeping behind Scene::bindShortcut / bindToggleShortcut, so
+     *        several objects can share one key (e.g. every PoseSensor bound to Key::S):
+     *        a press runs every handler registered for the key, in order, and a key's
+     *        toggles share one controls-list row (see allOn). Not thread-safe (the
+     *        window uses it on its GUI thread only). Handlers cannot be removed.
      */
     class KeyBindingRegistry
     {
     public:
         /// Adds a handler for key. Returns true only for the key's first handler, i.e. when the caller should create the (single) QShortcut for it.
-        bool addHandler(Qt::Key key, std::function<void()> fn)
+        bool addHandler(Key key, std::function<void()> fn)
         {
             auto &handlers = m_handlers[key];
             handlers.push_back(std::move(fn));
@@ -32,7 +29,7 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Runs every handler registered for key, in registration order. A no-op for an unregistered key.
-        void dispatch(Qt::Key key) const
+        void dispatch(Key key) const
         {
             auto it = m_handlers.find(key);
             if (it == m_handlers.end())
@@ -41,8 +38,11 @@ namespace Spacetime::Visualization::Default
                 fn();
         }
 
+        /// Whether key has a handler.
+        bool isBound(Key key) const { return m_handlers.count(key) != 0; }
+
         /// Adds a toggle-state query for key. Returns true only for the key's first one, i.e. when the caller should add the (single) diagnostics-panel row for it.
-        bool addToggleState(Qt::Key key, std::function<bool()> stateFn)
+        bool addToggleState(Key key, std::function<bool()> stateFn)
         {
             auto &states = m_states[key];
             states.push_back(std::move(stateFn));
@@ -50,7 +50,7 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Whether every toggle bound to key is on. Vacuously true for a key with no toggle states.
-        bool allOn(Qt::Key key) const
+        bool allOn(Key key) const
         {
             auto it = m_states.find(key);
             if (it == m_states.end())
@@ -61,9 +61,9 @@ namespace Spacetime::Visualization::Default
 
     private:
         /// Per key, its handlers in registration order.
-        std::map<Qt::Key, std::vector<std::function<void()>>> m_handlers;
+        std::map<Key, std::vector<std::function<void()>>> m_handlers;
         /// Per key, its toggle-state queries (see allOn).
-        std::map<Qt::Key, std::vector<std::function<bool()>>> m_states;
+        std::map<Key, std::vector<std::function<bool()>>> m_states;
     };
 } // namespace Spacetime::Visualization::Default
 

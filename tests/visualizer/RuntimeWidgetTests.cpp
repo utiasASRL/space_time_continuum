@@ -11,7 +11,7 @@ namespace Spacetime
     using namespace Visualization;
     using namespace Visualization::Default;
 
-    static_assert(IsVisualizable<RuntimeWidget>);
+    static_assert(IsSceneVisualizable<RuntimeWidget>);
 
     namespace
     {

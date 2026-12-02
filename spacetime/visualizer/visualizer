@@ -1,7 +1,7 @@
 // -*- C++ -*-
 /**
  * @file visualizer
- * @brief Aggregation header of spacetime/visualizer/: the visualizer of the selected backend (with spacetime::visualizer) and the rviz publisher (with spacetime::rviz).
+ * @brief Aggregation header of spacetime/visualizer/: the visualizer of the selected backend (its window and video renderer) and the rviz publisher (with spacetime::rviz).
  *        It only includes this folder's headers and its subfolders' aggregation headers, so
  *        adding a header to the folder means adding one line here. For downstream code only:
  *        library headers include the specific headers they need.
@@ -10,7 +10,7 @@
 #ifndef SPACETIME_AGGREGATE_SPACETIME_VISUALIZER
 #define SPACETIME_AGGREGATE_SPACETIME_VISUALIZER
 
-#if defined(VISUALIZER)
+#if defined(VISUALIZER) // linked with spacetime::visualizer
 
 #include <spacetime/visualizer/MeasurementHistory.hpp>
 #include <spacetime/visualizer/PlaybackController.hpp>
@@ -21,7 +21,7 @@
 
 #endif
 
-// Each subfolder's aggregation header checks what is linked itself (rviz needs no Qt visualizer).
+// Each subfolder's aggregation header checks what is linked itself (rviz is a ROS2 node, not the visualizer).
 #include <spacetime/visualizer/default/default>
 #include <spacetime/visualizer/rviz/rviz>
 

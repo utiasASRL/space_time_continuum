@@ -34,11 +34,6 @@ list(FILTER CPP_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/ros2/")
 list(FILTER H_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/ros2/")
 list(FILTER CPP_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/visualizer/rviz/")
 list(FILTER H_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/visualizer/rviz/")
-# Visualizer tests (tests/visualizer/) are only built along with the visualizer
-if (NOT Visualizer)
-    list(FILTER CPP_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/visualizer/")
-    list(FILTER H_TEST_FILES EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/visualizer/")
-endif()
 
 add_executable(tests ${CPP_TEST_FILES} ${H_TEST_FILES})
 target_link_libraries(tests
@@ -48,6 +43,7 @@ target_link_libraries(tests
     gtsam
     Eigen3::Eigen
     JsonCpp::JsonCpp
+    visualizer
     GTest::gtest_main
 )
 # Lets tests read checked-in files (e.g. InterfaceIsThreadFreeTests scans spacetime/interface/).
@@ -55,20 +51,13 @@ target_compile_definitions(tests PRIVATE PROJECT_SOURCE_DIR="${PROJECT_SOURCE_DI
 if (InterfaceStandalone)
     target_link_libraries(tests PRIVATE standalone)
 endif()
-if (Visualizer)
-    target_link_libraries(tests
-        PRIVATE
-        visualizer
-    )
-endif()
 # $<1:...> stops multi-config generators (Visual Studio, Xcode) from adding a per-config subfolder.
 set_target_properties(tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_CURRENT_BINARY_DIR}>)
 gtest_discover_tests(tests)
 
-# A process holds one QApplication at a time, and the widget tests above keep one alive
-# on the main thread, whereas these create (and destroy) one per test, on the visualizer
-# host's GUI thread (see VisualizerHost's HostMode).
-if (Visualizer)
+# The visualizer host's tests, each running a window (offscreen) on the host's GUI thread
+# (see VisualizerHost's HostMode), in a binary of their own.
+if (InterfaceStandalone)
     add_executable(visualizer_thread_tests ${CMAKE_CURRENT_SOURCE_DIR}/visualizer_thread/VisualizerHostTests.cpp)
     target_link_libraries(visualizer_thread_tests PRIVATE visualizer GTest::gtest_main)
     set_target_properties(visualizer_thread_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_CURRENT_BINARY_DIR}>)

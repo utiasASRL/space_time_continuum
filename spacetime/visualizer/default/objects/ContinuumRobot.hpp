@@ -35,7 +35,7 @@
 #include <spacetime/estimator/types/ContinuumRobot.hpp>
 #include <spacetime/estimator/utilities/RobotShape.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
 namespace Spacetime::Visualization::Default
@@ -68,13 +68,12 @@ namespace Spacetime::Visualization::Default
             : mp_state(std::move(state)), spatial_dim(mp_state ? mp_state->spatial_dim : 0), m_shape(nonNull(mp_state)) {}
 
         /**
-         * @brief Bind a source of EstimatorSnapshots this view should read from.
-         *        Online mode binds a function that always returns the estimator's
-         *        latest snapshot (ignoring its argument, the estimate time --
-         *        see Visualizable::updateVisualization); offline mode binds a lookup
-         *        over a recorded history so that rewinding past the fixed-lag
-         *        smoother's marginalization window still resolves to the correct
-         *        historical values -- the view itself doesn't know or care which.
+         * @brief Bind a source of EstimatorSnapshots this view should read from, called with
+         *        the estimate time (see Visualizable::updateVisualization). Bind
+         *        Scene::snapshotSource(estimator): online it returns the estimator's latest
+         *        snapshot; offline it looks up a recorded history, so that a replay past the
+         *        fixed-lag smoother's marginalization window still resolves to the values the
+         *        estimator had then. The view itself doesn't know or care which.
          */
         void bindSnapshotSource(std::function<std::shared_ptr<const EstimatorSnapshot>(double)> source) { mp_snapshot_source = std::move(source); }
 
@@ -330,7 +329,7 @@ namespace Spacetime::Visualization::Default
          *        [ / ] spatial interpolation points, T temporal interpolation (offline
          *        only), C posterior covariance, A node frames and G attached meshes (geometry).
          */
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             initBackbone(visualizer);
             initRobotFrames(visualizer);
@@ -347,26 +346,26 @@ namespace Spacetime::Visualization::Default
             // "next" temporal row bordering the display time, which isn't
             // available while data is still streaming in live, so that control is
             // offline-only.
-            visualizer.bindShortcut(Qt::Key_BracketLeft, [this]()
+            visualizer.bindShortcut(Key::BracketLeft, [this]()
                                     { adjustSpatialInterpolationPoints(-1); });
-            visualizer.bindShortcut(Qt::Key_BracketRight, [this]()
+            visualizer.bindShortcut(Key::BracketRight, [this]()
                                     { adjustSpatialInterpolationPoints(+1); });
             visualizer.addControlInfo("Adjust " + info(true) + " spatial interpolation points [[, ]]");
 
             if (!visualizer.isOnline())
-                visualizer.bindToggleShortcut(Qt::Key_T, [this]()
+                visualizer.bindToggleShortcut(Key::T, [this]()
                                               { toggleTemporalInterpolation(); }, [this]()
                                               { return temporalInterpolationEnabled(); }, "Toggle " + info(true) + " temporal interpolation");
 
-            visualizer.bindToggleShortcut(Qt::Key_C, [this]()
+            visualizer.bindToggleShortcut(Key::C, [this]()
                                           { toggleCovariance(); }, [this]()
                                           { return m_show_covariance; }, "Toggle " + info(true) + " posterior covariance");
 
-            visualizer.bindToggleShortcut(Qt::Key_A, [this]()
+            visualizer.bindToggleShortcut(Key::A, [this]()
                                           { toggleNodeFrames(); }, [this]()
                                           { return nodeFramesShown(); }, "Toggle " + info(true) + " node frames");
 
-            visualizer.bindToggleShortcut(Qt::Key_G, [this]()
+            visualizer.bindToggleShortcut(Key::G, [this]()
                                           { toggleMeshes(); }, [this]()
                                           { return meshesShown(); }, "Toggle " + info(true) + " meshes");
         };
@@ -463,7 +462,7 @@ namespace Spacetime::Visualization::Default
         };
 
         /// Creates the (initially hidden) backbone tube actor of `radius` and adds it to `visualizer`.
-        void initBackbone(Visualizer &visualizer) const
+        void initBackbone(Scene &visualizer) const
         {
             mp_backbone_tube = vtkSmartPointer<vtkTubeFilter>::New();
             mp_backbone_tube->SetRadius(radius);
@@ -524,7 +523,7 @@ namespace Spacetime::Visualization::Default
         }
 
         /// Creates one (initially hidden) frame per spatial node, sharing the visualizer's frame mapper, and adds them to `visualizer`.
-        void initRobotFrames(Visualizer &visualizer) const
+        void initRobotFrames(Scene &visualizer) const
         {
             mp_axes.clear();
             for (unsigned int i = 0; i < spatial_dim; i++)

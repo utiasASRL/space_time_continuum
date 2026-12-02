@@ -13,7 +13,7 @@ initial guess satisfies the joints exactly. Everything is hard-coded; no configu
 Motion: the platform swings 27 cm out of the legs' plane (along y), dipping and rolling with the
 swing as a pair of bending legs would carry it, and yaws -- motions the legs make by bending alone.
 
-Usage: python robot_joining_parallel.py [--headless] [--output DIR]
+Usage: python robot_joining_parallel.py [--headless] [--output DIR] [--video FILE]
 """
 
 import math

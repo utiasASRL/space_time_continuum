@@ -1,9 +1,7 @@
 ### Example programs: one executable per demo source (each has its own main()).
-if(Visualizer)
-    # The demos are written against the default (Qt/VTK) backend.
-    if(NOT VisualizerBackend STREQUAL "default")
-        message(FATAL_ERROR "The demos require VisualizerBackend=default (got '${VisualizerBackend}').")
-    endif()
+# The demos are written against the default visualizer backend.
+if(NOT VisualizerBackend STREQUAL "default")
+    message(FATAL_ERROR "The demos require VisualizerBackend=default (got '${VisualizerBackend}').")
 endif()
 
 function(add_demo target source)
@@ -26,11 +24,8 @@ function(add_demo target source)
         Eigen3::Eigen
         JsonCpp::JsonCpp
         gtsam
+        visualizer
     )
-    if(Visualizer)
-        message(STATUS "Linking visualizer to ${target}")
-        target_link_libraries(${target} PUBLIC visualizer)
-    endif()
 endfunction()
 
 add_demo(robot_joining robot_joining.cpp)

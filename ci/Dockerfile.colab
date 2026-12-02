@@ -5,7 +5,9 @@
 ARG PYTHON_VERSION=3.13
 FROM python:${PYTHON_VERSION}-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+# Colab has ffmpeg; libosmesa6 is what a CPU-only Colab runtime needs for VTK to render without a
+# display (ci/colab_test.ipynb installs it there).
+RUN apt-get update && apt-get install -y --no-install-recommends git ffmpeg libosmesa6 && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir pytest nbconvert nbclient ipykernel \
     && python -m ipykernel install --sys-prefix
 

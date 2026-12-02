@@ -127,17 +127,18 @@ The packages below must be installed before building. The version numbers are th
 - [Eigen 3.4](https://libeigen.gitlab.io/)
 - [GTSAM](https://gtsam.org/)
 - [jsoncpp](https://github.com/open-source-parsers/jsoncpp)
-- For the visualizer (optional, on by default): [VTK 9.3](https://vtk.org/) and [Qt 6.8.0](https://contribute.qt-project.org/)
+- [VTK](https://vtk.org/) ≥ 9.3, for the visualizer (always built). VTK 9.4 and later can also render without a display (EGL or OSMesa), which `VideoRenderer` and the offscreen tests then use
+- For video export (optional): [ffmpeg](https://ffmpeg.org/) on `PATH`
 - For the API documentation (optional): [Doxygen](https://www.doxygen.nl/) and Graphviz (`dot`)
 - For the ROS2 interface (optional): a sourced ROS2 distribution
 - For the Python bindings (optional): GTSAM's Python module and the packages in `python/requirements.txt` (see [Python](#python))
 
 GoogleTest is downloaded automatically when the tests are built.
 
-Dependencies are found through CMake's usual search, so system installs need no configuration. For a dependency installed elsewhere, such as Qt from the Qt online installer, add its prefix to `CMAKE_PREFIX_PATH`:
+Dependencies are found through CMake's usual search, so system installs need no configuration. For a dependency installed elsewhere, such as a VTK built from source, add its prefix to `CMAKE_PREFIX_PATH`:
 
 ```bash
-./build_release.sh -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.0/gcc_64"   # or export CMAKE_PREFIX_PATH=...
+./build_release.sh -DCMAKE_PREFIX_PATH="$HOME/vtk-9.7"   # or export CMAKE_PREFIX_PATH=...
 ```
 
 ### Building
@@ -148,10 +149,10 @@ cd space_time_continuum
 ./build_release.sh            # --python also builds the Python bindings; -D<option> is passed on to cmake
 ```
 
-`build_release.sh` configures `build/` as a Release build with the visualizer and the tests, then builds it. To choose the options yourself:
+`build_release.sh` configures `build/` as a Release build with the tests, then builds it. To choose the options yourself:
 
 ```bash
-cmake -B build -DVisualizer=ON -DBuildTests=ON
+cmake -B build -DBuildTests=ON
 cmake --build build --config Release -j 8     # --config: Visual Studio and Xcode only
 ```
 
@@ -159,7 +160,7 @@ cmake --build build --config Release -j 8     # --config: Visual Studio and Xcod
 |---|---|---|
 | `Debug` | `OFF` | Debug build (`-Og -g3 -Wall -Wextra`) with debug logging. Otherwise Release (`-O3`). On Visual Studio and Xcode, pick the configuration with `--config` instead. |
 | `MarchNative` | `ON` (`OFF` with MSVC) | Compile Release builds with `-march=native` (`-mcpu=native` on Apple Silicon). Not available with MSVC. **Must match how GTSAM was built** (see below). |
-| `Visualizer` | `ON` | Build the Qt/VTK visualizer. Requires `InterfaceStandalone`. |
+| `VTKMinimumVersion` | `9.3` | Oldest VTK accepted (9.3 is the oldest tested). The prebuilt wheels are built against exactly VTK 9.7.2. |
 | `BuildTests` | `ON` | Build the unit tests. |
 | `InterfaceStandalone` | `ON` | Build the standalone (file playback) interface. Used by the demos. |
 | `InterfaceROS2` | `OFF` | Build the ROS2 interface and the rviz2 publisher. Requires `InterfaceStandalone`. |
@@ -178,7 +179,7 @@ ctest --test-dir build/tests --output-on-failure    # every test (enable_testing
 ./build/tests/tests --gtest_filter='JointTests.*'   # a subset of the tests
 ```
 
-To run the visualizer tests without a display, set `QT_QPA_PLATFORM=offscreen`. The Python tests are described under [Python](#python).
+The visualizer tests render offscreen. With a VTK built for X only, they need a display; VTK 9.4 and later fall back to EGL or OSMesa without one. The Python tests are described under [Python](#python).
 
 ### Building the documentation
 
@@ -197,7 +198,7 @@ The Python bindings have docstrings too, so `help()` works on them, e.g. `python
 spacetime installs as a CMake package, so other projects (e.g. the paper reproductions in `papers/`) can build against it without depending on this repository's layout:
 
 ```bash
-cmake -B build -DMarchNative=OFF -DVisualizer=ON
+cmake -B build -DMarchNative=OFF
 cmake --build build --config Release -j 8
 cmake --install build --config Release --prefix <install-prefix>
 ```
@@ -209,9 +210,8 @@ find_package(spacetime 1.0 REQUIRED)
 target_link_libraries(my_target PRIVATE spacetime::estimator)
 # Every built interface (see "Selecting an interface" below)
 target_link_libraries(my_target PRIVATE spacetime::interfaces)
-if(spacetime_VISUALIZER)
-    target_link_libraries(my_target PRIVATE spacetime::visualizer)
-endif()
+# The visualizer (window and video renderer)
+target_link_libraries(my_target PRIVATE spacetime::visualizer)
 ```
 
 and includes the whole library, as the targets it links provide it, with one package-level header (the C++ counterpart of Python's `import spacetime`):
@@ -230,9 +230,8 @@ cmake -B build -DCMAKE_PREFIX_PATH=<install-prefix>
 
 Notes:
 
-- `spacetime::visualizer` only exists if spacetime was built with `-DVisualizer=ON`; the package sets `spacetime_VISUALIZER` accordingly.
 - `spacetime::standalone` only exists if spacetime was built with `-DInterfaceStandalone=ON` (the default); the package sets `spacetime_INTERFACE_STANDALONE` accordingly. Likewise, `spacetime::ros2` and `spacetime::rviz` only exist with `-DInterfaceROS2=ON`.
-- If spacetime was built with the visualizer, `find_package(spacetime)` also finds VTK and Qt6, so they must be findable downstream too (e.g. `-DCMAKE_PREFIX_PATH="<install-prefix>;<qt-prefix>"`).
+- `find_package(spacetime)` also finds VTK, so it must be findable downstream too (e.g. `-DCMAKE_PREFIX_PATH="<install-prefix>;<vtk-prefix>"`).
 - The package sets `spacetime_MARCH_NATIVE` to how spacetime was built. Downstream projects should add `-march=native` exactly when it is true.
 - Headers are included as `#include <spacetime/...>`, e.g. `<spacetime/estimator/Estimator.hpp>`.
 
@@ -299,7 +298,7 @@ The interface layer (`spacetime/interface/`) defines what every interface builds
 | Control (`main()`) | default | Owns the lifecycle: builds the models, starts, stops and joins the other threads. |
 | Estimator | highest: raised on macOS and Windows, default on Linux | `Standalone::EstimatorRunner`: steps the estimator once per period, paced by a `Standalone::PacingClock`. |
 | Dataloader(s) | default | One `Standalone::ThreadedDataloader` each (e.g. `Standalone::FileDataloader`), filling the models' measurement queues. |
-| Visualizer GUI (optional, not with `--headless`) | lowered | `Visualization::Default::VisualizerHost`: owns every Qt/VTK object and reads the estimator's published snapshots. It runs on its own thread on Linux, and on the control thread on macOS and Windows (see below). |
+| Visualizer GUI (optional, not with `--headless`) | lowered | `Visualization::Default::VisualizerHost`: owns the window's VTK objects and reads the estimator's published snapshots. It runs on its own thread on Linux, and on the control thread on macOS and Windows (see below). |
 | Queries (optional) | lowered | Read results through `Estimator::getSnapshot()` / `waitForSnapshotNewerThan()`, or an `Interface::SnapshotHistory`. |
 
 The estimator is always the highest-priority spacetime thread. It raises itself where the OS allows that without privileges (`prioritizeEstimatorThread`, on macOS and Windows), and every other spacetime thread lowers itself (`lowerCurrentThreadPriority`).
@@ -354,7 +353,7 @@ What runs:
 
 ### The visualizer
 
-The default visualizer (`-DVisualizer=ON`) is a Qt/VTK 3D view running on its own low-priority thread. It draws the robot backbones, node frames, covariance ellipsoids, STL meshes, joints, end effectors and pose sensors. Around the view are a diagnostics overlay, a timeline (highlighting the sliding window, if any), a runtime bar (solve, graph construction and covariance timings), and an optional plot panel of the state with ±3σ bounds and ground truth, against time or arclength.
+The default visualizer is a VTK 3D view running on its own low-priority thread. It draws the robot backbones, node frames, covariance ellipsoids, STL meshes, joints, end effectors and pose sensors. Around the view are a diagnostics overlay, a timeline (highlighting the sliding window, if any), a runtime bar (solve, graph construction and covariance timings), and an optional plot panel of the state with ±3σ bounds and ground truth, against time or arclength.
 
 Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualization::Default::GroundPlane(normal, position, size)` (position is the plane's centre, size the side of the square), call `Visualizer.addGroundPlane(visualizer.GroundPlaneOptions(...))` in Python, or set `visualizer.ground_plane` in a config and read it with `ConfigLoader::loadGroundPlaneOptions()`.
 
@@ -374,6 +373,24 @@ Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualiza
 | M, J / K | Plot panel: switch mode, pick the node (or click a frame) |
 | P | Toggle the ground plane (if one was added) |
 | Q | Quit |
+
+#### Rendering a video without a window
+
+`Spacetime::Visualization::Default::VideoRenderer` (Python: `spacetime.visualizer.VideoRenderer`) draws the same views into an offscreen render window and writes one frame per estimation tick of a finished run to an mp4, played in real time. It needs no display, so it works in a notebook (e.g. Google Colab) or on a server: VTK renders through EGL or, failing that, OSMesa (`apt-get install libosmesa6` on a machine with neither a display nor a GPU). It needs ffmpeg on `PATH`. It is a viewer like the window, so a session runs it:
+
+```python
+from spacetime import visualizer
+
+options = visualizer.VisualizerOptions()
+options.estimation_period = session_options.period   # one frame per estimation tick
+video = visualizer.VideoRenderer(options, "run.mp4", width=1280, height=720)
+video.addPrior(prior)                                 # the same registration as visualizer.Visualizer
+video.addGroundPlane()
+session.start(estimator, video)
+session.join()                                        # estimates, then writes run.mp4
+```
+
+Without a configured camera (`options.cameras`), the camera looks at the scene from the front and slightly above, and is fitted to everything the run shows. Each frame draws the estimate as it was at that tick, so a fixed-lag run is drawn throughout, not only within its last window. In C++, views you build yourself get this by binding `scene.snapshotSource(estimator)` (e.g. `ContinuumRobot::bindSnapshotSource`) instead of `estimator.getSnapshot()`. The demos take `--video <file>` to do the same. `ci/colab_test.ipynb` shows a video inline in a notebook with `IPython.display.Video(path, embed=True)`.
 
 ### Joining robots
 
@@ -411,7 +428,7 @@ Releases on GitHub have prebuilt wheels for Linux x86_64 (what Google Colab runs
 pip install spacetime-continuum -f https://github.com/utiasASRL/space_time_continuum/releases/expanded_assets/v1.0.0-alpha
 ```
 
-The package is named `spacetime-continuum` and imported as `spacetime`. (`spacetime` on PyPI is an unrelated project; if it is already installed, `pip uninstall spacetime` first.) In a Colab cell, prefix the command with `%` or `!`, and restart the session if `spacetime` was imported before. The wheel bundles a `gtsam` module built from the same GTSAM 4.3.0 as the bindings (without TBB and Boost), so **don't** also `pip install gtsam`, which would replace it. The wheels are built with `MarchNative=OFF` and without the visualizer and ROS2.
+The package is named `spacetime-continuum` and imported as `spacetime`. (`spacetime` on PyPI is an unrelated project; if it is already installed, `pip uninstall spacetime` first.) In a Colab cell, prefix the command with `%` or `!`, and restart the session if `spacetime` was imported before. The wheel bundles a `gtsam` module built from the same GTSAM 4.3.0 as the bindings (without TBB and Boost), so **don't** also `pip install gtsam`, which would replace it. The wheels are built with `MarchNative=OFF` and without ROS2. They include the visualizer, built against the pip `vtk` wheel, which they depend on (an exact version: don't upgrade `vtk` separately).
 
 Publishing a release on GitHub builds the wheels for every platform and attaches them to the release (`.github/workflows/wheels.yml`, which can also be run by hand from the Actions tab). To build the Linux wheels locally (Docker is required), run `ci/build_wheels.sh [python version...]`. It uses [cibuildwheel](https://cibuildwheel.pypa.io) with the settings in `pyproject.toml`, which builds the dependencies with `ci/build_deps.py`. Then test a wheel in a fresh Colab-like container with `ci/test_fresh.sh [python version]`, which runs `ci/colab_test.ipynb` and `python/tests`, and upload the wheels from `local_testing/wheelhouse/` to the release. The default Python version for both scripts is 3.13, Colab's.
 
@@ -679,7 +696,7 @@ This project would not be possible without the support of many collaborators, op
 * The Natural Sciences and Engineering Research Council of Canada (NSERC)
 * My co-authors and collaborators, especially Sven Lilge, whose [project](https://github.com/SvenLilge/Continuum-MultiRobot-Estimation) provides the foundation for this work. 
 * My colleagues from both CRL and ASRL who have provided feedback and support
-* All the projects used in this work that are supported by the open-source community ([Eigen](https://libeigen.gitlab.io/), [VTK](https://vtk.org/), [GTSAM](https://gtsam.org/), [Qt](https://contribute.qt-project.org/))
+* All the projects used in this work that are supported by the open-source community ([Eigen](https://libeigen.gitlab.io/), [VTK](https://vtk.org/), [GTSAM](https://gtsam.org/))
 
 <br>
 

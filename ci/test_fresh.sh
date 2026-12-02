@@ -20,6 +20,9 @@ IMAGE="spacetime-colab-test:py${VERSION}"
 shopt -s nullglob
 wheels=("$WORK_DIR"/wheelhouse/spacetime_continuum-*-"$TAG"-*.whl)
 [ ${#wheels[@]} -gt 0 ] || { echo "No $TAG wheel in $WORK_DIR/wheelhouse: run ci/build_wheels.sh $VERSION first"; exit 1; }
+# Only that wheel is visible to the container (the notebook installs whichever it finds).
+STAGED="$WORK_DIR/test_fresh_wheel"
+rm -rf "$STAGED" && mkdir -p "$STAGED" && cp "${wheels[-1]}" "$STAGED/"
 [ -d "$WORK_DIR/src" ] || { echo "No source snapshot in $WORK_DIR/src: run ci/build_wheels.sh first"; exit 1; }
 
 docker build -q --build-arg PYTHON_VERSION="$VERSION" -t "$IMAGE" -f "$CI_DIR/Dockerfile.colab" "$CI_DIR"
@@ -28,7 +31,7 @@ rm -f "$WORK_DIR/out/"*
 
 # The tests and examples come from the snapshot the wheel was built from ($WORK_DIR/src).
 docker run --rm \
-    -v "$WORK_DIR/wheelhouse:/wheelhouse:ro" \
+    -v "$STAGED:/wheelhouse:ro" \
     -v "$WORK_DIR/src:/repo:ro" \
     -v "$CI_DIR/colab_test.ipynb:/work/colab_test.ipynb:ro" \
     -v "$WORK_DIR/out:/out" \
@@ -37,7 +40,7 @@ docker run --rm \
         python -m jupyter nbconvert --to notebook --execute /work/colab_test.ipynb \
             --ExecutePreprocessor.timeout=600 --output-dir /out --output colab_test.executed.ipynb
         echo "--- notebook executed without errors"
-        pip list 2>/dev/null | grep -Ei "^(spacetime|spacetime-continuum|gtsam|numpy) "
+        pip list 2>/dev/null | grep -Ei "^(spacetime|spacetime-continuum|gtsam|numpy|vtk) "
         cd /tmp
         python -X importtime -c "import spacetime" 2> /tmp/importtime.txt
         echo "--- import time (us, cumulative):"; tail -1 /tmp/importtime.txt

@@ -16,13 +16,13 @@
 
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 
 namespace Spacetime::Visualization::Default
 {
     /**
      * @brief A flat light-grey square: the scene's floor, drawn only when a program adds it
-     *        (Visualizer::addVisualizable). Its centre, normal and side length come from
+     *        (Scene::addVisualizable). Its centre, normal and side length come from
      *        GroundPlaneOptions. Its in-plane edges run along world x projected onto the plane
      *        (world y if x is along the normal), so a +z normal gives an axis-aligned square.
      *        Static (never stale); P toggles it unless setToggleKey picks another key.
@@ -39,7 +39,7 @@ namespace Spacetime::Visualization::Default
         /// @throws std::invalid_argument if the normal is zero or not finite, the position is not finite, or the size is not positive and finite.
         explicit GroundPlane(const GroundPlaneOptions &options = GroundPlaneOptions()) : Visualizable(/*is_static=*/true), m_options(validated(options))
         {
-            toggle_key_ = Qt::Key_P;
+            toggle_key_ = Key::P;
         }
 
         /// @see GroundPlane(const GroundPlaneOptions &)
@@ -68,7 +68,7 @@ namespace Spacetime::Visualization::Default
 
         /**
          * @brief Creates the plane's actor (once; later calls return the same one), shown
-         *        or hidden as set by setVisible. Needs no Visualizer, so it can be tested
+         *        or hidden as set by setVisible. Needs no Scene, so it can be tested
          *        without a window.
          */
         vtkActor *createActor() const
@@ -98,7 +98,7 @@ namespace Spacetime::Visualization::Default
         vtkActor *actor() const { return mp_actor; }
 
         /// Adds the plane's actor to `visualizer` and binds its visibility toggle (P by default). Nothing is updated per frame.
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &visualizer) const override
         {
             visualizer.addActor(createActor());
             bindVisibilityToggle(visualizer, "ground plane");

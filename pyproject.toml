@@ -9,23 +9,27 @@
 # built from source first (ci/build_deps.py), and its Python module is bundled into the wheel,
 # so `gtsam` and `spacetime` share one libgtsam. Do not `pip install gtsam` next to it.
 #
+# The wheels include the visualizer (spacetime.visualizer: the window and the windowless video
+# renderer), built against the pip `vtk` wheel's SDK, and depend on that exact `vtk`, whose
+# libraries they use (see the override below and ci/build_deps.py).
+#
 # `pip install .` (or `pip install git+https://...`) builds from source instead. That needs
-# GTSAM (with GTSAM_BUILD_PYTHON, installed into the same environment), Eigen 3.4 and jsoncpp
-# on the CMake search path, and the matching pybind11 (python/requirements.txt). Extra CMake
+# GTSAM (with GTSAM_BUILD_PYTHON, installed into the same environment), Eigen 3.4, jsoncpp and
+# VTK (>= 9.3, see CMakeLists.txt) on the CMake search path, and the matching pybind11
+# (python/requirements.txt). Extra CMake
 # options can be passed with e.g. `pip install . -Ccmake.define.MarchNative=ON`.
 
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11==3.0.4"]
+requires = ["scikit-build-core>=0.11", "pybind11==3.0.4"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "spacetime-continuum"
-dynamic = ["version"]
+dynamic = ["version", "dependencies"]
 description = "Continuum robot state estimation in space and time, on GTSAM"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
-dependencies = ["numpy"]
 
 [project.urls]
 Homepage = "https://github.com/utiasASRL/space_time_continuum"
@@ -42,7 +46,6 @@ sdist.exclude = ["build*", "papers", "docs", "assets", "local_testing"]
 
 [tool.scikit-build.cmake.define]
 Python = "ON"
-Visualizer = "OFF"
 InterfaceStandalone = "ON"
 InterfaceROS2 = "OFF"
 BuildTests = "OFF"
@@ -54,11 +57,26 @@ provider = "scikit_build_core.metadata.regex"
 input = "CMakeLists.txt"
 regex = 'project\(spacetime VERSION (?P<value>[0-9.]+)'
 
+[tool.scikit-build.metadata.dependencies]
+provider = "scikit_build_core.metadata.template"
+result = ["numpy"]
+
+# The wheels: linked against the pip `vtk` wheel (its libraries are found next to _spacetime at
+# runtime, see python/CMakeLists.txt). Keep the version equal to ci/build_deps.py's VTK_VERSION,
+# whose wheel SDK they are built against: VTK's ABI changes between versions.
+[[tool.scikit-build.overrides]]
+if.env.CIBUILDWHEEL = true
+inherit.cmake.define = "append"
+cmake.define.SPACETIME_LINK_PIP_VTK = "ON"
+metadata.dependencies = { provider = "scikit_build_core.metadata.template", result = ["numpy", "vtk==9.7.2"] }
+
 [tool.cibuildwheel]
 # One Python version per cibuildwheel run (CIBW_BUILD=cp312-*, ...): GTSAM's Python module is
 # built for that version in before-all, which runs once per run. ci/build_deps.py builds the
 # dependencies under /opt/spacetime-deps (Linux, in the container), /tmp/spacetime-deps (macOS)
-# or C:/spacetime-deps (Windows); the paths below must match it.
+# or C:/spacetime-deps (Windows); the paths below must match it. It also writes there the CMake
+# settings of the wheel's flavour (spacetime-wheel.cmake, passed as an initial cache with -C) and
+# the pip vtk libraries ci/repair_wheel.py must not bundle.
 build = "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
 skip = "*-musllinux_* *-manylinux_i686"
 manylinux-x86_64-image = "manylinux_2_28"
@@ -73,7 +91,10 @@ before-all = "python$CIBW_PYTHON {project}/ci/build_deps.py {project}"
 # Parallelism and memory budgets (see ci/build_deps.py); CMAKE_BUILD_PARALLEL_LEVEL bounds the extension's compiles.
 environment-pass = ["CIBW_PYTHON", "CIBW_JOBS", "GTSAM_JOBS", "GTSAM_GB", "GTSAM_WRAP_JOBS", "GTSAM_WRAP_GB", "CMAKE_BUILD_PARALLEL_LEVEL"]
 # auditwheel finds libgtsam and libjsoncpp through LD_LIBRARY_PATH, and bundles one copy of each.
-environment = { LD_LIBRARY_PATH = "/opt/spacetime-deps/install/lib:$LD_LIBRARY_PATH", CMAKE_PREFIX_PATH = "/opt/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=/opt/spacetime-deps/gtsam-build/python/gtsam" }
+environment = { LD_LIBRARY_PATH = "/opt/spacetime-deps/install/lib:$LD_LIBRARY_PATH", CMAKE_PREFIX_PATH = "/opt/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=/opt/spacetime-deps/gtsam-build/python/gtsam", SKBUILD_CMAKE_ARGS = "-C/opt/spacetime-deps/spacetime-wheel.cmake" }
+repair-wheel-command = "python {project}/ci/repair_wheel.py {wheel} {dest_dir}"
+# The container has no display: VTK renders through OSMesa (or EGL) there.
+before-test = "dnf install -y mesa-libOSMesa mesa-libEGL mesa-dri-drivers"
 
 [tool.cibuildwheel.macos]
 # The runner's own architecture (arm64 or x86_64). before-all runs on the host, with the Python
@@ -81,12 +102,14 @@ environment = { LD_LIBRARY_PATH = "/opt/spacetime-deps/install/lib:$LD_LIBRARY_P
 archs = ["native"]
 before-all = "python {project}/ci/build_deps.py {project}"
 # The extension finds libgtsam through its install RPATH, from which delocate bundles it.
-environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", CMAKE_PREFIX_PATH = "/tmp/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=/tmp/spacetime-deps/gtsam-build/python/gtsam;CMAKE_INSTALL_RPATH=/tmp/spacetime-deps/install/lib" }
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", CMAKE_PREFIX_PATH = "/tmp/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=/tmp/spacetime-deps/gtsam-build/python/gtsam;CMAKE_INSTALL_RPATH=/tmp/spacetime-deps/install/lib", SKBUILD_CMAKE_ARGS = "-C/tmp/spacetime-deps/spacetime-wheel.cmake" }
+repair-wheel-command = "python {project}/ci/repair_wheel.py {wheel} {dest_dir} {delocate_archs}"
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
 before-all = "python {project}/ci/build_deps.py {project}"
 before-build = "pip install delvewheel"
-environment = { CMAKE_PREFIX_PATH = "C:/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=C:/spacetime-deps/gtsam-build/python/gtsam" }
-# Bundles gtsam.dll and jsoncpp.dll (one copy, shared by gtsam's module and _spacetime).
-repair-wheel-command = "delvewheel repair --add-path C:/spacetime-deps/install/bin -w {dest_dir} {wheel}"
+environment = { CMAKE_PREFIX_PATH = "C:/spacetime-deps/install", SKBUILD_CMAKE_DEFINE = "SPACETIME_BUNDLE_GTSAM_PY=C:/spacetime-deps/gtsam-build/python/gtsam", SKBUILD_CMAKE_ARGS = "-CC:/spacetime-deps/spacetime-wheel.cmake" }
+# Bundles gtsam.dll and jsoncpp.dll (one copy, shared by gtsam's module and _spacetime); not the
+# pip vtk wheel's DLLs (see ci/repair_wheel.py).
+repair-wheel-command = "python {project}/ci/repair_wheel.py {wheel} {dest_dir}"

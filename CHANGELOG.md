@@ -2,6 +2,21 @@
 
 All notable changes to this repository will be documented here, with possible breaking changes highlighted. This repository is still under development, with breaking changes occurring semi-regularly. We hope to solidify the user-facing API and reduce the number of breaking changes moving forward.
 
+## Dec 1, 2026
+
+- The visualizer no longer uses Qt. It is built on VTK alone and always built: VTK (>= 9.3, `VTKMinimumVersion`; the wheels pin 9.7.2) is now a required dependency, and Qt is no longer one.
+  - **Breaking:** the `Visualizer` CMake option is removed (the visualizer is always built), along with `QT_NO_KEYWORDS`. `spacetime_VISUALIZER` is always set.
+  - **Breaking:** `Visualization::Default::Visualizer` is a `Scene` in a VTK render window with an interactor, no longer a `QVTKOpenGLNativeWidget`. `sendMessage` takes a `std::string`. `grabFrame()` returns a `vtkImageData`. There are new `tick()`, `show()`, `exec()`, `quit()`, `schedule(ms, fn)`, `addTickCallback(fn)`, `resize(w, h)`, `diagnostics()` and `timeline()`. `WindowMode::Offscreen` runs it without a window (e.g. in tests).
+  - **Breaking:** `VisualizerHost(options, output_path, build[, mode, nice_delta, window])` no longer takes `argc`/`argv`.
+  - **Breaking:** keys are `Visualization::Default::Key` values (e.g. `Key::B`) instead of `Qt::Key`, in `setToggleKey` and `bindShortcut`.
+  - **Breaking:** the overlays (`InfoWidget`, `TimelineWidget`, `RuntimeWidget`, `PlotPanel`, `PlotWidget`) are drawn with VTK's 2D context (`Overlay`, `Canvas`). They are ordinary scene views, so a `VideoRenderer` can show them too. `Visualizer::addOverlayWidget` is replaced by `Scene::addOverlay`, `renderPlot` (a `QImage`) by `paintPlot` on a `Canvas`, and `getInteractor()` click observers by `Scene::addClickHandler`.
+- New `Visualization::Default::Scene`: the 3D scene, its views, overlays, key bindings and playback, which the window and the video renderer share.
+- New `Visualization::Default::VideoRenderer` (Python: `visualizer.VideoRenderer`), a viewer that renders a finished run to an mp4 with no window, one frame per estimation tick (e.g. in a notebook). The demos take `--video <file>`.
+- Offline replays (the window and `VideoRenderer`) draw each time from the snapshot the estimator published then, not its latest one, so a fixed-lag run is drawn throughout instead of only in its last window. New `Scene::snapshotSource(estimator)` gives views that source (the Python scenes and the demos use it), and `Estimator::addSnapshotCallback` / `removeSnapshotCallback` run a callback on every published snapshot.
+- `VideoWriter` no longer uses Qt: it takes `VideoFrame`s (RGB or RGBA, either row order), saves them as PNGs, and encodes them with ffmpeg in `finish()`.
+- Python: `visualizer.WindowMode` and `Visualizer(..., window_mode=...)`. `spacetime.visualizer` always exists.
+- The prebuilt wheels include the visualizer, built against the pip `vtk` wheel (`vtk==9.7.2`), which they depend on. On Linux they are built with libstdc++'s old string ABI, as that `vtk` is.
+
 ## Nov 27, 2026
 
 - `.github/workflows/wheels.yml` builds and tests the wheels for Linux x86_64, macOS arm64 and x86_64, and Windows AMD64 (Python 3.15 for now) when a release is published, and attaches them to the release. It can also be run by hand. To avoid running out of memory, each job builds one Python version on one platform. `ci/build_deps.py` sets how many files compile at once from the runner's available memory, and the Linux and Windows runners get extra swap or page file.

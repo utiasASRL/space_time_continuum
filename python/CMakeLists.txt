@@ -27,16 +27,13 @@ pybind11_add_module(_spacetime
     src/bind_estimator.cpp
     src/bind_interface.cpp
     src/bind_utilities.cpp
-    $<$<BOOL:${Visualizer}>:src/bind_visualizer.cpp>
+    src/bind_renderer.cpp
+    src/bind_visualizer.cpp
     $<$<BOOL:${InterfaceROS2}>:src/bind_ros2.cpp>
     $<$<BOOL:${InterfaceROS2}>:src/bind_rviz.cpp>
 )
 target_include_directories(_spacetime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(_spacetime PRIVATE estimator interfaces gtsam Eigen3::Eigen JsonCpp::JsonCpp)
-if(Visualizer)
-    target_link_libraries(_spacetime PRIVATE visualizer)
-    target_compile_definitions(_spacetime PRIVATE SPACETIME_PYTHON_VISUALIZER=1)
-endif()
+target_link_libraries(_spacetime PRIVATE estimator interfaces visualizer gtsam Eigen3::Eigen JsonCpp::JsonCpp)
 if(InterfaceROS2)
     # spacetime.interface.ros2 and spacetime.visualizer.rviz (rclcpp is initialized from Python, see bind_ros2.cpp).
     target_link_libraries(_spacetime PRIVATE rviz)
@@ -68,6 +65,29 @@ add_dependencies(_spacetime spacetime_python_sources)
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/setup.py.in ${CMAKE_CURRENT_BINARY_DIR}/setup.py)
 
+# Wheels whose renderer links the pip `vtk` wheel's libraries (pyproject.toml): _spacetime finds them
+# in site-packages/vtkmodules, next to the spacetime package. The package also loads them before the
+# extension (python/spacetime/__init__.py), as a wheel repair tool may drop an rpath that points
+# outside the wheel.
+option(SPACETIME_LINK_PIP_VTK "The renderer links the pip vtk wheel's libraries (wheel builds)" OFF)
+# (Appended to CMAKE_INSTALL_RPATH, through which the macOS wheel's repair tool finds libgtsam.)
+if(SPACETIME_LINK_PIP_VTK)
+    if(APPLE)
+        set_target_properties(_spacetime PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_RPATH};@loader_path/../vtkmodules")
+    elseif(UNIX)
+        set_target_properties(_spacetime PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_RPATH};$ORIGIN/../vtkmodules")
+    endif()
+endif()
+
+# spacetime/_build.py: what the extension was built with, for the package's own setup.
+if(SPACETIME_LINK_PIP_VTK)
+    set(SPACETIME_PY_LINK_PIP_VTK True)
+else()
+    set(SPACETIME_PY_LINK_PIP_VTK False)
+endif()
+set(SPACETIME_PY_VTK_VERSION ${VTK_VERSION})
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/_build.py.in ${SPACETIME_PYTHON_PACKAGE}/_build.py @ONLY)
+
 add_custom_target(python-install
     COMMAND ${Python_EXECUTABLE} -m pip install --no-deps --no-build-isolation ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS _spacetime
@@ -79,6 +99,7 @@ add_custom_target(python-install
 install(TARGETS _spacetime LIBRARY DESTINATION spacetime COMPONENT python)
 install(DIRECTORY spacetime/ DESTINATION spacetime COMPONENT python
         FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
+install(FILES ${SPACETIME_PYTHON_PACKAGE}/_build.py DESTINATION spacetime COMPONENT python)
 # Prebuilt wheels also ship GTSAM's Python module, built from the same libgtsam as _spacetime
 # (see ci/build_deps.py): SPACETIME_BUNDLE_GTSAM_PY is the gtsam package directory of
 # that GTSAM build (<gtsam build>/python/gtsam). auditwheel then bundles one libgtsam for both.

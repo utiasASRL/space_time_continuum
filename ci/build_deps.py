@@ -7,6 +7,15 @@ one Python version, which the wheel bundles (SPACETIME_BUNDLE_GTSAM_PY), so `gts
 with nothing but the standard library, cmake, git and a C++ compiler (on Windows, run it from a
 Visual Studio developer environment: it builds with Ninja, installed here with pip).
 
+Then the pip `vtk` wheel's SDK (VTK_VERSION), which the visualizer is built against and whose
+`vtk` the wheel depends on (see pyproject.toml). On Linux that VTK uses libstdc++'s old
+std::string ABI, so jsoncpp, GTSAM and spacetime are all built with -D_GLIBCXX_USE_CXX11_ABI=0
+(see cmake/CheckVTKStringABI.cmake). VTK publishes no SDK for macOS arm64: there, the macOS
+x86_64 SDK's headers and CMake package are used with the arm64 libraries of the vtk wheel itself
+(see assemble_macos_arm64_sdk), so the wheel is still linked against exactly what `pip install
+vtk==VTK_VERSION` installs. It writes the CMake settings spacetime's build needs (paths, flags)
+to <deps>/spacetime-wheel.cmake, which pyproject.toml passes to CMake as an initial cache (-C).
+
 Usage: python ci/build_deps.py <project dir>
 Environment:
   CIBW_PYTHON      The Python version the wheel is for (e.g. 3.15). On Linux, GTSAM's module is
@@ -27,16 +36,22 @@ is portable and self-contained. The versions are the ones spacetime is developed
 import ctypes
 import os
 import pathlib
+import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import time
 import urllib.request
+import zipfile
 
 EIGEN_VERSION = "3.4.0"
 JSONCPP_VERSION = "1.9.6"
 GTSAM_VERSION = "4.3.0"
+# The pip `vtk` the wheel is built against (its wheel SDK) and depends on (pyproject.toml's
+# `vtk==` requirement must match).
+VTK_VERSION = "9.7.2"
 
 
 def deps_dir():
@@ -93,8 +108,13 @@ def run(*command, cwd=None):
 
 
 def download(url, into):
-    """Downloads and unpacks the tarball at `url` into `into`; returns the folder it unpacked."""
+    """Downloads and unpacks the tarball at `url` into `into` (once); returns the folder it unpacked."""
     archive = into / url.rsplit("/", 1)[-1]
+    if archive.exists():
+        with tarfile.open(archive) as tar:
+            top = tar.getnames()[0].split("/")[0]
+        if (into / top).exists():
+            return into / top
     for attempt in range(1, 4):  # CI downloads fail now and then
         print(f"+ download {url} (attempt {attempt})", flush=True)
         try:
@@ -143,6 +163,83 @@ def fix_module_rpaths(module_dir, lib_dir):
             run("install_name_tool", "-add_rpath", lib_dir, module)
 
 
+def download_file(url, target):
+    """Downloads `url` to the file `target`."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print(f"+ download {url}", flush=True)
+    with urllib.request.urlopen(url, timeout=120) as response, open(target, "wb") as out:
+        shutil.copyfileobj(response, out)
+
+
+def vtk_sdk_platform():
+    """The platform tag of the pip vtk wheel SDK used on this machine (on macOS arm64, the x86_64 one, see assemble_macos_arm64_sdk)."""
+    machine = platform.machine().lower()
+    if sys.platform.startswith("linux") and machine in ("x86_64", "amd64"):
+        return "manylinux2014_x86_64.manylinux_2_17_x86_64"
+    if sys.platform.startswith("linux") and machine in ("aarch64", "arm64"):
+        return "manylinux_2_28_aarch64"
+    if sys.platform == "win32":
+        return "win_amd64"
+    if sys.platform == "darwin":
+        return "macosx_10_15_x86_64"
+    sys.exit(f"No VTK wheel SDK for {sys.platform} {machine}")
+
+
+def vtk_library_folder(root):
+    """The folder of VTK's own libraries under `root` (an SDK or an unpacked wheel; the SDK has another vtkmodules folder, of Python modules only)."""
+    core = {"win32": "vtkCommonCore-*.dll", "darwin": "libvtkCommonCore*.dylib"}.get(sys.platform, "libvtkCommonCore*.so*")
+    folder = next((p.parent for p in root.rglob(core) if p.parent.name == "vtkmodules"), None)
+    if folder is None:
+        sys.exit(f"No VTK libraries ({core}) in {root}")
+    return folder
+
+
+def fetch_vtk_sdk(version, root, python):
+    """Downloads the pip vtk wheel's SDK for Python `version`; returns its VTK_DIR and library folder."""
+    tag = "cp" + version.replace(".", "")
+    name = f"vtk-wheel-sdk-{VTK_VERSION}-{tag}-{tag}-{vtk_sdk_platform()}"
+    sdk = download(f"https://vtk.org/files/wheel-sdks/{name}.tar.xz", root)
+    vtk_dir = sdk / f"vtk-{VTK_VERSION}.data" / "headers" / "cmake"
+    if not (vtk_dir / "vtk-config.cmake").exists():
+        sys.exit(f"No vtk-config.cmake in {vtk_dir}")
+    libs = vtk_library_folder(sdk)
+    if sys.platform == "darwin" and platform.machine().lower() == "arm64":
+        assemble_macos_arm64_sdk(version, libs, root, python)
+    return vtk_dir, libs
+
+
+def assemble_macos_arm64_sdk(version, sdk_libs, root, python):
+    """Replaces the macOS x86_64 SDK's libraries with the arm64 ones of the same vtk wheel.
+
+    VTK publishes no arm64 SDK, but its arm64 wheel holds the very libraries the wheel will load,
+    with the same names and install names: linking against them, with the (platform independent,
+    same version) headers and CMake package of the x86_64 SDK, gives an arm64 build against
+    exactly those binaries. The full test suite run on the wheel checks the result.
+    """
+    wheels = root / "vtk-arm64-wheel"
+    if not any(wheels.glob("vtk-*.whl")):
+        run(python, "-m", "pip", "download", "--no-deps", "--only-binary", ":all:", "--platform", "macosx_11_0_arm64",
+            "--python-version", version, "--implementation", "cp", f"vtk=={VTK_VERSION}", "--dest", wheels)
+    wheel = next(wheels.glob("vtk-*.whl"))
+    unpacked = wheels / "unpacked"
+    if not unpacked.exists():
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(unpacked)
+    arm64_libs = vtk_library_folder(unpacked)
+    replaced = 0
+    for library in sdk_libs.glob("lib*.dylib"):
+        arm64 = arm64_libs / library.name
+        if not arm64.exists():
+            sys.exit(f"The vtk {VTK_VERSION} arm64 wheel has no {library.name}, which the x86_64 SDK has")
+        shutil.copy2(arm64, library)
+        replaced += 1
+    print(f"macOS arm64: {replaced} VTK libraries of the x86_64 SDK replaced by the arm64 wheel's ({wheel.name})", flush=True)
+
+
+def cmake_path(path):
+    return str(path).replace("\\", "/")
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -168,6 +265,11 @@ def main():
         generator = ["-G", "Ninja"]
     common = [*generator, "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_INSTALL_LIBDIR=lib",
               f"-DCMAKE_PREFIX_PATH={prefix}"]
+    # The pip vtk wheel's VTK on Linux uses libstdc++'s old std::string ABI: so must everything linked with it.
+    cxx_flags = "-D_GLIBCXX_USE_CXX11_ABI=0" if sys.platform.startswith("linux") else ""
+    if cxx_flags:
+        common.append(f"-DCMAKE_CXX_FLAGS={cxx_flags}")
+    print(f"VTK SDK: {vtk_sdk_platform()}; C++ flags: {cxx_flags or '(none)'}", flush=True)
     gtsam_extra = []
     if sys.platform == "darwin":
         # Installed libraries reference each other through @rpath (e.g. libgtsam -> libmetis-gtsam):
@@ -214,6 +316,19 @@ def main():
         sys.exit(f"GTSAM's Python module was not built in {module}")
     fix_module_rpaths(module, prefix / "lib")
     print("GTSAM's Python module:", sorted(p.name for p in module.iterdir() if p.suffix in (".so", ".pyd")), flush=True)
+
+    # The pip vtk wheel's SDK, and the settings spacetime's build needs.
+    cache = [f'set(CMAKE_CXX_FLAGS "{cxx_flags}" CACHE STRING "" FORCE)'] if cxx_flags else []
+    vtk_dir, vtk_libs = fetch_vtk_sdk(version, src, python)
+    cache.append(f'set(VTK_DIR "{cmake_path(vtk_dir)}" CACHE PATH "" FORCE)')
+    # Exactly the SDK's VTK, whose ABI the wheel needs (CMake's own minimum is lower, for source builds).
+    cache.append(f'set(VTKMinimumVersion "{VTK_VERSION}" CACHE STRING "" FORCE)')
+    (root / "spacetime-wheel.cmake").write_text("# Written by ci/build_deps.py: spacetime's wheel build settings.\n" + "\n".join(cache) + "\n")
+    # The pip vtk libraries the wheel must not bundle (ci/repair_wheel.py).
+    library = re.compile(r"^(lib)?vtk.*(\.so(\.[0-9.]+)?|\.dylib|\.dll)$")  # not the Python modules (vtk*.cpython-*.so, *.pyd)
+    names = sorted(p.name for p in vtk_libs.iterdir() if library.match(p.name) and ".cpython-" not in p.name)
+    (root / "vtk-sdk-libraries.txt").write_text("\n".join(names) + ("\n" if names else ""))
+    print((root / "spacetime-wheel.cmake").read_text(), flush=True)
 
 
 if __name__ == "__main__":

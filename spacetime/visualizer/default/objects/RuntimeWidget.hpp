@@ -8,15 +8,12 @@
 #include <stdexcept>
 #include <string>
 
-#include <QLabel>
-#include <QRect>
-#include <QSize>
-#include <QString>
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/RuntimeStatistics.hpp>
+#include <spacetime/visualizer/default/Overlay.hpp>
+#include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
-#include <spacetime/visualizer/default/Visualizer.hpp>
 
 namespace Spacetime::Visualization::Default
 {
@@ -106,10 +103,8 @@ namespace Spacetime::Visualization::Default
     class RuntimeWidget : public Visualizable
     {
     public:
-        /// Object name of the bar's label (e.g. to find it among the visualizer's children).
-        static constexpr const char *kObjectName = "runtime_bar";
-        /// Height of the bar, in pixels (see Visualizer::bottomBarHeight).
-        static constexpr int kHeight = Visualizer::bottomBarHeight();
+        /// Height of the bar, in pixels (see Scene::bottomBarHeight).
+        static constexpr int kHeight = Scene::bottomBarHeight();
 
         /// Returns the estimator's latest snapshot; called on the visualizer thread every frame, so it must be thread-safe.
         using SnapshotSource = std::function<std::shared_ptr<const EstimatorSnapshot>()>;
@@ -128,54 +123,70 @@ namespace Spacetime::Visualization::Default
         std::string info(bool brief = true) const override { return brief ? "RuntimeWidget" : "RuntimeWidget: estimator phase timings"; }
 
         /// Creates the bar along the bottom of the window (shown if the diagnostics panel is), and binds H to toggle it with the panel.
-        void visualize(Visualizer &visualizer) const override
+        void visualize(Scene &scene) const override
         {
-            m_online = visualizer.isOnline();
-            mp_label = new QLabel(&visualizer);
-            mp_label->setObjectName(kObjectName);
-            mp_label->setAlignment(Qt::AlignCenter);
-            mp_label->setStyleSheet("QLabel { background-color : white; color : black; font-size: 13px; }");
-            visualizer.addOverlayWidget(mp_label, [](QSize window)
-                                        { return QRect(150, window.height() - kHeight, std::max(0, window.width() - 300), kHeight); });
-            setText(formatRuntime(nullptr, m_online));
-            visible_ = visualizer.diagnosticsVisible(); // H toggles both, so start in sync
-            mp_label->setVisible(visible_);
+            m_online = scene.isOnline();
+            mp_scene = &scene;
+            m_bar.text = formatRuntime(nullptr, m_online);
+            scene.addOverlay(&m_bar, [](Size window)
+                             { return Rect{150, window.height - kHeight, std::max(0, window.width - 300), kHeight}; });
+            visible_ = scene.diagnosticsVisible(); // H toggles both, so start in sync
+            m_bar.setVisible(visible_);
 
-            visualizer.bindShortcut(Qt::Key_H, [this]()
-                                    { toggleVisibility(); });
-            visualizer.addControlInfo("Toggle runtime [h]");
+            scene.bindShortcut(Key::H, [this]()
+                               { toggleVisibility(); });
+            scene.addControlInfo("Toggle runtime [h]");
         }
 
         /// Shows or hides the bar.
         void toggleVisibility() const override
         {
             visible_ = !visible_;
-            if (mp_label)
-                mp_label->setVisible(visible_);
+            m_bar.setVisible(visible_);
         }
 
         /// Shows the latest snapshot's timings, if it changed.
         void updateVisualization(double, double) const override
         {
-            if (!mp_label)
+            if (!mp_scene)
                 return; // not visualized yet
             auto snapshot = m_source();
             if (snapshot == mp_last_snapshot)
                 return;
             mp_last_snapshot = snapshot;
-            setText(formatRuntime(snapshot.get(), m_online));
+            m_bar.text = formatRuntime(snapshot.get(), m_online);
         }
 
+        /// The bar's text.
+        const std::string &text() const { return m_bar.text; }
+        /// Whether the bar is shown.
+        bool shown() const { return m_bar.isVisible(); }
+        /// The bar's rectangle in the window.
+        const Rect &geometry() const { return m_bar.geometry(); }
+
     private:
-        /// Sets the bar's text.
-        void setText(const std::string &text) const { mp_label->setText(QString::fromStdString(text)); }
+        /// The bar itself: centred text on white; lets the mouse through.
+        struct Bar : Overlay
+        {
+            std::string text;
+            void paint(Canvas &canvas) const override
+            {
+                canvas.fillRect(geometry(), Color{255, 255, 255, 255});
+                TextStyle style;
+                style.size = 13;
+                canvas.text(geometry(), text, style);
+            }
+            bool takesMouseAt(int, int) const override { return false; }
+        };
 
         /// See the constructor.
         SnapshotSource m_source;
-        mutable QLabel *mp_label = nullptr; // owned by the visualizer
+        mutable Bar m_bar;
+        /// The scene it is drawn in (set by visualize()).
+        mutable Scene *mp_scene = nullptr;
         /// The snapshot last shown, so an unchanged one is not reformatted.
         mutable std::shared_ptr<const EstimatorSnapshot> mp_last_snapshot;
-        /// Visualizer::isOnline(), captured by visualize().
+        /// Scene::isOnline(), captured by visualize().
         mutable bool m_online = false;
     };
 } // namespace Spacetime::Visualization::Default

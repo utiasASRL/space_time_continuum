@@ -15,6 +15,13 @@ Running the estimator:
     session.join()                    # estimates, and shows the window until it is closed
                                       # (on macOS, start and join from the main thread)
 
+    options = spacetime.visualizer.VisualizerOptions()
+    options.estimation_period = session_options.period
+    video = spacetime.visualizer.VideoRenderer(options, "run.mp4")  # no window (e.g. a notebook)
+    video.addPrior(prior)
+    session.start(estimator, video)
+    session.join()                    # estimates, then writes run.mp4 (one frame per tick)
+
     spacetime.setInterface("ros2")  # "default", "ros2" or "mujoco" (not implemented yet)
     session = spacetime.Session(options, ros_options)       # now the ROS2 session
 
@@ -44,8 +51,9 @@ Submodules:
                 SessionRosOptions, sensor nodes (pose from TF, gyroscope / accelerometer / IMU
                 from sensor_msgs/Imu, tendon length from sensor_msgs/JointState), waitForTransform.
     utilities   Configuration loading and result export.
-    visualizer  The Qt/VTK visualizer (if built with it), and visualizer.rviz: publishing the
-                estimate for rviz2 (if built with InterfaceROS2).
+    visualizer  The visualizer window (Visualizer), the video renderer (VideoRenderer, no
+                window), and visualizer.rviz: publishing the estimate for rviz2 (if built with
+                InterfaceROS2).
 
 Conventions (as in the C++ library): poses are T_ib (the body frame in the inertial frame),
 and tangent vectors (strain, velocity) are in GTSAM's [rotational, translational] order.
@@ -73,6 +81,39 @@ def _add_dll_directories():
 
 if os.name == "nt":
     _add_dll_directories()
+
+from . import _build  # noqa: E402  -- what the extension was built with (generated)
+
+
+def _load_pip_vtk():
+    """Loads the libraries of the pip `vtk` wheel the extension links to (the wheels' visualizer, see
+    pyproject.toml), so they are found whatever rpath the wheel repair tool left it.
+
+    The extension is built against one exact VTK version, whose ABI it needs: another raises.
+    """
+    import importlib
+    try:
+        import vtkmodules
+        from vtkmodules.vtkCommonCore import vtkVersion
+    except ImportError as error:
+        raise ImportError(f"spacetime needs the vtk package it was built against: pip install vtk=={_build.VTK_VERSION}") from error
+    installed = vtkVersion.GetVTKVersion()
+    if installed != _build.VTK_VERSION:
+        raise ImportError(f"spacetime was built against vtk {_build.VTK_VERSION}, but vtk {installed} is installed: "
+                          f"pip install vtk=={_build.VTK_VERSION}")
+    if os.name == "nt":
+        os.add_dll_directory(os.path.dirname(os.path.abspath(vtkmodules.__file__)))
+    # The VTK modules the renderer uses (spacetime's CMakeLists.txt, SPACETIME_VTK_COMPONENTS); each
+    # loads its library and those it depends on.
+    for module in ("vtkCommonCore", "vtkCommonDataModel", "vtkCommonExecutionModel", "vtkCommonMath", "vtkCommonTransforms",
+                   "vtkFiltersCore", "vtkFiltersGeneral", "vtkFiltersSources", "vtkImagingCore", "vtkIOGeometry", "vtkIOImage",
+                   "vtkRenderingCore", "vtkRenderingContext2D", "vtkRenderingContextOpenGL2", "vtkRenderingFreeType",
+                   "vtkRenderingOpenGL2", "vtkInteractionStyle"):
+        importlib.import_module(f"vtkmodules.{module}")
+
+
+if _build.LINK_PIP_VTK:
+    _load_pip_vtk()
 
 import gtsam  # noqa: E402,F401  -- registers the GTSAM types the extension takes and returns
 
@@ -113,9 +154,8 @@ actuators = _spacetime.actuators
 interface = _spacetime.interface
 utilities = _spacetime.utilities
 _submodules = ["types", "priors", "joints", "sensors", "actuators", "interface", "utilities"]
-if hasattr(_spacetime, "visualizer"):
-    visualizer = _spacetime.visualizer
-    _submodules.append("visualizer")
+visualizer = _spacetime.visualizer
+_submodules.append("visualizer")
 for _name in _submodules:
     _register(_name, getattr(_spacetime, _name))
 

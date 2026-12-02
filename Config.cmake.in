@@ -5,12 +5,13 @@
 # spacetime::interfaces (every built interface: include <spacetime> and use
 # Spacetime::Session, see <spacetime/interface/Interfaces.hpp>)
 # and, if built, spacetime::standalone (spacetime_INTERFACE_STANDALONE), spacetime::ros2 and
-# spacetime::rviz (spacetime_INTERFACE_ROS2, need a sourced ROS2 distribution) and
-# spacetime::visualizer (spacetime_VISUALIZER).
+# spacetime::rviz (spacetime_INTERFACE_ROS2, need a sourced ROS2 distribution), and
+# spacetime::visualizer (always: the window and the headless video renderer, on VTK).
 
 include(CMakeFindDependencyMacro)
 
-set(spacetime_VISUALIZER @Visualizer@)
+# The visualizer is always built (kept for projects that check it).
+set(spacetime_VISUALIZER ON)
 set(spacetime_VISUALIZER_BACKEND "@VisualizerBackend@")
 set(spacetime_INTERFACE_STANDALONE @InterfaceStandalone@)
 set(spacetime_INTERFACE_MUJOCO @InterfaceMujoco@)
@@ -33,10 +34,7 @@ if(spacetime_INTERFACE_ROS2)
     find_dependency(sensor_msgs)
     find_dependency(visualization_msgs)
 endif()
-if(spacetime_VISUALIZER)
-    find_dependency(VTK 9.3)
-    find_dependency(Qt6 COMPONENTS Core Gui Xml Network Widgets OpenGLWidgets)
-endif()
+find_dependency(VTK @VTKMinimumVersion@ COMPONENTS @SPACETIME_VTK_COMPONENTS@)
 
 if(NOT TARGET spacetime::estimator)
     include("${CMAKE_CURRENT_LIST_DIR}/spacetimeTargets.cmake")

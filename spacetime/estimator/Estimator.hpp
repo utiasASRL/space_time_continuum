@@ -26,6 +26,7 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <spacetime/estimator/types/ActuatorBase.hpp>
@@ -362,6 +363,32 @@ namespace Spacetime
             return newer ? m_snapshot : nullptr;
         }
 
+        /// Called with every snapshot the estimator publishes (see addSnapshotCallback).
+        using SnapshotCallback = std::function<void(const std::shared_ptr<const EstimatorSnapshot> &)>;
+
+        /**
+         * @brief Calls `callback` with every snapshot published from now on, on the estimating
+         *        thread, right after getSnapshot() starts returning it: e.g. to record the run's
+         *        history (Interface::SnapshotHistory), which getSnapshot() alone cannot give
+         *        once a fixed-lag smoother has marginalized the past. Keep it short: it runs
+         *        inside estimate(). Safe to call from any thread.
+         * @return An id for removeSnapshotCallback.
+         */
+        int addSnapshotCallback(SnapshotCallback callback)
+        {
+            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
+            m_snapshot_callbacks.emplace_back(++m_last_snapshot_callback_id, std::move(callback));
+            return m_last_snapshot_callback_id;
+        }
+
+        /// Stops calling the callback addSnapshotCallback returned `id` for (no-op if there is none). Safe to call from any thread, but not from a snapshot callback.
+        void removeSnapshotCallback(int id)
+        {
+            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
+            std::erase_if(m_snapshot_callbacks, [id](const auto &entry)
+                          { return entry.first == id; });
+        }
+
         /// Prints `s`, the number of models and the current values to stdout.
         void print(const std::string &s = std::string("Estimator State: "))
         {
@@ -637,9 +664,12 @@ namespace Spacetime
             auto snapshot = std::make_shared<const EstimatorSnapshot>(EstimatorSnapshot{time, m_current_values, m_current_covariance, m_runtime, m_compute_covariance, m_batch});
             {
                 std::lock_guard<std::mutex> lock(m_snapshot_mutex);
-                m_snapshot = std::move(snapshot);
+                m_snapshot = snapshot;
             }
             m_snapshot_published.notify_all();
+            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
+            for (const auto &[id, callback] : m_snapshot_callbacks)
+                callback(snapshot);
         }
 
         /// The covariance blocks selected by the key-group policy, or nullptr if the solution cannot be factorized.
@@ -670,6 +700,9 @@ namespace Spacetime
         mutable std::mutex m_snapshot_mutex;
         mutable std::condition_variable m_snapshot_published; // see waitForSnapshotNewerThan()
         std::shared_ptr<const EstimatorSnapshot> m_snapshot;
+        std::mutex m_snapshot_callbacks_mutex; // guards the callbacks (added from any thread, run on the estimating one)
+        std::vector<std::pair<int, SnapshotCallback>> m_snapshot_callbacks;
+        int m_last_snapshot_callback_id = 0;
     };
 }
 

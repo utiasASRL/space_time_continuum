@@ -15,7 +15,7 @@ back. Everything is hard-coded; no configuration file.
 It is one large batch problem (every vertex couples three edges at every time step), so its size is
 kept down: 2 nodes per edge, a 0.1 s period, and a loose LM convergence tolerance.
 
-Usage: python bucky_ball.py [--headless] [--output DIR]
+Usage: python bucky_ball.py [--headless] [--output DIR] [--video FILE]
 """
 
 import itertools

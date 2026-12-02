@@ -10,7 +10,7 @@ Geometry (world z up): robot A stands at the origin and bends over by a quarter 
 points along +x. Robot B stands upright further along +x, its mid-point 3 cm past A's tip along
 A's tip tangent. Everything is hard-coded; no configuration file.
 
-Usage: python robot_joining.py [--headless] [--output DIR]
+Usage: python robot_joining.py [--headless] [--output DIR] [--video FILE]
 """
 
 import math
