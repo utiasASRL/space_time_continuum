@@ -66,14 +66,15 @@ add_dependencies(_spacetime spacetime_python_sources)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/setup.py.in ${CMAKE_CURRENT_BINARY_DIR}/setup.py)
 
 # Wheels whose renderer links the pip `vtk` wheel's libraries (pyproject.toml): _spacetime finds them
-# in site-packages/vtkmodules, next to the spacetime package. The package also loads them before the
+# next to the spacetime package, in site-packages/vtkmodules (Linux), vtkmodules/.dylibs (macOS) or
+# vtk.libs (Windows, through DLL directories: see __init__.py). The package also loads them before the
 # extension (python/spacetime/__init__.py), as a wheel repair tool may drop an rpath that points
 # outside the wheel.
 option(SPACETIME_LINK_PIP_VTK "The renderer links the pip vtk wheel's libraries (wheel builds)" OFF)
 # (Appended to CMAKE_INSTALL_RPATH, through which the macOS wheel's repair tool finds libgtsam.)
 if(SPACETIME_LINK_PIP_VTK)
     if(APPLE)
-        set_target_properties(_spacetime PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_RPATH};@loader_path/../vtkmodules")
+        set_target_properties(_spacetime PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_RPATH};@loader_path/../vtkmodules/.dylibs")
     elseif(UNIX)
         set_target_properties(_spacetime PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_RPATH};$ORIGIN/../vtkmodules")
     endif()

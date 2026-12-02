@@ -185,10 +185,29 @@ def vtk_sdk_platform():
     sys.exit(f"No VTK wheel SDK for {sys.platform} {machine}")
 
 
-def vtk_library_folder(root):
-    """The folder of VTK's own libraries under `root` (an SDK or an unpacked wheel; the SDK has another vtkmodules folder, of Python modules only)."""
+def vtk_sdk_library_folder(sdk):
+    """The folder of the VTK libraries the SDK's CMake package links: where VTK::CommonCore's
+    IMPORTED_LOCATION is. It differs per platform (Linux: build/lib.*/vtkmodules, macOS:
+    build/lib.*/vtkmodules/.dylibs, Windows: bin), and the SDK has another vtkmodules folder, of
+    Python modules only."""
+    targets = sdk / f"vtk-{VTK_VERSION}.data" / "headers" / "cmake" / "VTK-targets-release.cmake"
+    if not targets.exists():
+        sys.exit(f"No {targets.name} in {targets.parent}")
+    # The package's _IMPORT_PREFIX is the SDK root (VTK-targets.cmake: three folders up from it).
+    location = re.search(r'set_target_properties\(VTK::CommonCore PROPERTIES[^)]*?IMPORTED_LOCATION_RELEASE "\$\{_IMPORT_PREFIX\}/([^"]+)"',
+                         targets.read_text())
+    if location is None:
+        sys.exit(f"No IMPORTED_LOCATION_RELEASE of VTK::CommonCore in {targets}")
+    library = sdk / location.group(1)
+    if not library.exists():
+        sys.exit(f"{targets.name} links {library}, which is missing")
+    return library.parent
+
+
+def vtk_wheel_library_folder(root):
+    """The folder of VTK's own libraries in the vtk wheel unpacked at `root` (macOS: vtkmodules/.dylibs)."""
     core = {"win32": "vtkCommonCore-*.dll", "darwin": "libvtkCommonCore*.dylib"}.get(sys.platform, "libvtkCommonCore*.so*")
-    folder = next((p.parent for p in root.rglob(core) if p.parent.name == "vtkmodules"), None)
+    folder = next((p.parent for p in root.rglob(core)), None)
     if folder is None:
         sys.exit(f"No VTK libraries ({core}) in {root}")
     return folder
@@ -202,7 +221,7 @@ def fetch_vtk_sdk(version, root, python):
     vtk_dir = sdk / f"vtk-{VTK_VERSION}.data" / "headers" / "cmake"
     if not (vtk_dir / "vtk-config.cmake").exists():
         sys.exit(f"No vtk-config.cmake in {vtk_dir}")
-    libs = vtk_library_folder(sdk)
+    libs = vtk_sdk_library_folder(sdk)
     if sys.platform == "darwin" and platform.machine().lower() == "arm64":
         assemble_macos_arm64_sdk(version, libs, root, python)
     return vtk_dir, libs
@@ -225,7 +244,7 @@ def assemble_macos_arm64_sdk(version, sdk_libs, root, python):
     if not unpacked.exists():
         with zipfile.ZipFile(wheel) as archive:
             archive.extractall(unpacked)
-    arm64_libs = vtk_library_folder(unpacked)
+    arm64_libs = vtk_wheel_library_folder(unpacked)
     replaced = 0
     for library in sdk_libs.glob("lib*.dylib"):
         arm64 = arm64_libs / library.name

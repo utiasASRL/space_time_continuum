@@ -102,7 +102,11 @@ def _load_pip_vtk():
         raise ImportError(f"spacetime was built against vtk {_build.VTK_VERSION}, but vtk {installed} is installed: "
                           f"pip install vtk=={_build.VTK_VERSION}")
     if os.name == "nt":
-        os.add_dll_directory(os.path.dirname(os.path.abspath(vtkmodules.__file__)))
+        # The vtk wheel's DLLs are in site-packages/vtk.libs (where its repair tool put them).
+        site_packages = os.path.dirname(os.path.dirname(os.path.abspath(vtkmodules.__file__)))
+        for folder in (os.path.join(site_packages, "vtk.libs"), os.path.join(site_packages, "vtkmodules")):
+            if os.path.isdir(folder):
+                os.add_dll_directory(folder)
     # The VTK modules the renderer uses (spacetime's CMakeLists.txt, SPACETIME_VTK_COMPONENTS); each
     # loads its library and those it depends on.
     for module in ("vtkCommonCore", "vtkCommonDataModel", "vtkCommonExecutionModel", "vtkCommonMath", "vtkCommonTransforms",
