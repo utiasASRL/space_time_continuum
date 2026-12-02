@@ -368,25 +368,32 @@ namespace Spacetime
 
         /**
          * @brief Calls `callback` with every snapshot published from now on, on the estimating
-         *        thread, right after getSnapshot() starts returning it: e.g. to record the run's
-         *        history (Interface::SnapshotHistory), which getSnapshot() alone cannot give
-         *        once a fixed-lag smoother has marginalized the past. Keep it short: it runs
-         *        inside estimate(). Safe to call from any thread.
-         * @return An id for removeSnapshotCallback.
+         *        thread, right after getSnapshot() starts returning it, for as long as the
+         *        returned handle is held: e.g. to record the run's history
+         *        (Interface::SnapshotHistory), which getSnapshot() alone cannot give once a
+         *        fixed-lag smoother has marginalized the past. Keep it short: it runs inside
+         *        estimate(). Safe to call from any thread.
+         * @return The subscription: releasing it (from any thread, but not from the callback)
+         *         removes the callback. It may outlive the estimator.
          */
-        int addSnapshotCallback(SnapshotCallback callback)
+        [[nodiscard]] std::shared_ptr<void> addSnapshotCallback(SnapshotCallback callback)
         {
-            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
-            m_snapshot_callbacks.emplace_back(++m_last_snapshot_callback_id, std::move(callback));
-            return m_last_snapshot_callback_id;
-        }
-
-        /// Stops calling the callback addSnapshotCallback returned `id` for (no-op if there is none). Safe to call from any thread, but not from a snapshot callback.
-        void removeSnapshotCallback(int id)
-        {
-            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
-            std::erase_if(m_snapshot_callbacks, [id](const auto &entry)
-                          { return entry.first == id; });
+            int id;
+            {
+                std::lock_guard<std::mutex> lock(mp_snapshot_callbacks->mutex);
+                id = ++mp_snapshot_callbacks->last_id;
+                mp_snapshot_callbacks->callbacks.emplace_back(id, std::move(callback));
+            }
+            // Removes the callback, if the estimator (which owns the list) still exists.
+            std::weak_ptr<SnapshotCallbacks> callbacks = mp_snapshot_callbacks;
+            return std::shared_ptr<void>(nullptr, [callbacks, id](void *)
+                                         {
+                                             if (const auto list = callbacks.lock())
+                                             {
+                                                 std::lock_guard<std::mutex> lock(list->mutex);
+                                                 std::erase_if(list->callbacks, [id](const auto &entry)
+                                                               { return entry.first == id; });
+                                             } });
         }
 
         /// Prints `s`, the number of models and the current values to stdout.
@@ -667,8 +674,8 @@ namespace Spacetime
                 m_snapshot = snapshot;
             }
             m_snapshot_published.notify_all();
-            std::lock_guard<std::mutex> lock(m_snapshot_callbacks_mutex);
-            for (const auto &[id, callback] : m_snapshot_callbacks)
+            std::lock_guard<std::mutex> lock(mp_snapshot_callbacks->mutex);
+            for (const auto &[id, callback] : mp_snapshot_callbacks->callbacks)
                 callback(snapshot);
         }
 
@@ -700,9 +707,14 @@ namespace Spacetime
         mutable std::mutex m_snapshot_mutex;
         mutable std::condition_variable m_snapshot_published; // see waitForSnapshotNewerThan()
         std::shared_ptr<const EstimatorSnapshot> m_snapshot;
-        std::mutex m_snapshot_callbacks_mutex; // guards the callbacks (added from any thread, run on the estimating one)
-        std::vector<std::pair<int, SnapshotCallback>> m_snapshot_callbacks;
-        int m_last_snapshot_callback_id = 0;
+        /// See addSnapshotCallback: shared with its subscriptions (weakly), which may outlive the estimator.
+        struct SnapshotCallbacks
+        {
+            std::mutex mutex; // guards the list (added to from any thread, run on the estimating one)
+            std::vector<std::pair<int, SnapshotCallback>> callbacks;
+            int last_id = 0;
+        };
+        std::shared_ptr<SnapshotCallbacks> mp_snapshot_callbacks = std::make_shared<SnapshotCallbacks>();
     };
 }
 

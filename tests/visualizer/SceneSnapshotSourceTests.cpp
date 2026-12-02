@@ -113,6 +113,43 @@ namespace Spacetime::Visualization::Default
         EXPECT_NEAR(source(0.1)->time, 0.0, 1e-12) << "recorded only while the scene existed";
     }
 
+    // The scene may outlive the estimator (e.g. Python frees them in either order): destroying
+    // it then must not touch the estimator (this crashed on macOS, where locking a destroyed
+    // mutex aborts).
+    TEST(SceneSnapshotSource, TheSceneMayOutliveTheEstimator)
+    {
+        auto scene = std::make_unique<Scene>(sceneOptions(false));
+        {
+            RobotRun run(kLag);
+            scene->snapshotSource(run.estimator);
+            run.estimator.estimate(0.0);
+        }
+        scene.reset();
+    }
+
+    TEST(EstimatorSnapshotCallback, RunsWhileItsHandleIsHeld)
+    {
+        RobotRun run(kLag);
+        int calls = 0;
+        auto handle = run.estimator.addSnapshotCallback([&calls](const std::shared_ptr<const EstimatorSnapshot> &snapshot)
+                                                        { calls += snapshot ? 1 : 0; });
+        run.estimator.estimate(0.0);
+        EXPECT_EQ(calls, 1);
+        handle.reset();
+        run.estimator.estimate(0.1);
+        EXPECT_EQ(calls, 1) << "released: no longer called";
+    }
+
+    TEST(EstimatorSnapshotCallback, TheHandleMayOutliveTheEstimator)
+    {
+        std::shared_ptr<void> handle;
+        {
+            RobotRun run(kLag);
+            handle = run.estimator.addSnapshotCallback([](const std::shared_ptr<const EstimatorSnapshot> &) {});
+        }
+        handle.reset(); // nothing left to remove it from
+    }
+
     // The fault this fixes: after a fixed-lag run, an offline replay draws the robot at early
     // times too, not only within the last window.
     TEST(SceneSnapshotSource, AFixedLagReplayDrawsTheRobotThroughoutTheRun)

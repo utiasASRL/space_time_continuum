@@ -344,3 +344,38 @@ def test_renderer_opens_and_closes_before_rendering(tmp_path):
     session.join()
     assert video.framesWritten() == 0
     assert not path.exists()
+
+
+def test_the_viewer_keeps_its_estimator_alive():
+    """A viewer's views read its estimator, so the viewer keeps it alive (its C++ contract), whatever
+    order Python frees the session, estimator and viewer in."""
+    import gc
+    import weakref
+
+    import spacetime as st
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    options = st.SessionOptions()
+    options.end_time = 0.5
+    options.period = 0.25
+    session = st.Session(options)
+    vis_options = visualizer.VisualizerOptions()
+    vis_options.estimation_period = options.period
+    video = visualizer.VideoRenderer(vis_options, "unused.mp4")
+    video.addPrior(prior)
+    try:
+        session.start(estimator, video)
+    except RuntimeError as error:
+        skip_if_cannot_render(error)
+        raise
+    video.requestClose()
+    session.join()
+
+    alive = weakref.ref(estimator)
+    del estimator, session
+    gc.collect()
+    assert alive() is not None, "the viewer keeps it"
+    del video
+    gc.collect()
+    assert alive() is None

@@ -115,12 +115,6 @@ namespace Spacetime::Visualization::Default
         smooth(m_update_seconds, start, kFrameTimeSmoothing);
     }
 
-    Scene::~Scene()
-    {
-        if (mp_recorded_estimator)
-            mp_recorded_estimator->removeSnapshotCallback(m_snapshot_callback_id);
-    }
-
     Scene::SnapshotSource Scene::snapshotSource(Estimator &estimator)
     {
         if (m_options.online)
@@ -130,7 +124,7 @@ namespace Spacetime::Visualization::Default
         {
             mp_snapshot_history = std::make_shared<Interface::SnapshotHistory>();
             // The callback keeps the history alive itself: it runs on the estimator's thread.
-            m_snapshot_callback_id = estimator.addSnapshotCallback([history = mp_snapshot_history](const std::shared_ptr<const EstimatorSnapshot> &snapshot)
+            mp_snapshot_subscription = estimator.addSnapshotCallback([history = mp_snapshot_history](const std::shared_ptr<const EstimatorSnapshot> &snapshot)
                                                                    { history->record(snapshot); });
             mp_recorded_estimator = &estimator;
         }
