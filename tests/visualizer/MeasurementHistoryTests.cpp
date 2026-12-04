@@ -20,7 +20,6 @@ namespace Spacetime
     {
         using Pose = gtsam::Pose3;
         using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
         using ValueType = Priors::WNOA::NodeValues<Pose>;
         using PriorType = Priors::WNOA::Prior<Pose>;
 
@@ -34,8 +33,7 @@ namespace Spacetime
 
         struct SensorRig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 2);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, ValueType());
+            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(1.0, 2);
             std::shared_ptr<Sensors::PoseSensor<ValueType>> pose_sensor =
                 std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         };

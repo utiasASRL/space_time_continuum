@@ -29,7 +29,7 @@ namespace Spacetime
 
         std::shared_ptr<StateType> makeState() { return std::make_shared<StateType>(1.0, 3); }
 
-        std::shared_ptr<PriorType> makePrior(std::shared_ptr<StateType> state) { return std::make_shared<PriorType>(std::move(state), ValueType()); }
+        std::shared_ptr<PriorType> makePrior() { return std::make_shared<PriorType>(1.0, 3); }
 
         std::shared_ptr<Sensors::PoseSensor<ValueType>> makeSensor(const std::shared_ptr<PriorType> &prior)
         {
@@ -82,7 +82,6 @@ namespace Spacetime
     TEST(StatefulModel, NullStateThrows)
     {
         EXPECT_THROW(RowModel(nullptr), std::invalid_argument);
-        EXPECT_THROW(makePrior(nullptr), std::invalid_argument);
     }
 
     TEST(StatefulModel, Hierarchy)
@@ -115,7 +114,7 @@ namespace Spacetime
 
     TEST(StatefulModel, SensorsGenerateTheirOuterFactorsWithIt)
     {
-        auto prior = makePrior(makeState());
+        auto prior = makePrior();
         auto sensor = makeSensor(prior);
         EXPECT_EQ(sensor->stateful(), prior);
         EXPECT_THROW(Sensors::PoseSensor<ValueType>(nullptr), std::runtime_error);
@@ -131,7 +130,7 @@ namespace Spacetime
     TEST(EstimatorAddRobot, AddsTheRobotsModelsInOrder)
     {
         std::vector<std::string> log;
-        auto prior = makePrior(makeState());
+        auto prior = makePrior();
         auto sensor = makeSensor(prior);
         Types::Robot robot;
         robot.addModel(std::make_shared<RecordingModel>("a", log));
@@ -152,18 +151,17 @@ namespace Spacetime
 
     TEST(EstimatorAddModel, SecondStatefulModelOnTheSameStateThrows)
     {
-        auto state = makeState();
-        auto prior = makePrior(state);
+        auto prior = makePrior();
+        auto state = prior->state();
         Estimator estimator(Testing::estimatorOptions(0.0));
         estimator.addPrior(prior);
-        EXPECT_THROW(estimator.addPrior(makePrior(state)), std::invalid_argument);
         EXPECT_THROW(estimator.addModel(std::make_shared<RowModel>(state)), std::invalid_argument);
         EXPECT_THROW(estimator.addPrior(prior), std::invalid_argument); // the same prior twice
 
         std::vector<std::string> log;
         Types::Robot robot;
         robot.addModel(std::make_shared<RecordingModel>("valid", log));
-        robot.addModel(makePrior(state));
+        robot.addModel(std::make_shared<RowModel>(state));
         EXPECT_THROW(estimator.addRobot(robot), std::invalid_argument);
 
         // Nothing rejected was added, not even the robot's valid model: the state is extended once per step.

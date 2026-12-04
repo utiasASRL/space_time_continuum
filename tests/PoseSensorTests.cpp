@@ -22,7 +22,6 @@ namespace Spacetime
 {
     using Pose = gtsam::Pose3;
     using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
     using ValueType = Priors::WNOA::NodeValues<Pose>;
 
     namespace
@@ -37,9 +36,7 @@ namespace Spacetime
         std::shared_ptr<Sensors::PoseSensor<ValueType>> makeUnboundPoseSensor()
         {
             unsigned int spatial_dim = 2;
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim);
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
             return std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         }
@@ -117,11 +114,9 @@ namespace Spacetime
         // has no node after it. It must still reach the graph, by extrapolating off the
         // last row -- this is the behaviour that replaced extendState's extra off-grid node.
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-        ValueType node_reference;
-        node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+        Priors::WNOA::Prior<Pose>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
 
         Eigen::Matrix<double, 6, 6> measurement_covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
         auto pose_sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
@@ -154,11 +149,9 @@ namespace Spacetime
         // still cannot be attached. It must be dropped outright: pushing a null factor
         // into the NonlinearFactorGraph segfaults on linearization.
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-        ValueType node_reference;
-        node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+        Priors::WNOA::Prior<Pose>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
 
         Eigen::Matrix<double, 6, 6> measurement_covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
         auto pose_sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
@@ -196,11 +189,9 @@ namespace Spacetime
         auto solve = [](bool add_measurement)
         {
             unsigned int spatial_dim = 4;
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-            ValueType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            Priors::WNOA::Prior<Pose>::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
 
             Estimator estimator(Testing::estimatorOptions(1.0));
             estimator.addPrior(prior);
@@ -226,7 +217,7 @@ namespace Spacetime
             estimator.estimate(0.2);
 
             gtsam::Values values = estimator.getCurrentValues();
-            auto tip = state->estimation_nodes.back();
+            auto tip = prior->state()->estimation_nodes.back();
             return tip->getValues(values).pose();
         };
 

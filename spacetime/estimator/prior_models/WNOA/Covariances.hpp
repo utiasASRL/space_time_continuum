@@ -2,6 +2,7 @@
 #define WNOA_COVARIANCES_HPP
 
 #include <memory>
+#include <tuple>
 #include <vector>
 
 #include <Eigen/Core>
@@ -12,8 +13,8 @@
 namespace Spacetime::Priors::WNOA
 {
     /**
-     * @brief Arclength-dependent overrides of the WNOA prior's process PSDs, given to
-     *        WNOA::Prior at construction (see Priors::CovarianceOverride for the keying).
+     * @brief Arclength-dependent overrides of the WNOA prior's process PSDs, set as
+     *        WNOA::PriorOptions::overrides (see Priors::CovarianceOverride for the keying).
      *
      * Q1 and Q3 are time-axis covariances, keyed by a node's arclength. Q2 and Q4 are
      * arclength-axis covariances, keyed by a segment's lower node: `overrideQ2(0.0, Q)` sets
@@ -93,6 +94,42 @@ namespace Spacetime::Priors::WNOA
               Q3(Q3, CovarianceAxis::Time, arclengths, overrides.Q3, "WNOA::Prior Q3"),
               Q4(Q4, CovarianceAxis::Space, arclengths, overrides.Q4, "WNOA::Prior Q4") {}
     };
+
+    namespace detail
+    {
+        /**
+         * @brief The tuned covariances (Q0, Q1, Q2, Q3, Q4) that WNOA::PriorOptions (and the
+         *        quasi-static prior's options) default to. For gtsam::Pose3, the experiment
+         *        tuning of "A Stochastic Framework for Continuous-Time Estimation of Continuum
+         *        Robots" (papers/.../configs/experiment_base.json), scaled by its prior_factor
+         *        0.5, with Q0's rotational-strain diagonal permuted from the paper's z tangent
+         *        axis to the library's x (see Priors::straightStrain): torsion (about x) is
+         *        held tight and bending (about y and z) is free. Identity for other poses.
+         */
+        template <typename Pose>
+        auto tunedCovariances()
+        {
+            constexpr int dim = gtsam::traits<Pose>::dimension;
+            using MatrixN = Eigen::Matrix<double, dim, dim>;
+            using Matrix3N = Eigen::Matrix<double, 3 * dim, 3 * dim>;
+            if constexpr (dim == 6)
+            {
+                constexpr double prior_factor = 0.5;
+                Eigen::Matrix<double, 18, 1> q0;
+                q0 << 1e-2, 1e-2, 1e-2, 8e-5, 8e-5, 8e-5, // pose [rot, trans]
+                    1e-2, 1e2, 1e2, 1e-2, 1e-2, 1e-2,     // strain [torsion, bending y, bending z, trans]
+                    1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2;   // velocity
+                const auto diag = [](double r, double t)
+                { return MatrixN((Eigen::Matrix<double, 6, 1>() << r, r, r, t, t, t).finished().asDiagonal()); };
+                return std::tuple<Matrix3N, MatrixN, MatrixN, MatrixN, MatrixN>{
+                    prior_factor * Matrix3N(q0.asDiagonal()), prior_factor * diag(3e2, 3e0), prior_factor * diag(5e2, 8e-1),
+                    prior_factor * diag(3e2, 3e1), prior_factor * diag(5e1, 3e1)};
+            }
+            else
+                return std::tuple<Matrix3N, MatrixN, MatrixN, MatrixN, MatrixN>{
+                    Matrix3N::Identity(), MatrixN::Identity(), MatrixN::Identity(), MatrixN::Identity(), MatrixN::Identity()};
+        }
+    } // namespace detail
 } // namespace Spacetime::Priors::WNOA
 
 #endif // WNOA_COVARIANCES_HPP

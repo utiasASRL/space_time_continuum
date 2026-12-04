@@ -61,11 +61,11 @@ namespace Spacetime
 
             explicit UprightRobot(const Eigen::Vector3d &position) : base(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(position))
             {
-                state = std::make_shared<RobotState>(kLength, 5);
-                RobotValues reference;
-                reference.pose(base);
-                reference.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
-                prior = std::make_shared<RobotPrior>(state, reference);
+                RobotPrior::Options options;
+                options.base_start_point.pose(base);
+                options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
+                prior = std::make_shared<RobotPrior>(kLength, 5, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -362,8 +362,10 @@ namespace Spacetime
         UprightRobot a(Eigen::Vector3d(-0.05, 0, 0));
         const Pose base_b(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0.05, 0, 0));
         const Pose tip_b0 = base_b * Pose(gtsam::Rot3(), gtsam::Point3(kLength, 0, 0));
-        auto state_b = std::make_shared<QSPrior::StateType>(kLength, 5);
-        auto prior_b = std::make_shared<QSPrior>(state_b, QSPrior::ValuesType(base_b, (Vector6() << 0, 0, 0, 1, 0, 0).finished()));
+        QSPrior::Options prior_options_b;
+        prior_options_b.base_start_point = QSPrior::ValuesType(base_b, (Vector6() << 0, 0, 0, 1, 0, 0).finished());
+        auto prior_b = std::make_shared<QSPrior>(kLength, 5, prior_options_b);
+        auto state_b = prior_b->state();
         state_b->lock("pose", 0.0, base_b);
 
         const Pose ee0(a.tip().rotation(), gtsam::Point3(0, 0, kLength));

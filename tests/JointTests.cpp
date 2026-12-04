@@ -39,9 +39,7 @@ namespace Spacetime
         using PriorType = Priors::WNOA::Prior<Pose>;
         using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
 
-        using WNOVNode = Priors::WNOV::Node<Pose>;
         using WNOVPrior = Priors::WNOV::Prior<Pose>;
-        using WNOVState = Types::ContinuumRobotState<WNOVNode>;
 
         using QSPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
         using QSState = QSPrior::StateType;
@@ -68,11 +66,11 @@ namespace Spacetime
 
             explicit WNOARobot(const Vector3 &position, unsigned int nodes = 5) : base(upright(position))
             {
-                state = std::make_shared<StateType>(kLength, nodes);
-                ValueType reference;
-                reference.pose(base);
-                reference.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
-                prior = std::make_shared<PriorType>(state, reference);
+                PriorType::Options options;
+                options.base_start_point.pose(base);
+                options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<PriorType>(kLength, nodes, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -89,8 +87,10 @@ namespace Spacetime
 
             explicit QSRobot(const Vector3 &position) : base(upright(position))
             {
-                state = std::make_shared<QSState>(kLength, 5);
-                prior = std::make_shared<QSPrior>(state, QSValues(base, (Vector6() << 0, 0, 0, 1.0, 0, 0).finished()));
+                QSPrior::Options options;
+                options.base_start_point = QSValues(base, (Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<QSPrior>(kLength, 5, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -264,11 +264,9 @@ namespace Spacetime
         EXPECT_THROW(JointType(a.prior, kLength, nullptr, 0.2, rigidCovariance()), std::invalid_argument);
         EXPECT_THROW(JointType(a.prior, kLength, a.prior, 0.2, rigidCovariance()), std::invalid_argument);
 
-        // A second prior over A's own state is still the same robot.
-        auto same_state = std::make_shared<PriorType>(a.state, ValueType());
-        EXPECT_THROW(JointType(a.prior, kLength, same_state, 0.2, rigidCovariance()), std::invalid_argument);
-
-        auto wnov_prior = std::make_shared<WNOVPrior>(std::make_shared<WNOVState>(kLength, 5), Pose(), gtsam::Vector6::Zero());
+        WNOVPrior::Options wnov_options;
+        wnov_options.epsilon0 = gtsam::Vector6::Zero();
+        auto wnov_prior = std::make_shared<WNOVPrior>(kLength, 5, wnov_options);
         EXPECT_NO_THROW(MixedJointType(a.prior, kLength, wnov_prior, 0.2, rigidCovariance()));
     }
 
@@ -341,8 +339,10 @@ namespace Spacetime
     TEST(Joint, RobotWithoutVelocityGetsOnlyThePoseFactor)
     {
         WNOARobot a(Vector3::Zero());
-        auto wnov_prior = std::make_shared<WNOVPrior>(std::make_shared<WNOVState>(kLength, 5),
-                                                      upright(Vector3(0.3, 0, 0)), (Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+        WNOVPrior::Options wnov_options;
+        wnov_options.T0 = upright(Vector3(0.3, 0, 0));
+        wnov_options.epsilon0 = (Vector6() << 0, 0, 0, 1.0, 0, 0).finished();
+        auto wnov_prior = std::make_shared<WNOVPrior>(kLength, 5, wnov_options);
         MixedJointType joint(a.prior, kLength, wnov_prior, 0.2, rigidCovariance());
         KeyManager km;
         gtsam::Values values;

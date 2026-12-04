@@ -19,7 +19,7 @@ from spacetime.priors import wnoa
 
 @dataclass
 class DemoRobot:
-    """A WNOA robot's grid state, its prior, and its initial base pose."""
+    """A WNOA robot's prior, the grid state it owns, and its initial base pose."""
     state: wnoa.ContinuumRobotState
     prior: wnoa.Prior
     base: gtsam.Pose3
@@ -58,14 +58,14 @@ def make_robot(length, nodes, base, strain, lock_base=True, elongation=None, she
         Q2[i, i] = scale.arclength
         Q3[i, i] = scale.time
 
-    state = wnoa.ContinuumRobotState(length, nodes)
-    reference = wnoa.NodeValues()
-    reference.pose(base)
-    reference.epsilon(strain)
-    prior = wnoa.Prior(state, reference, Q0, np.eye(6), Q2, Q3, np.eye(6))
+    options = wnoa.PriorOptions()
+    options.base_start_point.pose(base)
+    options.base_start_point.epsilon(strain)
+    options.Q0, options.Q1, options.Q2, options.Q3, options.Q4 = Q0, np.eye(6), Q2, Q3, np.eye(6)
+    prior = wnoa.Prior(length, nodes, options)
     if lock_base:
-        state.lock("pose", 0.0, base)
-    return DemoRobot(state, prior, base)
+        prior.state().lock("pose", 0.0, base)
+    return DemoRobot(prior.state(), prior, base)
 
 
 def rotation_with_x_axis(x):

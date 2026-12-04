@@ -2,6 +2,20 @@
 
 All notable changes to this repository will be documented here, with possible breaking changes highlighted. This repository is still under development, with breaking changes occurring semi-regularly. We hope to solidify the user-facing API and reduce the number of breaking changes moving forward.
 
+## Dec 4, 2026
+
+- **Breaking:** the WNOA, WNOV and quasi-static priors build and own their grid state, as biases, actuators and end effectors already did. Each has two constructors, `Prior(length, nodes, options)` and `Prior(arclengths, options)` (Python: `wnoa.Prior(length, nodes, options)`, `wnoa.Prior(arclengths, options)`), and the state is reached through `prior->state()` (e.g. for locks, added before the first estimate). Constructing a `ContinuumRobotState` and passing it in is no longer possible for these priors; custom priors still pass their own state to `GridPrior` / `StatefulModel<StateT>`.
+  - **Breaking:** every other constructor argument moved into the prior's options, now `PriorOptions<Pose>` (`Prior::Options`): WNOA's `base_start_point`, `Q0`..`Q4` and `overrides`; WNOV's `T0`, `epsilon0` (default: straight), `Q0`..`Q2` and `overrides`; the quasi-static prior's `base_start_point`, `Q0`, `Q2` and `overrides`, alongside the existing flags. The covariances default to the tuned values (identity for WNOV).
+  - **Breaking:** `Prior::DefaultCovariances()` (and Python's `DefaultCovariances()`) is removed from these priors: a default `PriorOptions` holds the same values. `EndEffectorPrior::DefaultCovariances()` is unchanged.
+  - **Breaking:** `ConfigLoader::loadWNOAPriorOptions<Pose>()`, `loadWNOVPriorOptions<Pose>()` and `loadWNOAQuasiStaticPriorOptions<Pose>()` return the complete options (initial condition, weights, overrides and flags), replacing `loadWNOAPrior`, `loadWNOVPrior`, `loadWNOAQuasiStaticPrior` and the three `load*CovarianceOverrides`. A weight missing from the config now keeps the tuned default rather than the value the caller passed in. The node spacing in time is read by the new `loadPriorTimePeriod(fallback)`.
+  - `ContinuumRobotState`'s constructors throw `std::invalid_argument` (Python: `ValueError`) for fewer than 2 nodes, a non-positive length, or empty or not strictly ascending arclengths.
+
+## Dec 3, 2026
+
+- Documentation site on GitHub Pages (https://utiasasrl.github.io/space_time_continuum/): the README as its home page, the other Markdown files as pages, and the Doxygen API reference, rebuilt on every push to `main` (`.github/workflows/docs.yml`). The Doxygen settings moved from CMake to `docs/Doxyfile`; `docs/build_site.sh --serve` builds and previews the site locally. The CMake `docs` target still builds it into `build/html`.
+- The README is now a landing page with a Python Quick Start. Building from source, the tests, the documentation and the CMake package moved to `INSTALL.md`, and the core concepts, minimal examples, interfaces, visualizer and demos moved to `docs/getting_started.md`. The TRO paper's entry links to its reproduction in `papers/`.
+- The API reference documents every public namespace (`docs/namespaces.dox`), so the namespace list is complete, and the site centers the README's figures (`docs/site.css`).
+
 ## Dec 1, 2026
 
 - The visualizer no longer uses Qt. It is built on VTK alone and always built: VTK (>= 9.3, `VTKMinimumVersion`; the wheels pin 9.7.2) is now a required dependency, and Qt is no longer one.

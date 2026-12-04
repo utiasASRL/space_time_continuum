@@ -28,11 +28,18 @@ namespace Spacetime::Priors::WNOV
         /// the demo does, so updateVisualization() runs without a Qt/VTK window.
         struct Rig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
+            std::shared_ptr<PriorType> prior = makePrior();
+            std::shared_ptr<StateType> state = prior->state();
             std::shared_ptr<Visualization::Default::ContinuumRobot<NodeType>> view = std::make_shared<Visualization::Default::ContinuumRobot<NodeType>>(state);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, Pose(), (Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
             gtsam::Values values;
             KeyManager km;
+
+            static std::shared_ptr<PriorType> makePrior()
+            {
+                PriorType::Options options;
+                options.epsilon0 = (Vector6() << 0, 0, 0, 0, 0, 1.0).finished();
+                return std::make_shared<PriorType>(1.0, kSpatialDim, options);
+            }
 
             Rig()
             {

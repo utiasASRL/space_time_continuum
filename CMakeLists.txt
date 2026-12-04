@@ -271,25 +271,21 @@ install(FILES
 
 find_package(Doxygen)
 if(DOXYGEN_FOUND)
-    set(DOXYGEN_HTML_EXTRA_STYLESHEET ${CMAKE_CURRENT_SOURCE_DIR}/docs/doxygen-awesome.css)
-    # doxygen-awesome recommends these alongside the stylesheet
-    set(DOXYGEN_GENERATE_TREEVIEW YES)
-    set(DOXYGEN_DISABLE_INDEX NO)
-    set(DOXYGEN_FULL_SIDEBAR NO)
-    set(DOXYGEN_HTML_COLORSTYLE LIGHT)
-    set(DOXYGEN_USE_MDFILE_AS_MAINPAGE ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
-    set(DOXYGEN_IMAGE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/docs/images)
-
-    doxygen_add_docs(docs
-        ${CMAKE_CURRENT_SOURCE_DIR}/spacetime
-        ${CMAKE_CURRENT_SOURCE_DIR}/README.md
-        COMMENT "Generating API documentation with Doxygen"
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    )
-    # README uses raw <img> tags, which doxygen does not relocate; mirror the assets
-    add_custom_command(TARGET docs POST_BUILD
+    # The same site as docs/build_site.sh (and the GitHub Pages workflow) builds, into html/.
+    # docs/Doxyfile holds the settings; its paths are relative to the source directory.
+    add_custom_target(docs
+        COMMAND ${CMAKE_COMMAND} -E env SPACETIME_DOCS_OUT=${CMAKE_CURRENT_BINARY_DIR}
+            ${DOXYGEN_EXECUTABLE} docs/Doxyfile
+        # README uses raw <img> tags, which doxygen does not relocate; mirror the assets.
+        # LICENSE is linked from README but is not a Markdown page.
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_CURRENT_SOURCE_DIR}/docs/images
             ${CMAKE_CURRENT_BINARY_DIR}/html/docs/images
+        COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE
+            ${CMAKE_CURRENT_BINARY_DIR}/html/LICENSE
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Generating the documentation with Doxygen"
+        VERBATIM
     )
 endif()

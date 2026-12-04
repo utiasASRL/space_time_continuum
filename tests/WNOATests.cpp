@@ -24,14 +24,16 @@ namespace Spacetime::Priors::WNOA
     {
         // 4 spatial node robot (3 spatial factors)
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
         ValueType node_reference;
         node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
         // The factor counts below are those of the Lie-algebra (experimental) factors.
-        PriorOptions options;
+        PriorOptions<Pose> options;
         options.factor_type = FactorType::Experimental;
-        std::shared_ptr<Prior<Pose>> prior = std::make_shared<Prior<Pose>>(state, node_reference, Prior<Pose>::Matrix3N::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), options);
+        options.base_start_point = node_reference;
+        options.Q0 = Prior<Pose>::Matrix3N::Identity();
+        options.Q1 = options.Q2 = options.Q3 = options.Q4 = Prior<Pose>::MatrixN::Identity();
+        std::shared_ptr<Prior<Pose>> prior = std::make_shared<Prior<Pose>>(1.0, spatial_dim, options);
+        auto state = prior->state();
 
         gtsam::Values current_values, new_values;
         KeyManager key_manager;

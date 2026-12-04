@@ -54,9 +54,35 @@ namespace Spacetime::Priors::WNOA
         Experimental
     };
 
-    /** @brief Options of the WNOA prior, loaded from the config's "prior.wnoa" section (see Utilities::ConfigLoader::loadWNOAPriorOptions). */
+    /**
+     * @brief Parameters of the WNOA prior: its boundary values, covariances and factor
+     *        options. Loaded from the config's "prior" and "prior.wnoa" sections by
+     *        Utilities::ConfigLoader::loadWNOAPriorOptions. The covariances default to the
+     *        tuned values (see detail::tunedCovariances).
+     * @tparam Pose The pose Lie group (e.g. gtsam::Pose3).
+     */
+    template <typename Pose = gtsam::Pose3>
     struct PriorOptions
     {
+        static constexpr int dim = gtsam::traits<Pose>::dimension;   ///< Pose tangent dimension.
+        using MatrixN = Eigen::Matrix<double, dim, dim>;             ///< PSD block (Q1..Q4).
+        using Matrix3N = Eigen::Matrix<double, 3 * dim, 3 * dim>;    ///< Whole-node block (Q0).
+
+        /// Reference base-node values for the unary factor (pose T_ib; strain and velocity
+        /// in GTSAM [rotational, translational] order). The prior warns if its strain does
+        /// not have the body x axis as its tangent axis (see Priors::warnIfTangentNotX).
+        NodeValues<Pose> base_start_point = NodeValues<Pose>();
+        /// Unary factor covariance over [pose, strain, velocity]; FactorType::Experimental
+        /// uses only its three diagonal blocks.
+        Matrix3N Q0 = std::get<0>(detail::tunedCovariances<Pose>());
+        MatrixN Q1 = std::get<1>(detail::tunedCovariances<Pose>()); ///< Time-axis (pose, velocity) WNOA process PSD.
+        MatrixN Q2 = std::get<2>(detail::tunedCovariances<Pose>()); ///< Arclength-axis (pose, strain) WNOA process PSD.
+        MatrixN Q3 = std::get<3>(detail::tunedCovariances<Pose>()); ///< Strain random-walk-in-time PSD.
+        MatrixN Q4 = std::get<4>(detail::tunedCovariances<Pose>()); ///< Velocity random-walk-in-arclength PSD.
+        /// Per-arclength values of Q1..Q4 replacing the nominal ones above (see
+        /// CovarianceOverrides); none by default. Its keys must be node arclengths.
+        CovarianceOverrides<Pose> overrides = CovarianceOverrides<Pose>();
+
         /// Which GP prior factors connect neighbouring nodes.
         FactorType factor_type = FactorType::WNOA;
         /// Use each measurement's own noise model for its interpolation factor, without
@@ -82,7 +108,7 @@ namespace Spacetime::Priors::WNOA
      * FactorType::Experimental passes only Q1's and Q2's diagonals to gtsam::WnoaMotionFactor, and
      * the WNOA / Legacy factors and the Interpolator invert all four as diagonal.
      *
-     * Q1..Q4 may vary along the robot (see CovarianceOverrides, given at construction):
+     * Q1..Q4 may vary along the robot (see CovarianceOverrides, set as PriorOptions::overrides):
      * the time factors at node n use node n's Q1/Q3, the space factors between nodes n and
      * n+1 use segment n's Q2/Q4, and measurement interpolation in the cell [s_n, s_{n+1}]
      * uses both of these.
@@ -118,91 +144,45 @@ namespace Spacetime::Priors::WNOA
         using MatrixNode = Eigen::Matrix<double, node_dim, node_dim>;
         using VectorNode = Eigen::Matrix<double, node_dim, 1>;
 
-        /**
-         * @param state The grid state this prior extends.
-         * @param base_start_point Reference base-node values for the unary factor (pose T_ib;
-         *        strain and velocity in GTSAM [rotational, translational] order).
-         * @param Q0 Unary factor covariance over [pose, strain, velocity]; FactorType::Experimental
-         *        uses only its three diagonal blocks.
-         * @param Q1 Time-axis (pose, velocity) WNOA process PSD.
-         * @param Q2 Arclength-axis (pose, strain) WNOA process PSD.
-         * @param Q3 Strain random-walk-in-time PSD.
-         * @param Q4 Velocity random-walk-in-arclength PSD.
-         * @param options See PriorOptions.
-         * @param overrides Per-arclength values of Q1..Q4 replacing the nominal ones above
-         *        (see CovarianceOverrides); none by default.
-         * Warns if base_start_point's strain does not have the body x axis as its tangent
-         * axis (see Priors::warnIfTangentNotX). DefaultCovariances() gives tuned Q0..Q4.
-         * @throws std::invalid_argument for an override key that is not a node arclength
-         *         (see Priors::CovarianceProfile).
-         */
-        Prior(
-            std::shared_ptr<StateType> state,
-            const NodeValues<Pose> &base_start_point,
-            const Matrix3N &Q0,
-            const MatrixN &Q1,
-            const MatrixN &Q2,
-            const MatrixN &Q3,
-            const MatrixN &Q4,
-            const PriorOptions &options = PriorOptions(),
-            const CovarianceOverrides<Pose> &overrides = CovarianceOverrides<Pose>())
-            : Prior(state, base_start_point, Q0,
-                    std::make_shared<const CovarianceProfiles<Pose>>(Q1, Q2, Q3, Q4, stateArclengths(state), overrides),
-                    options) {}
+        using Options = PriorOptions<Pose>;                         ///< The prior's parameters.
 
         /**
-         * @brief A prior with the default tuned covariances (see DefaultCovariances).
-         * @param state The grid state this prior extends.
-         * @param base_start_point Reference base-node values (see the full constructor).
-         * @param options See PriorOptions.
-         * @param overrides Per-arclength values of Q1..Q4 (see CovarianceOverrides).
+         * @brief A prior over a robot of `length` [m] with `nodes` evenly spaced nodes; the
+         *        prior builds and owns that grid state (see state()).
+         * @param options See PriorOptions (default: the tuned covariances).
+         * @throws std::invalid_argument if `nodes` < 2 or `length` <= 0, or for an override
+         *         key that is not a node arclength (see Priors::CovarianceProfile).
          */
-        Prior(std::shared_ptr<StateType> state, const NodeValues<Pose> &base_start_point, const PriorOptions &options = PriorOptions(),
-              const CovarianceOverrides<Pose> &overrides = CovarianceOverrides<Pose>())
-            : Prior(std::move(state), base_start_point, std::get<0>(DefaultCovariances()), std::get<1>(DefaultCovariances()),
-                    std::get<2>(DefaultCovariances()), std::get<3>(DefaultCovariances()), std::get<4>(DefaultCovariances()), options,
-                    overrides) {}
+        Prior(double length, unsigned int nodes, const Options &options = Options())
+            : Prior(std::make_shared<StateType>(length, nodes), options) {}
+
+        /**
+         * @brief A prior over a robot with nodes at the given ascending `arclengths` [m] (the
+         *        last one is its length); the prior builds and owns that grid state.
+         * @param options See PriorOptions (default: the tuned covariances).
+         * @throws std::invalid_argument if `arclengths` is empty or not strictly ascending,
+         *         or for an override key that is not a node arclength.
+         */
+        explicit Prior(std::vector<double> arclengths, const Options &options = Options())
+            : Prior(std::make_shared<StateType>(std::move(arclengths)), options) {}
 
     private:
-        Prior(std::shared_ptr<StateType> state, const NodeValues<Pose> &base_start_point, const Matrix3N &Q0,
-              std::shared_ptr<const CovarianceProfiles<Pose>> profiles, const PriorOptions &options)
-            : Base(state, InterpolatorType(profiles), options.fixed_noise_model, options.cache_noise_model, "WNOA::Prior"),
-              m_node_reference(base_start_point), m_Q0(Q0), m_Q(std::move(profiles)), m_options(options)
+        Prior(std::shared_ptr<StateType> state, const Options &options)
+            : Prior(state, std::make_shared<const CovarianceProfiles<Pose>>(options.Q1, options.Q2, options.Q3, options.Q4,
+                                                                            stateArclengths(state), options.overrides),
+                    options) {}
+
+        Prior(std::shared_ptr<StateType> state, std::shared_ptr<const CovarianceProfiles<Pose>> profiles, const Options &options)
+            : Base(std::move(state), InterpolatorType(profiles), options.fixed_noise_model, options.cache_noise_model, "WNOA::Prior"),
+              m_Q(std::move(profiles)), m_options(options)
         {
-            warnIfTangentNotX<Pose>(base_start_point.epsilon(), "WNOA::Prior");
+            warnIfTangentNotX<Pose>(options.base_start_point.epsilon(), "WNOA::Prior");
         }
 
     public:
 
-        /**
-         * @brief The default tuned covariances (Q0, Q1, Q2, Q3, Q4), in constructor order.
-         *        For gtsam::Pose3, the experiment tuning of "A Stochastic Framework for
-         *        Continuous-Time Estimation of Continuum Robots"
-         *        (papers/.../configs/experiment_base.json), scaled by its prior_factor 0.5,
-         *        with Q0's rotational-strain diagonal permuted from the paper's z tangent
-         *        axis to the library's x (see Priors::straightStrain): torsion (about x) is
-         *        held tight and bending (about y and z) is free. Identity for other poses.
-         */
-        static std::tuple<Matrix3N, MatrixN, MatrixN, MatrixN, MatrixN> DefaultCovariances()
-        {
-            if constexpr (dim == 6)
-            {
-                constexpr double prior_factor = 0.5;
-                Eigen::Matrix<double, 18, 1> q0;
-                q0 << 1e-2, 1e-2, 1e-2, 8e-5, 8e-5, 8e-5, // pose [rot, trans]
-                    1e-2, 1e2, 1e2, 1e-2, 1e-2, 1e-2,     // strain [torsion, bending y, bending z, trans]
-                    1e-2, 1e-2, 1e-2, 1e-2, 1e-2, 1e-2;   // velocity
-                const auto diag = [](double r, double t)
-                { return MatrixN((Eigen::Matrix<double, 6, 1>() << r, r, r, t, t, t).finished().asDiagonal()); };
-                return {prior_factor * Matrix3N(q0.asDiagonal()), prior_factor * diag(3e2, 3e0), prior_factor * diag(5e2, 8e-1),
-                        prior_factor * diag(3e2, 3e1), prior_factor * diag(5e1, 3e1)};
-            }
-            else
-                return {Matrix3N::Identity(), MatrixN::Identity(), MatrixN::Identity(), MatrixN::Identity(), MatrixN::Identity()};
-        }
-
         /// The options this prior was built with.
-        const PriorOptions &options() const { return m_options; }
+        const Options &options() const { return m_options; }
 
         /// Q1..Q4 resolved over the state's nodes and segments (see CovarianceOverrides).
         const CovarianceProfiles<Pose> &covarianceProfiles() const { return *m_Q; }
@@ -258,16 +238,16 @@ namespace Spacetime::Priors::WNOA
                     if (!m_options.remove_unary || previous_temporal_node == nullptr)
                     {
                         if (m_options.factor_type == FactorType::Experimental)
-                            appendFactors(new_factors, Experimental::UnaryFactor::createFactors<Pose>(current_node, m_node_reference, m_Q0));
+                            appendFactors(new_factors, Experimental::UnaryFactor::createFactors<Pose>(current_node, m_options.base_start_point, m_options.Q0));
                         else
-                            new_factors.push_back(UnaryFactor::createFactor<Pose>(current_node, m_node_reference, m_Q0));
+                            new_factors.push_back(UnaryFactor::createFactor<Pose>(current_node, m_options.base_start_point, m_options.Q0));
                     }
 
                     // typename NodeType::ValuesType unary_reference_values = unary_factor->getZeroErrorNode();
 
                     typename NodeType::ValuesType initial_values = (previous_temporal_node != nullptr)
-                                                                       ? Functions<Pose>::average(temporal_reference_values, m_node_reference)
-                                                                       : m_node_reference;
+                                                                       ? Functions<Pose>::average(temporal_reference_values, m_options.base_start_point)
+                                                                       : m_options.base_start_point;
                     current_node->setValues(new_values, initial_values);
                 }
                 // Add spatial factors if applicable
@@ -304,10 +284,8 @@ namespace Spacetime::Priors::WNOA
             factors.insert(factors.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
         }
 
-        NodeValues<Pose> m_node_reference;
-        Matrix3N m_Q0;
         std::shared_ptr<const CovarianceProfiles<Pose>> m_Q; // Q1..Q4, shared with the interpolator
-        PriorOptions m_options;
+        Options m_options;
     };
 } // namespace Spacetime::Priors::WNOA
 

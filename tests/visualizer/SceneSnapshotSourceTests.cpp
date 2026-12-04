@@ -33,8 +33,8 @@ namespace Spacetime::Visualization::Default
 
         struct RobotRun
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorT> prior = std::make_shared<PriorT>(state, Priors::WNOA::NodeValues<Pose>());
+            std::shared_ptr<PriorT> prior = std::make_shared<PriorT>(1.0, 3);
+            std::shared_ptr<StateType> state = prior->state();
             Estimator estimator;
 
             explicit RobotRun(double lag) : estimator(Testing::estimatorOptions(lag)) { estimator.addPrior(prior); }

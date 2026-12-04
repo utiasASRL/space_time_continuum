@@ -46,7 +46,7 @@ namespace JointDemo
     using Vector6 = Eigen::Matrix<double, 6, 1>;
     using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
-    /// A WNOA robot: its state, the prior extending it, and its initial base pose.
+    /// A WNOA robot: its prior, the state the prior owns, and its initial base pose.
     struct DemoRobot
     {
         std::shared_ptr<State> state;
@@ -98,11 +98,16 @@ namespace JointDemo
 
         DemoRobot out;
         out.base = base;
-        out.state = std::make_shared<State>(length, nodes);
-        Values reference;
-        reference.pose(base);
-        reference.epsilon(strain);
-        out.prior = std::make_shared<Prior>(out.state, reference, Q0, Prior::MatrixN::Identity(), Q2, Q3, Prior::MatrixN::Identity());
+        Prior::Options options;
+        options.base_start_point.pose(base);
+        options.base_start_point.epsilon(strain);
+        options.Q0 = Q0;
+        options.Q1 = Prior::MatrixN::Identity();
+        options.Q2 = Q2;
+        options.Q3 = Q3;
+        options.Q4 = Prior::MatrixN::Identity();
+        out.prior = std::make_shared<Prior>(length, nodes, options);
+        out.state = out.prior->state();
         if (lock_base)
             out.state->lock("pose", 0.0, base);
         return out;

@@ -33,10 +33,11 @@ namespace Spacetime
 
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(std::shared_ptr<StateType> &state, unsigned int spatial_dim = 4)
         {
-            state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            node_reference.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            Priors::WNOA::Prior<Pose>::Options options;
+            options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
+            state = prior->state();
+            return prior;
         }
 
         std::shared_ptr<Types::MeasurementBase> makeStrainMeasurement(double arclength, double time, const Vector6 &epsilon,
@@ -229,9 +230,9 @@ namespace Spacetime
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(config));
 
-        auto state = std::make_shared<Types::ContinuumRobotState<WNOVPrior::NodeType>>(1.0, 3);
-        auto prior = std::make_shared<WNOVPrior>(state,
-                                                 Pose(), WNOVPrior::TangentVector::Zero());
+        WNOVPrior::Options options;
+        options.epsilon0 = WNOVPrior::TangentVector::Zero();
+        auto prior = std::make_shared<WNOVPrior>(1.0, 3, options);
         std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
         loader.loadDemoData(sensors, gt_sensors, prior);
         EXPECT_TRUE(sensors.empty());

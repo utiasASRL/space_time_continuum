@@ -50,8 +50,7 @@ namespace Spacetime
         /// with node rows at t = 0 and t = kTime, sharing one KeyManager, and perturbed values.
         struct Rig
         {
-            std::shared_ptr<StateType> state_a = std::make_shared<StateType>(1.0, 5);
-            std::shared_ptr<StateType> state_b = std::make_shared<StateType>(0.6, 4);
+            std::shared_ptr<StateType> state_a, state_b;
             std::shared_ptr<PriorType> prior_a, prior_b;
             gtsam::Values values;
 
@@ -61,8 +60,13 @@ namespace Spacetime
                 reference_a.epsilon((Vector6() << 0, 0.2, 0, 1.0, 0, 0).finished());
                 reference_b.pose(Pose(gtsam::Rot3::Rz(0.3), gtsam::Point3(0.4, 0.0, 0.0)));
                 reference_b.epsilon((Vector6() << 0.1, 0, 0, 1.0, 0, 0).finished());
-                prior_a = std::make_shared<PriorType>(state_a, reference_a);
-                prior_b = std::make_shared<PriorType>(state_b, reference_b);
+                PriorType::Options options_a, options_b;
+                options_a.base_start_point = reference_a;
+                options_b.base_start_point = reference_b;
+                prior_a = std::make_shared<PriorType>(1.0, 5, options_a);
+                prior_b = std::make_shared<PriorType>(0.6, 4, options_b);
+                state_a = prior_a->state();
+                state_b = prior_b->state();
 
                 KeyManager km;
                 gtsam::Values new_values;

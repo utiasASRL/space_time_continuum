@@ -22,18 +22,16 @@ namespace Spacetime
         using Vector3 = gtsam::Vector3;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using WNOAPrior = Priors::WNOA::Prior<Pose>;
-        using WNOAState = Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>;
         using WNOAIMU = Sensors::IMUSensor<WNOAPrior>;
         using EEPrior = Joints::EndEffectorPrior<Pose>;
         using EEState = Types::ContinuumRobotState<EEPrior::NodeType>;
         using EEIMU = Sensors::IMUSensor<EEPrior>;
 
-        std::shared_ptr<WNOAPrior> makeWNOAPrior(std::shared_ptr<WNOAState> &state)
+        std::shared_ptr<WNOAPrior> makeWNOAPrior()
         {
-            state = std::make_shared<WNOAState>(1.0, 4);
-            Priors::WNOA::NodeValues<Pose> reference;
-            reference.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
-            return std::make_shared<WNOAPrior>(state, reference);
+            WNOAPrior::Options options;
+            options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+            return std::make_shared<WNOAPrior>(1.0, 4, options);
         }
 
         std::shared_ptr<Types::MeasurementBase> imuReading(double s, double t, const Vector3 &omega, const Vector3 &accel,
@@ -61,8 +59,7 @@ namespace Spacetime
 
     TEST(IMUSensor, DefaultsEstimateBothBiasesAndShareTheOffset)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         Sensors::IMUOptions options;
         options.offset = Pose(gtsam::Rot3::Rz(0.3), gtsam::Point3(0.01, 0.02, 0.0));
         options.gyro.offset = Pose(gtsam::Rot3::Rx(1.0), gtsam::Point3::Zero());
@@ -82,8 +79,7 @@ namespace Spacetime
 
     TEST(IMUSensor, SplitsEachMeasurementBetweenTheGyroAndTheAccelerometer)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAIMU imu(prior, 1.0 / 3.0);
         for (int i = 0; i <= 20; i++)
             imu.addMeasurement(imuReading(1.0 / 3.0, 0.01 * i, Vector3(0.1, 0.2, 0.3), Vector3(0.0, 0.0, 9.81)));
@@ -109,8 +105,7 @@ namespace Spacetime
 
     TEST(IMUSensor, MalformedMeasurementsAreDropped)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAIMU imu(prior, 0.5);
         imu.addMeasurement(std::make_shared<Types::MeasurementBase>(0.5, 0.0, Eigen::MatrixXd::Zero(3, 1), Eigen::MatrixXd::Identity(3, 3)));
         KeyManager km;
@@ -122,8 +117,7 @@ namespace Spacetime
 
     TEST(IMUSensor, OnlyItsOwnQueueIsRegistered)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         auto imu = std::make_shared<WNOAIMU>(prior, 0.5);
         Estimator estimator(Testing::estimatorOptions(0.5));
         estimator.addPrior(prior);

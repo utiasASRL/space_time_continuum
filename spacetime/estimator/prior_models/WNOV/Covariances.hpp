@@ -12,8 +12,8 @@
 namespace Spacetime::Priors::WNOV
 {
     /**
-     * @brief Arclength-dependent overrides of the WNOV prior's random-walk PSDs, given to
-     *        WNOV::Prior at construction (see Priors::CovarianceOverride for the keying).
+     * @brief Arclength-dependent overrides of the WNOV prior's random-walk PSDs, set as
+     *        WNOV::PriorOptions::overrides (see Priors::CovarianceOverride for the keying).
      *
      * Following WNOV::Prior's numbering, Q1 is the arclength-axis PSD, keyed by a segment's
      * lower node (`overrideQ1(0.0, Q)` sets the segment between 0 and the next node), and

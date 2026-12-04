@@ -38,11 +38,10 @@ class Logger(types.Model):
 
 
 def main():
-    state = wnoa.ContinuumRobotState(LENGTH, NODES)
-    reference = wnoa.NodeValues()
-    reference.epsilon(np.array([0.0, 0, 0, 1, 0, 0]))  # straight, [rot, trans]
-    prior = wnoa.Prior(state, reference)
-    state.lock("pose", 0.0, gtsam.Pose3())
+    prior_options = wnoa.PriorOptions()  # the tuned covariances
+    prior_options.base_start_point.epsilon(np.array([0.0, 0, 0, 1, 0, 0]))  # straight, [rot, trans]
+    prior = wnoa.Prior(LENGTH, NODES, prior_options)
+    prior.state().lock("pose", 0.0, gtsam.Pose3())
 
     options = st.EstimatorOptions()
     options.smootherLag = st.Estimator.BATCH_LAG

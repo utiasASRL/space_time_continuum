@@ -22,7 +22,6 @@ namespace Spacetime::Priors::WNOV
         using Pose = gtsam::Pose3;
         using NodeType = Node<Pose>;
         using PriorType = Prior<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
 
@@ -43,17 +42,13 @@ namespace Spacetime::Priors::WNOV
 
         struct LoadedWNOV
         {
-            Pose T0;
-            Vector6 epsilon0 = Vector6::Zero();
+            PriorOptions<Pose> options;
             double time_period = -1.0;
-            Matrix6 Q0 = Matrix6::Identity(), Q1 = Matrix6::Identity(), Q2 = Matrix6::Identity();
         };
 
         LoadedWNOV loadWNOV(const Utilities::ConfigLoader &loader)
         {
-            LoadedWNOV out;
-            loader.loadWNOVPrior<Pose>(out.T0, out.epsilon0, out.time_period, out.Q0, out.Q1, out.Q2);
-            return out;
+            return {loader.loadWNOVPriorOptions<Pose>(), loader.loadPriorTimePeriod(-1.0)};
         }
     }
 
@@ -93,26 +88,27 @@ namespace Spacetime::Priors::WNOV
         } })");
         const LoadedWNOV loaded = loadWNOV(loader);
         EXPECT_DOUBLE_EQ(loaded.time_period, 0.05);
-        EXPECT_TRUE(loaded.Q0.isApprox(2.0 * Vector6(1, 2, 3, 4, 5, 6).asDiagonal().toDenseMatrix()));
-        EXPECT_TRUE(loaded.Q1.isApprox(2.0 * Vector6(0.1, 0.2, 0.3, 0.4, 0.5, 0.6).asDiagonal().toDenseMatrix()));
-        EXPECT_TRUE(loaded.Q2.isApprox(2.0 * Vector6(6, 5, 4, 3, 2, 1).asDiagonal().toDenseMatrix()));
-        EXPECT_TRUE(loaded.T0.equals(Pose(gtsam::Rot3(), gtsam::Point3(0.1, 0.2, 0.3)))) << "T0 is row-major";
-        EXPECT_TRUE(loaded.epsilon0.isApprox(Vector6(0, 0, 0, 0, 0, 1)));
-        EXPECT_TRUE(loader.loadWNOVPriorOptions().fixed_noise_model);
-        EXPECT_TRUE(loader.loadWNOVPriorOptions().remove_unary);
+        EXPECT_TRUE(loaded.options.Q0.isApprox(2.0 * Vector6(1, 2, 3, 4, 5, 6).asDiagonal().toDenseMatrix()));
+        EXPECT_TRUE(loaded.options.Q1.isApprox(2.0 * Vector6(0.1, 0.2, 0.3, 0.4, 0.5, 0.6).asDiagonal().toDenseMatrix()));
+        EXPECT_TRUE(loaded.options.Q2.isApprox(2.0 * Vector6(6, 5, 4, 3, 2, 1).asDiagonal().toDenseMatrix()));
+        EXPECT_TRUE(loaded.options.T0.equals(Pose(gtsam::Rot3(), gtsam::Point3(0.1, 0.2, 0.3)))) << "T0 is row-major";
+        EXPECT_TRUE(loaded.options.epsilon0.isApprox(Vector6(0, 0, 0, 0, 0, 1)));
+        EXPECT_TRUE(loaded.options.fixed_noise_model);
+        EXPECT_TRUE(loaded.options.remove_unary);
     }
 
-    TEST(WNOVConfig, MissingEntriesKeepTheirValues)
+    TEST(WNOVConfig, MissingEntriesKeepTheDefaults)
     {
-        const auto loader = loaderFor("wnov_partial.json", R"({ "prior": { "type": "wnov", "wnov": { "weights": { "Q1": [1, 1, 1, 1, 1, 1] } } } })");
+        const auto loader = loaderFor("wnov_partial.json", R"({ "prior": { "type": "wnov", "wnov": { "weights": { "Q1": [2, 2, 2, 2, 2, 2] } } } })");
         const LoadedWNOV loaded = loadWNOV(loader);
         EXPECT_DOUBLE_EQ(loaded.time_period, -1.0);
-        EXPECT_TRUE(loaded.Q0.isIdentity());
-        EXPECT_TRUE(loaded.Q2.isIdentity());
-        EXPECT_TRUE(loaded.T0.equals(Pose()));
-        EXPECT_TRUE(loaded.epsilon0.isZero());
-        EXPECT_FALSE(loader.loadWNOVPriorOptions().fixed_noise_model);
-        EXPECT_FALSE(loader.loadWNOVPriorOptions().remove_unary);
+        EXPECT_TRUE(loaded.options.Q0.isIdentity());
+        EXPECT_TRUE(loaded.options.Q1.isApprox(2.0 * Matrix6::Identity()));
+        EXPECT_TRUE(loaded.options.Q2.isIdentity());
+        EXPECT_TRUE(loaded.options.T0.equals(Pose()));
+        EXPECT_TRUE(loaded.options.epsilon0.isApprox(straightStrain<Pose>()));
+        EXPECT_FALSE(loaded.options.fixed_noise_model);
+        EXPECT_FALSE(loaded.options.remove_unary);
     }
 
     TEST(WNOVConfig, WrongSizedEntriesThrow)
@@ -140,20 +136,16 @@ namespace Spacetime::Priors::WNOV
             },
             "wnov": { "weights": { "Q1": [9, 9, 9, 9, 9, 9] } }
         } })");
-        WNOA::NodeValues<Pose> reference;
-        double time_period = -1.0;
-        WNOA::Prior<Pose>::Matrix3N Q0;
-        WNOA::Prior<Pose>::MatrixN Q1, Q2, Q3, Q4;
-        loader.loadWNOAPrior(reference, time_period, Q0, Q1, Q2, Q3, Q4);
-        EXPECT_DOUBLE_EQ(time_period, 0.02);
-        EXPECT_TRUE(Q1.isApprox(Vector6(1, 2, 3, 4, 5, 6).asDiagonal().toDenseMatrix()));
-        EXPECT_EQ(loader.loadWNOAPriorOptions().factor_type, WNOA::FactorType::Legacy);
+        const WNOA::PriorOptions<Pose> wnoa = loader.loadWNOAPriorOptions<Pose>();
+        EXPECT_DOUBLE_EQ(loader.loadPriorTimePeriod(-1.0), 0.02);
+        EXPECT_TRUE(wnoa.Q1.isApprox(Vector6(1, 2, 3, 4, 5, 6).asDiagonal().toDenseMatrix()));
+        EXPECT_EQ(wnoa.factor_type, WNOA::FactorType::Legacy);
 
         // Each model reads only its own subsection.
-        EXPECT_TRUE(loadWNOV(loader).Q1.isApprox(9.0 * Matrix6::Identity()));
+        EXPECT_TRUE(loadWNOV(loader).options.Q1.isApprox(9.0 * Matrix6::Identity()));
     }
 
-    TEST(WNOVConfig, MissingWNOAEntriesKeepThePassedInValues)
+    TEST(WNOVConfig, MissingWNOAEntriesKeepTheDefaults)
     {
         const auto loader = loaderFor("wnoa_partial.json", R"({ "prior": {
             "time_period": 0.02,
@@ -162,22 +154,27 @@ namespace Spacetime::Priors::WNOV
                 "initial_condition": { "epsilon0": [0, 0, 0, 1, 0, 0] }
             }
         } })");
-        WNOA::NodeValues<Pose> reference;
-        reference.pose(Pose(gtsam::Rot3::Rz(0.3), gtsam::Point3(0.1, 0.2, 0.3)));
-        reference.varpi(Vector6(1, 2, 3, 4, 5, 6));
-        double time_period = -1.0;
-        WNOA::Prior<Pose>::Matrix3N Q0 = 3.0 * WNOA::Prior<Pose>::Matrix3N::Identity();
-        WNOA::Prior<Pose>::MatrixN Q1 = 5.0 * Matrix6::Identity(), Q2 = Q1, Q3 = 7.0 * Matrix6::Identity(), Q4 = Q1;
-        loader.loadWNOAPrior(reference, time_period, Q0, Q1, Q2, Q3, Q4);
+        const WNOA::PriorOptions<Pose> defaults;
+        const WNOA::PriorOptions<Pose> options = loader.loadWNOAPriorOptions<Pose>();
 
-        EXPECT_TRUE(Q0.isApprox(3.0 * WNOA::Prior<Pose>::Matrix3N::Identity()));
-        EXPECT_TRUE(Q1.isApprox(5.0 * Matrix6::Identity()));
-        EXPECT_TRUE(Q2.isApprox(2.0 * Matrix6::Identity())); // read, times prior_factor
-        EXPECT_TRUE(Q3.isApprox(7.0 * Matrix6::Identity()));
-        EXPECT_TRUE(Q4.isApprox(Q3)); // a missing Q4 takes Q3's
-        EXPECT_TRUE(reference.pose().equals(Pose(gtsam::Rot3::Rz(0.3), gtsam::Point3(0.1, 0.2, 0.3))));
-        EXPECT_TRUE(reference.epsilon().isApprox(Vector6(0, 0, 0, 1, 0, 0)));
-        EXPECT_TRUE(reference.varpi().isApprox(Vector6(1, 2, 3, 4, 5, 6)));
+        EXPECT_TRUE(options.Q0.isApprox(defaults.Q0));
+        EXPECT_TRUE(options.Q1.isApprox(defaults.Q1));
+        EXPECT_TRUE(options.Q2.isApprox(2.0 * Matrix6::Identity())); // read, times prior_factor
+        EXPECT_TRUE(options.Q3.isApprox(defaults.Q3));
+        EXPECT_TRUE(options.Q4.isApprox(defaults.Q4)); // no Q3 given either: the default
+        EXPECT_TRUE(options.base_start_point.pose().equals(defaults.base_start_point.pose()));
+        EXPECT_TRUE(options.base_start_point.epsilon().isApprox(Vector6(0, 0, 0, 1, 0, 0)));
+        EXPECT_TRUE(options.base_start_point.varpi().isApprox(defaults.base_start_point.varpi()));
+    }
+
+    TEST(WNOVConfig, MissingWNOAQ4TakesTheGivenQ3)
+    {
+        const auto loader = loaderFor("wnoa_q3.json", R"({ "prior": {
+            "wnoa": { "weights": { "prior_factor": 2.0, "Q3": [1, 2, 3, 4, 5, 6] } }
+        } })");
+        const WNOA::PriorOptions<Pose> options = loader.loadWNOAPriorOptions<Pose>();
+        EXPECT_TRUE(options.Q3.isApprox(2.0 * Vector6(1, 2, 3, 4, 5, 6).asDiagonal().toDenseMatrix()));
+        EXPECT_TRUE(options.Q4.isApprox(options.Q3));
     }
 
     TEST(WNOVConfig, GyroDataIsSkippedForAPoseOnlyPrior)
@@ -195,8 +192,9 @@ namespace Spacetime::Priors::WNOV
             "folder_path": ")") + dir.string() + R"(",
             "start_time": 0, "end_time": 1, "include_aurora": true, "include_gyro": true } })");
 
-        auto state = std::make_shared<StateType>(1.0, 3);
-        auto prior = std::make_shared<PriorType>(state, Pose(), Vector6::Zero());
+        PriorType::Options options;
+        options.epsilon0 = Vector6::Zero();
+        auto prior = std::make_shared<PriorType>(1.0, 3, options);
         std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
         loader.loadDemoData(sensors, gt_sensors, prior);
 

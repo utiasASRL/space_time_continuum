@@ -156,8 +156,9 @@ def test_quasi_static_robot_and_stl_registration(kind, tmp_path):
     from spacetime.priors import wnoa_quasi_static
     mesh = tmp_path / "box.stl"
     mesh.write_text(BOX_STL)
-    state = wnoa_quasi_static.ContinuumRobotState(0.2, 3)
-    prior = wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(gtsam.Pose3(), np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])), np.eye(12), np.eye(6))
+    options = wnoa_quasi_static.PriorOptions()  # base at the identity, straight strain
+    options.Q0, options.Q2 = np.eye(12), np.eye(6)
+    prior = wnoa_quasi_static.Prior(0.2, 3, options)
     vis = new_scene(kind)
     vis.addPrior(prior)
     assert vis.robotCount() == 1
@@ -171,9 +172,7 @@ def test_joints_and_end_effectors_of_any_robot_prior_register(kind):
     import gtsam
     from spacetime import joints
     from spacetime.priors import wnoa_quasi_static
-    straight = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
-    state = wnoa_quasi_static.ContinuumRobotState(0.2, 3)
-    quasi_static = wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(gtsam.Pose3(), straight))
+    quasi_static = wnoa_quasi_static.Prior(0.2, 3)  # base at the identity, straight strain
     _, wnoa_prior = make_wnoa_robot()
     ee = joints.EndEffector(gtsam.Pose3())
     ee.attach(quasi_static, 0.2, np.eye(6) * 1e-6)

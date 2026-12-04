@@ -38,18 +38,21 @@ namespace Spacetime
         /// (which needs a live OpenGL window), so updateVisualization can run headless.
         struct RobotFixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
+            std::shared_ptr<PriorType> prior = makePrior();
+            std::shared_ptr<StateType> state = prior->state();
             std::shared_ptr<ViewType> view = std::make_shared<ViewType>(state);
-            std::shared_ptr<PriorType> prior;
             std::unique_ptr<Estimator> estimator;
+
+            static std::shared_ptr<PriorType> makePrior()
+            {
+                PriorType::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                return std::make_shared<PriorType>(1.0, kSpatialDim, options);
+            }
 
             /// @param prefill_ellipsoids Create the ellipsoid actors up front; otherwise the view creates them on the first toggleCovariance().
             explicit RobotFixture(bool compute_covariance, bool prefill_ellipsoids = true)
             {
-                ValuesType node_reference;
-                node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorType>(state, node_reference);
-
                 EstimatorOptions options = Testing::estimatorOptions(1.0);
                 options.compute_covariance = compute_covariance;
                 estimator = std::make_unique<Estimator>(options);

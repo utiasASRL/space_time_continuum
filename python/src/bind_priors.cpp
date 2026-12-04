@@ -11,19 +11,6 @@ namespace SpacetimePython
 {
     namespace
     {
-        // The factories return raw pointers: pybind11's smart_holder then owns the prior, which it
-        // needs to hand a Python subclass of one (enable_shared_from_this) to C++ as a shared_ptr.
-
-        /// The robot state `state` as the grid state of prior PriorT. @throws py::value_error if it is not one.
-        template <typename PriorT>
-        std::shared_ptr<typename PriorT::StateType> gridState(const std::shared_ptr<Spacetime::Types::State> &state, const char *prior_name)
-        {
-            auto typed = std::dynamic_pointer_cast<typename PriorT::StateType>(state);
-            if (!typed)
-                throw py::value_error(std::string(prior_name) + ": the state is not one of its grid states (use its module's ContinuumRobotState).");
-            return typed;
-        }
-
         /// A grid prior's InterpolationFactor (the graph's measurement factors) and its Prior.queryJacobians.
         template <typename PriorT, typename PriorClass>
         void bindGridPrior(py::module_ &m, PriorClass &prior)
@@ -96,33 +83,51 @@ namespace SpacetimePython
                      "segment); None gives the nominal value.");
         }
 
-        constexpr const char *kWnoaDefaultCovariancesDoc =
-            "The default tuned (Q0, Q1, Q2, Q3, Q4), in Prior's argument order: the experiment tuning of the paper "
-            "(papers/.../configs/experiment_base.json, times its prior_factor 0.5), with Q0's rotational strain permuted from "
-            "the paper's z tangent axis to the library's x.";
-        constexpr const char *kWnovDefaultCovariancesDoc = "The default (Q0, Q1, Q2), in Prior's argument order: identity.";
-        constexpr const char *kQuasiStaticDefaultCovariancesDoc =
-            "The default tuned (Q0, Q2), in Prior's argument order: wnoa.DefaultCovariances()'s [pose, strain] block of Q0, and its Q2.";
+        /**
+         * The prior's two constructors, (length, nodes, options) and (arclengths, options), on
+         * the class and on its Python-subclass trampoline. The factories return raw pointers:
+         * pybind11's smart_holder then owns the prior, which it needs to hand a Python subclass
+         * of one (enable_shared_from_this) to C++ as a shared_ptr.
+         */
+        template <typename PriorT, typename PriorClass>
+        void bindPriorConstructors(PriorClass &prior, const char *module_name)
+        {
+            using Options = typename PriorT::Options;
+            const auto fromLength = [](auto tag)
+            {
+                using T = typename decltype(tag)::type;
+                return [](double length, unsigned int nodes, const Options &options)
+                { return new T(length, nodes, options); };
+            };
+            const auto fromArclengths = [](auto tag)
+            {
+                using T = typename decltype(tag)::type;
+                return [](std::vector<double> arclengths, const Options &options)
+                { return new T(std::move(arclengths), options); };
+            };
+            const std::string options_doc = std::string(" options: the prior's parameters (") + module_name +
+                                            ".PriorOptions); raises ValueError for an override key that is not a node arclength.";
+            prior.def(py::init(fromLength(std::type_identity<PriorT>()), fromLength(std::type_identity<PyStatefulModel<PriorT>>())),
+                      py::arg("length"), py::arg("nodes"), py::arg("options") = Options(),
+                      ("A prior over a robot of `length` [m] with `nodes` (>= 2) evenly spaced nodes; the prior builds and owns that "
+                       "grid state (state())." + options_doc)
+                          .c_str())
+                .def(py::init(fromArclengths(std::type_identity<PriorT>()), fromArclengths(std::type_identity<PyStatefulModel<PriorT>>())),
+                     py::arg("arclengths"), py::arg("options") = Options(),
+                     ("A prior over a robot with nodes at the strictly ascending `arclengths` [m] (the last is its length); the "
+                      "prior builds and owns that grid state." + options_doc)
+                         .c_str());
+        }
 
         void bindWnoa(py::module_ &m)
         {
             namespace WNOA = Spacetime::Priors::WNOA;
             using MatrixN = WnoaPrior::MatrixN;
-            using Matrix3N = WnoaPrior::Matrix3N;
 
             py::enum_<WNOA::FactorType>(m, "FactorType", "Which GP prior factors connect neighbouring nodes.")
                 .value("WNOA", WNOA::FactorType::WNOA, "The binary time and space factors on the group, as in the TRO paper (Eq. 20); the default.")
                 .value("Legacy", WNOA::FactorType::Legacy, "The same group factors, with the legacy code's strain-velocity coupling term.")
                 .value("Experimental", WNOA::FactorType::Experimental, "gtsam.WnoaMotionFactor + BetweenFactor + PriorFactor: the GP on the Lie algebra.");
-
-            py::class_<WNOA::PriorOptions>(m, "PriorOptions", "Options of the WNOA prior (see utilities.ConfigLoader.loadWNOAPriorOptions).")
-                .def(py::init<>())
-                .def_readwrite("factor_type", &WNOA::PriorOptions::factor_type, "Which GP prior factors connect neighbouring nodes.")
-                .def_readwrite("fixed_noise_model", &WNOA::PriorOptions::fixed_noise_model,
-                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
-                .def_readwrite("cache_noise_model", &WNOA::PriorOptions::cache_noise_model,
-                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.")
-                .def_readwrite("remove_unary", &WNOA::PriorOptions::remove_unary, "Add the unary factor to the first row's base node only, not to every row's.");
 
             py::classh<WnoaValues, Spacetime::Types::NodeValuesBase>(m, "NodeValues", "A WNOA node's pose, strain (epsilon) and velocity (varpi), [rot, trans].")
                 .def(py::init<>(), "Identity pose, straight strain [0, 0, 0, 1, 0, 0] (the backbone along body x) and zero velocity.")
@@ -155,8 +160,8 @@ namespace SpacetimePython
             using Overrides = WNOA::CovarianceOverrides<Pose>;
             using Profiles = WNOA::CovarianceProfiles<Pose>;
             py::class_<Overrides>(m, "CovarianceOverrides",
-                                  (std::string("Per-arclength values of the WNOA prior's Q1..Q4 (each a priors.CovarianceOverride), given to Prior "
-                                               "at construction. Q1, Q3: time axis (per node). Q2, Q4: arclength axis (per segment).") +
+                                  (std::string("Per-arclength values of the WNOA prior's Q1..Q4 (each a priors.CovarianceOverride), set as "
+                                               "PriorOptions.overrides. Q1, Q3: time axis (per node). Q2, Q4: arclength axis (per segment).") +
                                    kOverrideKeyDoc)
                                       .c_str())
                 .def(py::init<>())
@@ -187,54 +192,42 @@ namespace SpacetimePython
                 .def_readonly("Q3", &Profiles::Q3, "Strain random-walk-in-time PSD, per node.")
                 .def_readonly("Q4", &Profiles::Q4, "Velocity random-walk-in-arclength PSD, per segment.");
 
-            const auto make = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const WnoaValues &base_start_point, const Matrix3N &Q0,
-                          const MatrixN &Q1, const MatrixN &Q2, const MatrixN &Q3, const MatrixN &Q4, const WNOA::PriorOptions &options,
-                          const Overrides &overrides)
-                { return new T(gridState<WnoaPrior>(state, "wnoa.Prior"), base_start_point, Q0, Q1, Q2, Q3, Q4, options, overrides); };
-            };
-            const auto makeDefault = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const WnoaValues &base_start_point, const WNOA::PriorOptions &options,
-                          const Overrides &overrides)
-                { return new T(gridState<WnoaPrior>(state, "wnoa.Prior"), base_start_point, options, overrides); };
-            };
+            using Options = WNOA::PriorOptions<Pose>;
+            py::class_<Options>(m, "PriorOptions",
+                                "The WNOA prior's parameters: boundary values, covariances (default: the tuned ones) and factor options "
+                                "(see utilities.ConfigLoader.loadWNOAPriorOptions). The default covariances are the experiment tuning of the "
+                                "paper (papers/.../configs/experiment_base.json, times its prior_factor 0.5), with Q0's rotational strain "
+                                "permuted from the paper's z tangent axis to the library's x. Matrix fields read as read-only "
+                                "arrays: assign a whole matrix (options.Q1 = ...). base_start_point and overrides are edited in place.")
+                .def(py::init<>())
+                .def_readwrite("base_start_point", &Options::base_start_point,
+                               "The unary factor's base-node values (wnoa.NodeValues: pose T_ib, strain and velocity [rot, trans]).")
+                .def_readwrite("Q0", &Options::Q0, "Unary covariance over [pose, strain, velocity] (18 x 18).")
+                .def_readwrite("Q1", &Options::Q1, "Time-axis (pose, velocity) PSD; taken as diagonal.")
+                .def_readwrite("Q2", &Options::Q2, "Arclength-axis (pose, strain) PSD; taken as diagonal.")
+                .def_readwrite("Q3", &Options::Q3, "Strain random walk in time PSD; taken as diagonal.")
+                .def_readwrite("Q4", &Options::Q4, "Velocity random walk in arclength PSD; taken as diagonal.")
+                .def_readwrite("overrides", &Options::overrides, "Per-arclength Q1..Q4 (wnoa.CovarianceOverrides); none by default.")
+                .def_readwrite("factor_type", &Options::factor_type, "Which GP prior factors connect neighbouring nodes.")
+                .def_readwrite("fixed_noise_model", &Options::fixed_noise_model,
+                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
+                .def_readwrite("cache_noise_model", &Options::cache_noise_model,
+                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.")
+                .def_readwrite("remove_unary", &Options::remove_unary, "Add the unary factor to the first row's base node only, not to every row's.");
+
             auto prior = py::classh<WnoaPrior, PyStatefulModel<WnoaPrior>, StatefulModel>(m, "Prior",
-                                                                            "The white-noise-on-acceleration GP prior over a robot's grid state.")
-                .def(py::init(make(std::type_identity<WnoaPrior>()), make(std::type_identity<PyStatefulModel<WnoaPrior>>())), py::arg("state"),
-                     py::arg("base_start_point"), py::arg("Q0"), py::arg("Q1"), py::arg("Q2"), py::arg("Q3"), py::arg("Q4"),
-                     py::arg("options") = WNOA::PriorOptions(), py::arg("overrides") = Overrides(),
-                     "`state` is a wnoa.ContinuumRobotState (else ValueError). base_start_point: the unary factor's base-node values "
-                     "(pose T_ib, strain and velocity [rot, trans]). Q0: unary covariance over [pose, strain, velocity]. "
-                     "Q1: time-axis (pose, velocity) PSD. Q2: arclength-axis (pose, strain) PSD. Q3: strain random walk in time PSD. "
-                     "Q4: velocity random walk in arclength PSD. Q1..Q4 are taken as diagonal. overrides: per-arclength Q1..Q4 "
-                     "(wnoa.CovarianceOverrides); raises ValueError for a key that is not a node arclength.")
-                .def(py::init(makeDefault(std::type_identity<WnoaPrior>()), makeDefault(std::type_identity<PyStatefulModel<WnoaPrior>>())),
-                     py::arg("state"), py::arg("base_start_point"), py::arg("options") = WNOA::PriorOptions(), py::arg("overrides") = Overrides(),
-                     "A prior with the default tuned covariances (wnoa.DefaultCovariances()), and optional per-arclength overrides.")
-                .def("options", &WnoaPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
+                                                                            "The white-noise-on-acceleration GP prior over a robot's grid state, which it owns.");
+            bindPriorConstructors<WnoaPrior>(prior, "wnoa");
+            prior.def("options", &WnoaPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
                 .def("covarianceProfiles", &WnoaPrior::covarianceProfiles, py::return_value_policy::reference_internal,
-                     "Q1..Q4 resolved over the state's nodes and segments (wnoa.CovarianceProfiles).")
-                .def_static("DefaultCovariances", &WnoaPrior::DefaultCovariances, kWnoaDefaultCovariancesDoc);
+                     "Q1..Q4 resolved over the state's nodes and segments (wnoa.CovarianceProfiles).");
             bindGridPrior<WnoaPrior>(m, prior);
-            m.def("DefaultCovariances", &WnoaPrior::DefaultCovariances, kWnoaDefaultCovariancesDoc);
         }
 
         void bindWnov(py::module_ &m)
         {
             namespace WNOV = Spacetime::Priors::WNOV;
             using MatrixN = WnovPrior::MatrixN;
-
-            py::class_<WNOV::PriorOptions>(m, "PriorOptions", "Options of the WNOV prior (see utilities.ConfigLoader.loadWNOVPriorOptions).")
-                .def(py::init<>())
-                .def_readwrite("fixed_noise_model", &WNOV::PriorOptions::fixed_noise_model,
-                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
-                .def_readwrite("cache_noise_model", &WNOV::PriorOptions::cache_noise_model,
-                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.")
-                .def_readwrite("remove_unary", &WNOV::PriorOptions::remove_unary, "Add the unary factor to the first row's base node only, not to every row's.");
 
             py::classh<WnovValues, Spacetime::Types::NodeValuesBase>(m, "NodeValues", "A WNOV node's pose.")
                 .def(py::init<>(), "Identity pose.")
@@ -260,8 +253,8 @@ namespace SpacetimePython
             using Overrides = WNOV::CovarianceOverrides<Pose>;
             using Profiles = WNOV::CovarianceProfiles<Pose>;
             py::class_<Overrides>(m, "CovarianceOverrides",
-                                  (std::string("Per-arclength values of the WNOV prior's Q1 and Q2 (each a priors.CovarianceOverride), given to "
-                                               "Prior at construction. Q1: arclength axis (per segment). Q2: time axis (per node).") +
+                                  (std::string("Per-arclength values of the WNOV prior's Q1 and Q2 (each a priors.CovarianceOverride), set as "
+                                               "PriorOptions.overrides. Q1: arclength axis (per segment). Q2: time axis (per node).") +
                                    kOverrideKeyDoc)
                                       .c_str())
                 .def(py::init<>())
@@ -280,52 +273,37 @@ namespace SpacetimePython
                 .def_readonly("Q1", &Profiles::Q1, "Arclength random-walk PSD, per segment.")
                 .def_readonly("Q2", &Profiles::Q2, "Time random-walk PSD, per node.");
 
-            const auto make = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const Pose &T0, const Vector6 &epsilon0, const MatrixN &Q0,
-                          const MatrixN &Q1, const MatrixN &Q2, const WNOV::PriorOptions &options, const Overrides &overrides)
-                { return new T(gridState<WnovPrior>(state, "wnov.Prior"), T0, epsilon0, Q0, Q1, Q2, options, overrides); };
-            };
-            const auto makeDefault = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const Pose &T0, const Vector6 &epsilon0, const WNOV::PriorOptions &options,
-                          const Overrides &overrides)
-                { return new T(gridState<WnovPrior>(state, "wnov.Prior"), T0, epsilon0, options, overrides); };
-            };
+            using Options = WNOV::PriorOptions<Pose>;
+            py::class_<Options>(m, "PriorOptions",
+                                "The WNOV prior's parameters: boundary values, covariances (default: identity) and factor options (see "
+                                "utilities.ConfigLoader.loadWNOVPriorOptions). Matrix fields read as read-only arrays: assign a whole "
+                                "matrix (options.Q1 = ...). overrides is edited in place.")
+                .def(py::init<>())
+                .def_readwrite("T0", &Options::T0, "The base pose T_ib the unary factor holds each row's base node to.")
+                .def_readwrite("epsilon0", &Options::epsilon0, "Nominal strain [rot, trans] (default: straight, [0, 0, 0, 1, 0, 0]).")
+                .def_readwrite("Q0", &Options::Q0, "Unary covariance.")
+                .def_readwrite("Q1", &Options::Q1, "Arclength random walk PSD (per metre).")
+                .def_readwrite("Q2", &Options::Q2, "Time random walk PSD (per second).")
+                .def_readwrite("overrides", &Options::overrides, "Per-arclength Q1 and Q2 (wnov.CovarianceOverrides); none by default.")
+                .def_readwrite("fixed_noise_model", &Options::fixed_noise_model,
+                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
+                .def_readwrite("cache_noise_model", &Options::cache_noise_model,
+                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.")
+                .def_readwrite("remove_unary", &Options::remove_unary, "Add the unary factor to the first row's base node only, not to every row's.");
+
             auto prior = py::classh<WnovPrior, PyStatefulModel<WnovPrior>, StatefulModel>(m, "Prior",
-                                                                            "The white-noise-on-velocity GP prior over a robot's grid state.")
-                .def(py::init(make(std::type_identity<WnovPrior>()), make(std::type_identity<PyStatefulModel<WnovPrior>>())), py::arg("state"), py::arg("T0"),
-                     py::arg("epsilon0"), py::arg("Q0"), py::arg("Q1"), py::arg("Q2"), py::arg("options") = WNOV::PriorOptions(),
-                     py::arg("overrides") = Overrides(),
-                     "`state` is a wnov.ContinuumRobotState (else ValueError). T0: the base pose T_ib the unary factor holds each row's base node to. "
-                     "epsilon0: nominal strain [rot, trans]. Q0: unary covariance. Q1: arclength random walk PSD (per metre). "
-                     "Q2: time random walk PSD (per second). overrides: per-arclength Q1 and Q2 (wnov.CovarianceOverrides); raises "
-                     "ValueError for a key that is not a node arclength.")
-                .def(py::init(makeDefault(std::type_identity<WnovPrior>()), makeDefault(std::type_identity<PyStatefulModel<WnovPrior>>())),
-                     py::arg("state"), py::arg("T0"), py::arg("epsilon0"), py::arg("options") = WNOV::PriorOptions(), py::arg("overrides") = Overrides(),
-                     "A prior with the default covariances (wnov.DefaultCovariances()), and optional per-arclength overrides.")
-                .def("options", &WnovPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
+                                                                            "The white-noise-on-velocity GP prior over a robot's grid state, which it owns.");
+            bindPriorConstructors<WnovPrior>(prior, "wnov");
+            prior.def("options", &WnovPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
                 .def("covarianceProfiles", &WnovPrior::covarianceProfiles, py::return_value_policy::reference_internal,
-                     "Q1 and Q2 resolved over the state's segments and nodes (wnov.CovarianceProfiles).")
-                .def_static("DefaultCovariances", &WnovPrior::DefaultCovariances, kWnovDefaultCovariancesDoc);
+                     "Q1 and Q2 resolved over the state's segments and nodes (wnov.CovarianceProfiles).");
             bindGridPrior<WnovPrior>(m, prior);
-            m.def("DefaultCovariances", &WnovPrior::DefaultCovariances, kWnovDefaultCovariancesDoc);
         }
 
         void bindQuasiStatic(py::module_ &m)
         {
             namespace QS = Spacetime::Priors::WNOAQuasiStatic;
             using MatrixN = QuasiStaticPrior::MatrixN;
-            using Matrix2N = QuasiStaticPrior::Matrix2N;
-
-            py::class_<QS::PriorOptions>(m, "PriorOptions", "Options of the quasi-static prior (see utilities.ConfigLoader.loadWNOAQuasiStaticPriorOptions).")
-                .def(py::init<>())
-                .def_readwrite("fixed_noise_model", &QS::PriorOptions::fixed_noise_model,
-                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
-                .def_readwrite("cache_noise_model", &QS::PriorOptions::cache_noise_model,
-                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.");
 
             py::classh<QuasiStaticValues, Spacetime::Types::NodeValuesBase>(m, "NodeValues", "A quasi-static node's pose and strain (epsilon), [rot, trans].")
                 .def(py::init<>(), "Identity pose and straight strain [0, 0, 0, 1, 0, 0] (the backbone along body x).")
@@ -355,8 +333,8 @@ namespace SpacetimePython
             using Overrides = QS::CovarianceOverrides<Pose>;
             using Profiles = QS::CovarianceProfiles<Pose>;
             py::class_<Overrides>(m, "CovarianceOverrides",
-                                  (std::string("Per-segment values of the quasi-static prior's Q2 (a priors.CovarianceOverride), given to Prior at "
-                                               "construction.") +
+                                  (std::string("Per-segment values of the quasi-static prior's Q2 (a priors.CovarianceOverride), set as "
+                                               "PriorOptions.overrides.") +
                                    kOverrideKeyDoc)
                                       .c_str())
                 .def(py::init<>())
@@ -369,40 +347,32 @@ namespace SpacetimePython
             py::class_<Profiles>(m, "CovarianceProfiles", "The quasi-static prior's Q2 resolved over its state (a priors.CovarianceProfile).")
                 .def_readonly("Q2", &Profiles::Q2, "Arclength-axis (pose, strain) PSD, per segment.");
 
-            const auto make = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const QuasiStaticValues &base_start_point, const Matrix2N &Q0,
-                          const MatrixN &Q2, const QS::PriorOptions &options, const Overrides &overrides)
-                { return new T(gridState<QuasiStaticPrior>(state, "wnoa_quasi_static.Prior"), base_start_point, Q0, Q2, options, overrides); };
-            };
-            const auto makeDefault = [](auto tag)
-            {
-                using T = typename decltype(tag)::type;
-                return [](std::shared_ptr<Spacetime::Types::State> state, const QuasiStaticValues &base_start_point, const QS::PriorOptions &options,
-                          const Overrides &overrides)
-                { return new T(gridState<QuasiStaticPrior>(state, "wnoa_quasi_static.Prior"), base_start_point, options, overrides); };
-            };
+            using Options = QS::PriorOptions<Pose>;
+            py::class_<Options>(m, "PriorOptions",
+                                "The quasi-static prior's parameters: boundary values, covariances (default: the WNOA prior's tuned ones, "
+                                "Q0's [pose, strain] block and Q2) and factor options (see "
+                                "utilities.ConfigLoader.loadWNOAQuasiStaticPriorOptions). Matrix fields read as read-only arrays: assign a "
+                                "whole matrix (options.Q2 = ...). base_start_point and overrides are edited in place.")
+                .def(py::init<>())
+                .def_readwrite("base_start_point", &Options::base_start_point,
+                               "The unary factors' base-node pose T_ib and strain (wnoa_quasi_static.NodeValues).")
+                .def_readwrite("Q0", &Options::Q0, "Unary covariance over [pose, strain] (12 x 12; only its diagonal blocks are used).")
+                .def_readwrite("Q2", &Options::Q2, "Arclength-axis (pose, strain) PSD.")
+                .def_readwrite("overrides", &Options::overrides, "Per-segment Q2 (wnoa_quasi_static.CovarianceOverrides); none by default.")
+                .def_readwrite("fixed_noise_model", &Options::fixed_noise_model,
+                               "Use each measurement's own noise model for its InterpolationFactor, without the interpolation's conditional covariance.")
+                .def_readwrite("cache_noise_model", &Options::cache_noise_model,
+                               "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.");
+
             auto prior = py::classh<QuasiStaticPrior, PyStatefulModel<QuasiStaticPrior>, StatefulModel>(
                 m, "Prior",
-                "The quasi-static prior: WNOA in arclength only, every node row an independent shape. Use it with "
-                "EstimatorOptions.quasi_static, which places a row at each measurement time.")
-                .def(py::init(make(std::type_identity<QuasiStaticPrior>()), make(std::type_identity<PyStatefulModel<QuasiStaticPrior>>())),
-                     py::arg("state"), py::arg("base_start_point"), py::arg("Q0"), py::arg("Q2"), py::arg("options") = QS::PriorOptions(),
-                     py::arg("overrides") = Overrides(),
-                     "`state` is a wnoa_quasi_static.ContinuumRobotState (else ValueError). base_start_point: the unary factors' base-node "
-                     "pose T_ib and strain. Q0: unary covariance over [pose, strain] (only its diagonal blocks are used). "
-                     "Q2: arclength-axis (pose, strain) PSD. overrides: per-segment Q2 (wnoa_quasi_static.CovarianceOverrides); raises "
-                     "ValueError for a key that is not a node arclength.")
-                .def(py::init(makeDefault(std::type_identity<QuasiStaticPrior>()), makeDefault(std::type_identity<PyStatefulModel<QuasiStaticPrior>>())),
-                     py::arg("state"), py::arg("base_start_point"), py::arg("options") = QS::PriorOptions(), py::arg("overrides") = Overrides(),
-                     "A prior with the default tuned covariances (wnoa_quasi_static.DefaultCovariances()), and optional per-segment overrides.")
-                .def("options", &QuasiStaticPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
+                "The quasi-static prior: WNOA in arclength only, every node row an independent shape, over a grid state it owns. "
+                "Use it with EstimatorOptions.quasi_static, which places a row at each measurement time.");
+            bindPriorConstructors<QuasiStaticPrior>(prior, "wnoa_quasi_static");
+            prior.def("options", &QuasiStaticPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
                 .def("covarianceProfiles", &QuasiStaticPrior::covarianceProfiles, py::return_value_policy::reference_internal,
-                     "Q2 resolved over the state's segments (wnoa_quasi_static.CovarianceProfiles).")
-                .def_static("DefaultCovariances", &QuasiStaticPrior::DefaultCovariances, kQuasiStaticDefaultCovariancesDoc);
+                     "Q2 resolved over the state's segments (wnoa_quasi_static.CovarianceProfiles).");
             bindGridPrior<QuasiStaticPrior>(m, prior);
-            m.def("DefaultCovariances", &QuasiStaticPrior::DefaultCovariances, kQuasiStaticDefaultCovariancesDoc);
         }
     } // namespace
 

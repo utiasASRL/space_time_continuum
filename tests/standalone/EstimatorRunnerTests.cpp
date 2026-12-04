@@ -33,8 +33,7 @@ namespace Spacetime::Interface::Standalone
 
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
         {
-            auto state = std::make_shared<StateType>(1.0, 2);
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+            return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
         }
 
         std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time, double arclength = 0.0, double x = 0.0)
@@ -194,8 +193,8 @@ namespace Spacetime::Interface::Standalone
     TEST(EstimatorRunner, OfflineNodesAreSpacedExactlyOnePeriod)
     {
         const double period = 0.1;
-        auto state = std::make_shared<StateType>(1.0, 2);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+        auto state = prior->state();
 
         Estimator estimator(Testing::estimatorOptions(100.0));
         estimator.addPrior(prior);

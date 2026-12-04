@@ -26,13 +26,22 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         const Matrix6 Q2 = Vector6(0.6, 0.5, 0.4, 0.3, 0.2, 0.1).asDiagonal();
         const Vector6 epsilon0 = (Vector6() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished();
 
+        PriorType::Options priorOptions()
+        {
+            PriorType::Options options;
+            options.base_start_point = ValuesType(Pose(), epsilon0);
+            options.Q0 = Matrix12::Identity();
+            options.Q2 = Q2;
+            return options;
+        }
+
         /// A 3-node, unit-length robot with two rows (t = 0 and t = 1), each set to a
         /// different bent shape.
         struct Fixture
         {
             KeyManager km;
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, ValuesType(Pose(), epsilon0), Matrix12::Identity(), Q2);
+            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(1.0, 3, priorOptions());
+            std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
 
             Fixture()
@@ -178,9 +187,8 @@ namespace Spacetime::Priors::WNOAQuasiStatic
     TEST(WNOAQuasiStaticInterpolator, ArclengthExtrapolationFollowsTheStrain)
     {
         // Past the tip, the WNOA (pose, strain) extrapolation is the constant-strain arc.
-        auto state = std::make_shared<StateType>(1.0, 3);
         KeyManager km;
-        PriorType prior(state, ValuesType(Pose(), epsilon0), Matrix12::Identity(), Q2);
+        PriorType prior(1.0, 3, priorOptions());
         gtsam::Values values, new_values;
         prior.extendState(km, 0.0, values, new_values);
         values.insert(new_values);

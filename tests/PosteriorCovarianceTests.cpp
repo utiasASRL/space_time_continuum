@@ -64,12 +64,16 @@ namespace Spacetime
             }
         };
 
+        PriorType::Options straightOptions()
+        {
+            PriorType::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            return options;
+        }
+
         std::shared_ptr<PriorType> makePrior(unsigned int spatial_dim, double length = 1.0)
         {
-            auto state = std::make_shared<StateType>(length, spatial_dim);
-            ValuesType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            return std::make_shared<PriorType>(state, node_reference);
+            return std::make_shared<PriorType>(length, spatial_dim, straightOptions());
         }
 
         /// Extend `prior` directly (no estimator) with one row per requested time.
@@ -93,10 +97,8 @@ namespace Spacetime
 
         PriorWithState makePriorWithState(unsigned int spatial_dim, double length = 1.0)
         {
-            auto state = std::make_shared<StateType>(length, spatial_dim);
-            ValuesType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            return {state, std::make_shared<PriorType>(state, node_reference)};
+            auto prior = makePrior(spatial_dim, length);
+            return {prior->state(), prior};
         }
 
         gtsam::KeyVector keysOf(std::initializer_list<std::shared_ptr<NodeType>> nodes)
@@ -317,7 +319,8 @@ namespace Spacetime
 
     TEST(PosteriorCovariance, WnoaGroupsAreTimePairsForASingleSpatialNode)
     {
-        auto [state, prior] = makePriorWithState(1);
+        auto prior = std::make_shared<PriorType>(std::vector<double>{0.0}, straightOptions());
+        auto state = prior->state();
         KeyManager km;
         const gtsam::Values values = extendRows(prior, km, {0.0, 0.1, 0.2});
         const auto &n = state->estimation_nodes;

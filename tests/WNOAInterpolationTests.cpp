@@ -1130,7 +1130,7 @@ namespace Spacetime::Priors::WNOA
         /// extendState adds one row per call at exactly the requested time.
         struct PriorFixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(2.0, 3);
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Prior<Pose>> prior;
             gtsam::Values values;
             KeyManager km;
@@ -1139,7 +1139,10 @@ namespace Spacetime::Priors::WNOA
             {
                 ValuesType node_reference;
                 node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Prior<Pose>>(state, node_reference);
+                Prior<Pose>::Options options;
+                options.base_start_point = node_reference;
+                prior = std::make_shared<Prior<Pose>>(2.0, 3, options);
+                state = prior->state();
 
                 gtsam::Values new_values;
                 prior->extendState(km, 0.0, values, new_values);

@@ -29,7 +29,7 @@ namespace Spacetime
 
         const char *const kExtrapolationWarning = "EXTRAPOLATED measurement factor";
 
-        /// Robot + prior, kept together so the state outlives the prior.
+        /// A prior and its state.
         struct Rig
         {
             std::shared_ptr<StateType> state;
@@ -38,11 +38,11 @@ namespace Spacetime
             KeyManager km;
 
             Rig()
-                : state(std::make_shared<StateType>(1.0, kSpatialDim))
             {
-                ValueType node_reference;
-                node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorT>(state, node_reference);
+                PriorT::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<PriorT>(1.0, kSpatialDim, options);
+                state = prior->state();
             }
 
             /// extendState at `time`, returning everything it logged.

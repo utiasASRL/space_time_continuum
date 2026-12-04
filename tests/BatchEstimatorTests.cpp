@@ -36,10 +36,10 @@ namespace Spacetime
 
             explicit Problem(Estimator &estimator, int num_measurements = 4)
             {
-                state = std::make_shared<StateType>(1.0, kSpatialDim);
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference);
+                Priors::WNOA::Prior<Pose>::Options prior_options;
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, kSpatialDim, prior_options);
+                state = prior->state();
                 estimator.addPrior(prior);
 
                 const Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;

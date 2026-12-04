@@ -50,10 +50,10 @@ namespace Spacetime::Visualization::Default
                          ("spacetime_video_renderer_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
                 std::filesystem::remove_all(folder);
 
-                state = std::make_shared<StateType>(0.5, 4);
-                Priors::WNOA::NodeValues<Pose> reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1.0, 0, 0).finished());
-                prior = std::make_shared<PriorT>(state, reference);
+                PriorT::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<PriorT>(0.5, 4, options);
+                state = prior->state();
                 KeyManager km;
                 for (int k = 0; k <= 10; k++)
                 {

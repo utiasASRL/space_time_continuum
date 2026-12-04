@@ -76,12 +76,14 @@ def make_robot(kind, length=0.2, x=0.0):
     if kind == "wnoa":
         return make_wnoa_robot(length=length, base=base)[1]
     if kind == "wnov":
-        state = wnov.ContinuumRobotState(length, 3)
-        prior = wnov.Prior(state, base, STRAIGHT)
+        options = wnov.PriorOptions()
+        options.T0, options.epsilon0 = base, STRAIGHT
+        prior = wnov.Prior(length, 3, options)
     else:
-        state = wnoa_quasi_static.ContinuumRobotState(length, 3)
-        prior = wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(base, STRAIGHT))
-    state.lock("pose", 0.0, base)
+        options = wnoa_quasi_static.PriorOptions()
+        options.base_start_point = wnoa_quasi_static.NodeValues(base, STRAIGHT)
+        prior = wnoa_quasi_static.Prior(length, 3, options)
+    prior.state().lock("pose", 0.0, base)
     return prior
 
 
@@ -181,11 +183,11 @@ def test_joint_defined_wholly_in_python():
     """Holds A's tip node and B's base node together with a gtsam.BetweenFactorPose3, B's base free."""
     length = 0.2
     a = make_robot("wnoa", length=length)
-    state_b = wnoa.ContinuumRobotState(length, 3)
-    reference = wnoa.NodeValues()
-    reference.pose(gtsam.Pose3(gtsam.Rot3(), gtsam.Point3(0.3, 0.05, 0)))  # initial guess away from A's tip
-    reference.epsilon(STRAIGHT)
-    b = wnoa.Prior(state_b, reference)
+    options = wnoa.PriorOptions()
+    options.base_start_point.pose(gtsam.Pose3(gtsam.Rot3(), gtsam.Point3(0.3, 0.05, 0)))  # initial guess away from A's tip
+    options.base_start_point.epsilon(STRAIGHT)
+    b = wnoa.Prior(length, 3, options)
+    state_b = b.state()
     noise = gtsam.noiseModel.Isotropic.Sigma(6, 1e-4)
 
     class NodeJoint(joints.Joint):

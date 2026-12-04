@@ -32,13 +32,27 @@ namespace Spacetime::Priors::WNOV
         const Vector6 epsilon0 = (Vector6() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished(); // straight along z
         const Pose T0(gtsam::Rot3::Ry(0.2), gtsam::Point3(0.0, 0.0, 0.1));
 
+        PriorType::Options priorOptions()
+        {
+            PriorType::Options options;
+            options.T0 = T0;
+            options.epsilon0 = epsilon0;
+            options.Q0 = Q0;
+            options.Q1 = Q1;
+            options.Q2 = Q2;
+            return options;
+        }
+
         /// A 3-node, unit-length robot (ds = 0.5) under the WNOV prior.
         struct Fixture
         {
             KeyManager km;
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, T0, epsilon0, Q0, Q1, Q2);
+            std::shared_ptr<PriorType> prior;
+            std::shared_ptr<StateType> state;
             gtsam::Values values;
+
+            explicit Fixture(const PriorType::Options &options = priorOptions())
+                : prior(std::make_shared<PriorType>(1.0, 3, options)), state(prior->state()) {}
 
             FactorVector extend(double time)
             {
@@ -124,12 +138,10 @@ namespace Spacetime::Priors::WNOV
 
     TEST(WNOVPrior, RemoveUnaryKeepsOnlyTheFirstRowsUnaryFactor)
     {
-        EXPECT_FALSE(PriorOptions().remove_unary);
-        PriorOptions options;
+        EXPECT_FALSE(PriorOptions<Pose>().remove_unary);
+        PriorType::Options options = priorOptions();
         options.remove_unary = true;
-        Fixture kept, removed;
-        removed.prior.reset(); // a state is managed by one prior at a time
-        removed.prior = std::make_shared<PriorType>(removed.state, T0, epsilon0, Q0, Q1, Q2, options);
+        Fixture kept, removed(options);
 
         for (const double t : {0.0, 0.1, 0.2})
         {

@@ -24,6 +24,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <gtsam/geometry/Pose3.h>
@@ -85,22 +86,14 @@ Arguments parseArguments(int argc, char *argv[])
     return args;
 }
 
-std::shared_ptr<WNOAPrior> makePrior(const Spacetime::Utilities::ConfigLoader &config, const std::shared_ptr<WNOAPrior::StateType> &state, double &time_period)
+// The prior of a robot of `length` with `N` nodes, from the config's "prior" section.
+template <typename PriorT>
+std::shared_ptr<PriorT> makePrior(const Spacetime::Utilities::ConfigLoader &config, double length, unsigned int N)
 {
-    Spacetime::Priors::WNOA::NodeValues<Pose> base_start_point;
-    WNOAPrior::Matrix3N Q0 = WNOAPrior::Matrix3N::Identity();
-    WNOAPrior::MatrixN Q1 = WNOAPrior::MatrixN::Identity(), Q2 = Q1, Q3 = Q1, Q4 = Q1;
-    config.loadWNOAPrior(base_start_point, time_period, Q0, Q1, Q2, Q3, Q4);
-    return std::make_shared<WNOAPrior>(state, base_start_point, Q0, Q1, Q2, Q3, Q4, config.loadWNOAPriorOptions());
-}
-
-std::shared_ptr<QuasiStaticPrior> makePrior(const Spacetime::Utilities::ConfigLoader &config, const std::shared_ptr<QuasiStaticPrior::StateType> &state, double &time_period)
-{
-    QuasiStaticPrior::ValuesType base_start_point;
-    QuasiStaticPrior::Matrix2N Q0 = QuasiStaticPrior::Matrix2N::Identity();
-    QuasiStaticPrior::MatrixN Q2 = QuasiStaticPrior::MatrixN::Identity();
-    config.loadWNOAQuasiStaticPrior<Pose>(base_start_point, time_period, Q0, Q2);
-    return std::make_shared<QuasiStaticPrior>(state, base_start_point, Q0, Q2, config.loadWNOAQuasiStaticPriorOptions());
+    if constexpr (std::is_same_v<PriorT, QuasiStaticPrior>)
+        return std::make_shared<PriorT>(length, N, config.loadWNOAQuasiStaticPriorOptions<Pose>());
+    else
+        return std::make_shared<PriorT>(length, N, config.loadWNOAPriorOptions<Pose>());
 }
 
 // Write the estimate at the given (time, arclength) points, by handing them to the ground-truth
@@ -127,8 +120,6 @@ int run(const Spacetime::Utilities::ConfigLoader &config, const Arguments &args)
     config.loadDemoMetadata(length, N);
     if (args.N > 0)
         N = args.N;
-    auto state = std::make_shared<typename PriorT::StateType>(length, N);
-    config.loadLocks(*state);
 
     Spacetime::EstimatorOptions options = config.loadEstimatorOptions();
     if (args.no_covariance)
@@ -136,8 +127,10 @@ int run(const Spacetime::Utilities::ConfigLoader &config, const Arguments &args)
     options.quasi_static = args.quasi_static && !args.prior_only;
     Spacetime::Estimator estimator(options);
 
-    double time_period = 1.0 / 30.0;
-    auto prior = makePrior(config, state, time_period);
+    double time_period = config.loadPriorTimePeriod(1.0 / 30.0);
+    auto prior = makePrior<PriorT>(config, length, N);
+    const auto state = prior->state();
+    config.loadLocks(*state);
     estimator.addPrior(prior);
 
     std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> sensors, ground_truth;

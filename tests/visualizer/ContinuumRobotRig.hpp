@@ -19,7 +19,6 @@ namespace Spacetime::VisualizerTests
     using Pose = gtsam::Pose3;
     using NodeType = Priors::WNOA::Node<Pose>;
     using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
     using PriorT = Priors::WNOA::Prior<Pose>;
 
     constexpr unsigned int kSpatialDim = 4;
@@ -38,11 +37,11 @@ namespace Spacetime::VisualizerTests
 
         Rig()
         {
-            state = std::make_shared<StateType>(1.0, kSpatialDim);
+            PriorT::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            prior = std::make_shared<PriorT>(1.0, kSpatialDim, options);
+            state = prior->state();
             view = std::make_shared<Visualization::Default::ContinuumRobot<NodeType>>(state);
-            ValueType reference;
-            reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            prior = std::make_shared<PriorT>(state, reference);
 
             view->rebuildBackboneGeometry();
             view->mp_backbone_actor = vtkSmartPointer<vtkActor>::New();

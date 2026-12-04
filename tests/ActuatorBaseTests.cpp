@@ -75,10 +75,11 @@ namespace Spacetime
 
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(std::shared_ptr<StateType> &state)
         {
-            state = std::make_shared<StateType>(1.0, 4);
-            ValueType node_reference;
-            node_reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            Priors::WNOA::Prior<Pose>::Options options;
+            options.base_start_point.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
+            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 4, options);
+            state = prior->state();
+            return prior;
         }
 
         const Vector6 kInput = (Vector6() << 0.5, -0.2, 0.1, 0.0, 0.0, 1.0).finished();

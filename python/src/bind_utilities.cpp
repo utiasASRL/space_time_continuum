@@ -39,54 +39,23 @@ namespace SpacetimePython
                  "raises ValueError on a malformed entry.")
             .def("loadPriorType", &ConfigLoader::loadPriorType,
                  "\"prior.type\": \"wnoa\", \"wnov\" or \"wnoa_quasi_static\" (\"wnoa\", with a warning, if missing); raises ValueError on another.")
-            .def(
-                "loadWNOAPrior",
-                [](const ConfigLoader &self, double time_period)
-                {
-                    WnoaValues base_start_point;
-                    WnoaPrior::Matrix3N Q0 = WnoaPrior::Matrix3N::Identity();
-                    WnoaPrior::MatrixN Q1 = WnoaPrior::MatrixN::Identity(), Q2 = Q1, Q3 = Q1, Q4 = Q1;
-                    self.loadWNOAPrior(base_start_point, time_period, Q0, Q1, Q2, Q3, Q4);
-                    return py::make_tuple(base_start_point, time_period, Q0, Q1, Q2, Q3, Q4);
-                },
-                py::arg("time_period") = 0.1,
-                "(base_start_point, time_period, Q0, Q1, Q2, Q3, Q4): wnoa.Prior's arguments and the node spacing in time (prior.time_period), "
-                "defaulting to `time_period` and identities.")
-            .def("loadWNOAPriorOptions", &ConfigLoader::loadWNOAPriorOptions,
-                 "wnoa.PriorOptions from \"prior.wnoa\" (missing entries keep the defaults); raises ValueError on an unknown factor_type.")
-            .def("loadWNOACovarianceOverrides", &ConfigLoader::loadWNOACovarianceOverrides<Pose>,
-                 "wnoa.CovarianceOverrides from \"prior.wnoa.overrides\": per Q (\"Q1\"..\"Q4\"), entries {\"arclength\", \"diagonal\"} "
-                 "(scaled by weights.prior_factor) or {\"arclength\", \"scale\"}; none if absent. Raises ValueError on a malformed entry.")
-            .def(
-                "loadWNOVPrior",
-                [](const ConfigLoader &self, double time_period)
-                {
-                    Pose T0;
-                    Vector6 epsilon0 = Vector6::Zero();
-                    WnovPrior::MatrixN Q0 = WnovPrior::MatrixN::Identity(), Q1 = Q0, Q2 = Q0;
-                    self.loadWNOVPrior<Pose>(T0, epsilon0, time_period, Q0, Q1, Q2);
-                    return py::make_tuple(T0, epsilon0, time_period, Q0, Q1, Q2);
-                },
-                py::arg("time_period") = 0.1, "(T0, epsilon0, time_period, Q0, Q1, Q2): wnov.Prior's arguments and the node spacing in time.")
-            .def("loadWNOVPriorOptions", &ConfigLoader::loadWNOVPriorOptions, "wnov.PriorOptions from \"prior.wnov\" (missing entries keep the defaults).")
-            .def("loadWNOVCovarianceOverrides", &ConfigLoader::loadWNOVCovarianceOverrides<Pose>,
-                 "wnov.CovarianceOverrides from \"prior.wnov.overrides\" (\"Q1\", \"Q2\"; format as loadWNOACovarianceOverrides).")
-            .def(
-                "loadWNOAQuasiStaticPrior",
-                [](const ConfigLoader &self, double time_period)
-                {
-                    QuasiStaticValues base_start_point;
-                    QuasiStaticPrior::Matrix2N Q0 = QuasiStaticPrior::Matrix2N::Identity();
-                    QuasiStaticPrior::MatrixN Q2 = QuasiStaticPrior::MatrixN::Identity();
-                    self.loadWNOAQuasiStaticPrior<Pose>(base_start_point, time_period, Q0, Q2);
-                    return py::make_tuple(base_start_point, time_period, Q0, Q2);
-                },
-                py::arg("time_period") = 0.1,
-                "(base_start_point, time_period, Q0, Q2): wnoa_quasi_static.Prior's arguments (from the prior.wnoa section) and the node spacing in time.")
-            .def("loadWNOAQuasiStaticPriorOptions", &ConfigLoader::loadWNOAQuasiStaticPriorOptions,
-                 "wnoa_quasi_static.PriorOptions from \"prior.wnoa\" (missing entries keep the defaults).")
-            .def("loadWNOAQuasiStaticCovarianceOverrides", &ConfigLoader::loadWNOAQuasiStaticCovarianceOverrides<Pose>,
-                 "wnoa_quasi_static.CovarianceOverrides from \"prior.wnoa.overrides.Q2\" (format as loadWNOACovarianceOverrides).")
+            .def("loadPriorTimePeriod", &ConfigLoader::loadPriorTimePeriod, py::arg("fallback") = 0.1,
+                 "The node spacing in time, \"prior.time_period\" [s]; `fallback` if it is missing.")
+            .def("loadWNOAPriorOptions", &ConfigLoader::loadWNOAPriorOptions<Pose>,
+                 "wnoa.PriorOptions from \"prior.wnoa\": \"weights\" (diagonals Q0 (18) and Q1..Q4, a missing Q4 taking the config's Q3 if given, scaled by "
+                 "an optional prior_factor), \"initial_condition\" (base_start_point's T0, a row-major 4x4, epsilon0 and varpi0), "
+                 "\"overrides\" (per Q, entries {\"arclength\", \"diagonal\"} scaled by weights.prior_factor, or {\"arclength\", "
+                 "\"scale\"}), \"factor_type\", \"fixed_noise_model\", \"cache_noise_model\" and \"remove_unary\". Missing entries "
+                 "keep the defaults (the tuned covariances). Raises ValueError on a malformed entry or an unknown factor_type.")
+            .def("loadWNOVPriorOptions", &ConfigLoader::loadWNOVPriorOptions<Pose>,
+                 "wnov.PriorOptions from \"prior.wnov\": \"weights\" (diagonals Q0..Q2, scaled by an optional prior_factor), "
+                 "\"initial_condition\" (T0, a row-major 4x4, and epsilon0), \"overrides\" (Q1, Q2; format as loadWNOAPriorOptions), "
+                 "\"fixed_noise_model\", \"cache_noise_model\" and \"remove_unary\". Missing entries keep the defaults. Raises "
+                 "ValueError on a malformed entry.")
+            .def("loadWNOAQuasiStaticPriorOptions", &ConfigLoader::loadWNOAQuasiStaticPriorOptions<Pose>,
+                 "wnoa_quasi_static.PriorOptions from the arclength part of \"prior.wnoa\" (see loadWNOAPriorOptions): Q0's [pose, "
+                 "strain] block, Q2, T0 and epsilon0, the Q2 overrides, \"fixed_noise_model\" and \"cache_noise_model\". Missing "
+                 "entries keep the defaults. Raises ValueError on a malformed entry.")
             .def("loadLocks", &ConfigLoader::loadLocks<WnoaNode>, py::arg("state"),
                  "Applies the locks of \"demo_data.locks\" to `state` (see ContinuumRobotState.lock); raises ValueError on a malformed "
                  "entry or a variable the node type lacks.")

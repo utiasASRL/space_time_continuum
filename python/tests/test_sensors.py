@@ -12,13 +12,13 @@ from conftest import STRAIGHT, estimator_options, make_wnoa_robot
 
 
 def wnov_prior():
-    state = wnov.ContinuumRobotState(0.2, 3)
-    return state, wnov.Prior(state, gtsam.Pose3(), STRAIGHT)
+    prior = wnov.Prior(0.2, 3)  # base at the identity, straight nominal strain
+    return prior.state(), prior
 
 
 def quasi_static_prior():
-    state = wnoa_quasi_static.ContinuumRobotState(0.2, 3)
-    return state, wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(gtsam.Pose3(), STRAIGHT))
+    prior = wnoa_quasi_static.Prior(0.2, 3)  # base at the identity, straight strain
+    return prior.state(), prior
 
 
 def test_factories_pick_the_prior_values_type():

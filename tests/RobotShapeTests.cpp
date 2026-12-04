@@ -20,7 +20,6 @@ namespace Spacetime
         using Pose = gtsam::Pose3;
         using NodeType = Priors::WNOA::Node<Pose>;
         using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
         using PriorT = Priors::WNOA::Prior<Pose>;
         using Shape = Utilities::RobotShape<NodeType>;
 
@@ -30,17 +29,17 @@ namespace Spacetime
         /// A straight robot along z (unit strain), extended row by row as Estimator::estimate does.
         struct ShapeRig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(kLength, kSpatialDim);
-            std::shared_ptr<PriorT> prior;
+            std::shared_ptr<PriorT> prior = makePrior();
+            std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
             KeyManager km;
             Shape shape{state};
 
-            ShapeRig()
+            static std::shared_ptr<PriorT> makePrior()
             {
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorT>(state, reference);
+                PriorT::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                return std::make_shared<PriorT>(kLength, kSpatialDim, options);
             }
 
             void addRow(double time)

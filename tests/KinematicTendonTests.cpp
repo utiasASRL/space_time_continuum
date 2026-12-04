@@ -25,16 +25,14 @@ namespace Spacetime
     {
         using Pose = gtsam::Pose3;
         using Prior = Priors::WNOA::Prior<Pose>;
-        using StateType = Prior::StateType;
         using ValueType = Prior::ValuesType;
         using Tendon = Actuators::KinematicTendon<Prior>;
         using Vector6 = gtsam::Vector6;
 
-        /// A straight `length` m robot with `nodes` nodes and an identity-weighted WNOA prior.
+        /// A straight `length` m robot with `nodes` nodes and a WNOA prior with the default covariances.
         std::shared_ptr<Prior> makePrior(double length = 1.0, unsigned int nodes = 5)
         {
-            auto state = std::make_shared<StateType>(length, nodes);
-            return std::make_shared<Prior>(state, ValueType());
+            return std::make_shared<Prior>(length, nodes);
         }
 
         /// The pose at arclength s of a constant-strain robot from the identity.

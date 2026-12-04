@@ -48,8 +48,8 @@ namespace Spacetime::Utilities
         /// with covariances, plus a ground-truth sensor at the given (s, t) samples.
         struct ExportFixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
             std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Sensors::PoseSensor<ValueType>> ground_truth;
             Estimator estimator;
             // One folder per test: ctest -j runs each test in its own process, concurrently.
@@ -65,9 +65,10 @@ namespace Spacetime::Utilities
 
             explicit ExportFixture(const std::vector<std::pair<double, double>> &samples) : estimator(options())
             {
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference);
+                Priors::WNOA::Prior<Pose>::Options prior_options;
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 3, prior_options);
+                state = prior->state();
                 estimator.addPrior(prior);
                 const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
                 ground_truth = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
@@ -178,10 +179,10 @@ namespace Spacetime::Utilities
     TEST(GroundTruthExport, PoseOnlyPriorKeepsTheFormatWithNanRates)
     {
         // WNOV holds no strain or velocity: same 20 / 326 columns, with nan in their place.
-        using WNOVNode = Priors::WNOV::Node<Pose>;
         using WNOVValues = Priors::WNOV::NodeValues<Pose>;
-        auto state = std::make_shared<Types::ContinuumRobotState<WNOVNode>>(1.0, 3);
-        auto prior = std::make_shared<Priors::WNOV::Prior<Pose>>(state, Pose(), (Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+        Priors::WNOV::Prior<Pose>::Options prior_options;
+        prior_options.epsilon0 = (Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished();
+        auto prior = std::make_shared<Priors::WNOV::Prior<Pose>>(1.0, 3, prior_options);
         Estimator estimator(ExportFixture::options());
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
@@ -225,11 +226,11 @@ namespace Spacetime::Utilities
     {
         // The quasi-static prior holds a pose and a strain: velocity columns are nan, and
         // the covariance holds the 12 x 12 pose/strain block with nan elsewhere.
-        using QSNode = Priors::WNOAQuasiStatic::Node<Pose>;
         using QSValues = Priors::WNOAQuasiStatic::NodeValues<Pose>;
         const Eigen::Vector<double, 6> strain = (Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished();
-        auto state = std::make_shared<Types::ContinuumRobotState<QSNode>>(1.0, 3);
-        auto prior = std::make_shared<Priors::WNOAQuasiStatic::Prior<Pose>>(state, QSValues(Pose(), strain));
+        Priors::WNOAQuasiStatic::Prior<Pose>::Options prior_options;
+        prior_options.base_start_point = QSValues(Pose(), strain);
+        auto prior = std::make_shared<Priors::WNOAQuasiStatic::Prior<Pose>>(1.0, 3, prior_options);
         Estimator estimator(ExportFixture::options());
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;

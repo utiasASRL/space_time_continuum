@@ -29,17 +29,22 @@ namespace Spacetime::Priors::WNOV
         /// A 5-node, unit-length robot under the WNOV prior with a near-exact pose sensor.
         struct Fixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 5);
             std::shared_ptr<PriorType> prior;
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Sensor> sensor;
             Estimator estimator;
 
-            Fixture(double smoother_lag, bool compute_covariance = false, const PriorOptions &prior_options = PriorOptions())
+            Fixture(double smoother_lag, bool compute_covariance = false, PriorOptions<Pose> prior_options = PriorOptions<Pose>())
                 : estimator([&]
                             { EstimatorOptions options = Testing::estimatorOptions(smoother_lag); options.compute_covariance = compute_covariance; return options; }())
             {
-                prior = std::make_shared<PriorType>(state, Pose(), epsilon0, 1e-4 * Matrix6::Identity(),
-                                                    1e-2 * Matrix6::Identity(), 1e-1 * Matrix6::Identity(), prior_options);
+                prior_options.T0 = Pose();
+                prior_options.epsilon0 = epsilon0;
+                prior_options.Q0 = 1e-4 * Matrix6::Identity();
+                prior_options.Q1 = 1e-2 * Matrix6::Identity();
+                prior_options.Q2 = 1e-1 * Matrix6::Identity();
+                prior = std::make_shared<PriorType>(1.0, 5, prior_options);
+                state = prior->state();
                 sensor = std::make_shared<Sensor>(prior);
                 estimator.addPrior(prior);
                 estimator.addSensor(sensor);
@@ -116,7 +121,7 @@ namespace Spacetime::Priors::WNOV
         const Pose moved_base(gtsam::Rot3::Rz(0.1), gtsam::Point3(0.05, 0.0, 0.0));
         auto baseMiss = [&](bool remove_unary)
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.remove_unary = remove_unary;
             Fixture f(Estimator::BATCH_LAG, false, options);
             for (const double t : {0.0, 0.1, 0.2})
@@ -141,7 +146,7 @@ namespace Spacetime::Priors::WNOV
         const Pose measured(gtsam::Rot3(), gtsam::Point3(0.3, 0.0, 0.375));
         auto miss = [&](bool fixed_noise_model)
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.fixed_noise_model = fixed_noise_model;
             Fixture f(Estimator::BATCH_LAG, false, options);
             f.measure(0.0, 0.0, Pose());

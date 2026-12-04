@@ -21,14 +21,11 @@ namespace Spacetime::Interface::Standalone
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
         using ValueType = Priors::WNOA::NodeValues<Pose>;
 
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
         {
-            auto state = std::make_shared<StateType>(1.0, 2);
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+            return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
         }
 
         std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time, double x = 0.0)

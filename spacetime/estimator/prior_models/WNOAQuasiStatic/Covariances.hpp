@@ -13,7 +13,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
 {
     /**
      * @brief Arclength-dependent overrides of the quasi-static prior's arclength-axis PSD
-     *        Q2, given to WNOAQuasiStatic::Prior at construction (see
+     *        Q2, set as WNOAQuasiStatic::PriorOptions::overrides (see
      *        Priors::CovarianceOverride). Q2 is keyed by a segment's lower node:
      *        `overrideQ2(0.0, Q)` sets the segment between 0 and the next node. Q0 is not
      *        overridable.

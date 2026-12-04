@@ -410,10 +410,10 @@ namespace Spacetime
     TEST(PlotWidgetStates, RobotViewGroupsAreNotPrefixed)
     {
         using Node = Priors::WNOA::Node<gtsam::Pose3>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Node>>(1.0, 2);
-        Priors::WNOA::NodeValues<gtsam::Pose3> reference;
-        reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1, 0, 0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<gtsam::Pose3>>(state, reference);
+        Priors::WNOA::Prior<gtsam::Pose3>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1, 0, 0).finished());
+        auto prior = std::make_shared<Priors::WNOA::Prior<gtsam::Pose3>>(1.0, 2, options);
+        auto state = prior->state();
         KeyManager km;
         gtsam::Values values;
         prior->extendState(km, 0.0, gtsam::Values(), values);

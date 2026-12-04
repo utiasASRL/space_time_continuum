@@ -49,11 +49,9 @@ def test_kinematic_tendon_with_explicit_disks():
 
 
 def test_kinematic_tendon_dispatches_on_the_prior():
-    state = wnov.ContinuumRobotState(1.0, 3)
-    tendon = actuators.KinematicTendon(wnov.Prior(state, gtsam.Pose3(), STRAIGHT), 0.01, 0.0, 1.0, 0.5)
+    tendon = actuators.KinematicTendon(wnov.Prior(1.0, 3), 0.01, 0.0, 1.0, 0.5)
     assert isinstance(tendon, actuators.KinematicTendonWNOV)
-    state = wnoa_quasi_static.ContinuumRobotState(1.0, 3)
-    tendon = actuators.KinematicTendon(wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues()), 0.01, 0.0, 1.0, 0.5)
+    tendon = actuators.KinematicTendon(wnoa_quasi_static.Prior(1.0, 3), 0.01, 0.0, 1.0, 0.5)
     assert isinstance(tendon, actuators.KinematicTendonQuasiStatic)
     end_effector_state = joints.EndEffectorState([0.0])
     end_effector = joints.EndEffectorPrior(end_effector_state, gtsam.Pose3(), joints.EndEffectorPrior.DefaultCovariances())

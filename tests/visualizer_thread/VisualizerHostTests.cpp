@@ -778,8 +778,7 @@ namespace Spacetime::Visualization::Default
     {
         using Pose = gtsam::Pose3;
         using ValueType = Priors::WNOA::NodeValues<Pose>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>>(1.0, 2);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
         Estimator estimator(Testing::estimatorOptions(0.35));
         estimator.addPrior(prior);
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);

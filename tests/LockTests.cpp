@@ -33,19 +33,20 @@ namespace Spacetime
         /// A 4-node, 1 m robot with a legacy-factor WNOA prior; the base drifts at the reference velocity.
         struct Fixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 4);
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
 
             Fixture()
             {
-                ValueType reference;
-                reference.pose(kBase);
-                reference.epsilon(kStrain);
-                reference.varpi((Vector6() << 0, 0, 0.5, 0, 0.1, 0).finished());
-                Priors::WNOA::PriorOptions options;
+                Priors::WNOA::Prior<Pose>::Options options;
+                options.base_start_point.pose(kBase);
+                options.base_start_point.epsilon(kStrain);
+                options.base_start_point.varpi((Vector6() << 0, 0, 0.5, 0, 0.1, 0).finished());
+                options.Q0 = Eigen::Matrix<double, 18, 18>::Identity() * 1e-2;
+                options.Q1 = options.Q2 = options.Q3 = options.Q4 = Matrix6::Identity();
                 options.factor_type = Priors::WNOA::FactorType::Legacy;
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference, Eigen::Matrix<double, 18, 18>::Identity() * 1e-2,
-                                                                    Matrix6::Identity(), Matrix6::Identity(), Matrix6::Identity(), Matrix6::Identity(), options);
+                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 4, options);
+                state = prior->state();
             }
 
             std::shared_ptr<NodeType> node(unsigned int row, unsigned int n) const
@@ -221,10 +222,10 @@ namespace Spacetime
     TEST(Lock, LockingEverythingOnAFactorDropsIt)
     {
         // A single-node robot with its whole state locked leaves no variables.
-        auto state = std::make_shared<StateType>(std::vector<double>{0.0});
-        ValueType reference;
-        reference.pose(kBase);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference);
+        Priors::WNOA::Prior<Pose>::Options options;
+        options.base_start_point.pose(kBase);
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(std::vector<double>{0.0}, options);
+        auto state = prior->state();
         state->lock("pose", 0.0, kBase);
         state->lock("strain", 0.0, kZero);
         state->lock("velocity", 0.0, kZero);

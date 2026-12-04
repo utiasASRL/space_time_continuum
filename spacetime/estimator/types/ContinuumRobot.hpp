@@ -63,10 +63,17 @@ namespace Spacetime::Types
         
         std::vector<std::shared_ptr<NodeT>> estimation_nodes; ///< Every node, by flat index.
 
-        /// `spatial_dim` nodes evenly spaced over [0, length] [m] (requires spatial_dim >= 2; not checked).
+        /**
+         * @brief `spatial_dim` nodes evenly spaced over [0, length] [m].
+         * @throws std::invalid_argument if `spatial_dim` < 2 or `length` <= 0.
+         */
         ContinuumRobotState(double length, unsigned int spatial_dim)
             : length(length), spatial_dim(spatial_dim)
         {
+            if (spatial_dim < 2)
+                throw std::invalid_argument("ContinuumRobotState: a robot needs at least 2 nodes.");
+            if (!(length > 0.0))
+                throw std::invalid_argument("ContinuumRobotState: the robot length must be positive.");
             for (unsigned int n = 0; n < spatial_dim; n++)
             {
                 arclengths.push_back(n * length / (spatial_dim - 1));
@@ -74,15 +81,18 @@ namespace Spacetime::Types
                 // debug() << "Added arclength: " << arclengths.back() << " at index: " << n;
             }
         }
-        /// Nodes at the given ascending `arclengths` [m] (non-empty; not checked). `length` is the last one.
+        /**
+         * @brief Nodes at the given ascending `arclengths` [m]; `length` is the last one.
+         * @throws std::invalid_argument if `arclengths` is empty or not strictly ascending.
+         */
         ContinuumRobotState(std::vector<double> arclengths)
-            : length(arclengths.back()), spatial_dim(arclengths.size()), arclengths(arclengths)
+            : length(checkedArclengths(arclengths).back()), spatial_dim(arclengths.size()), arclengths(arclengths)
         {
             for (unsigned int n = 0; n < arclengths.size(); n++)
             {
                 arclength_to_index[arclengths[n]] = n;
             }
-        } // Constructor for custom node locations on the robot
+        }
 
         /// Flat index of the node at (spatial index, temporal index), or unsigned(-1) if there is none.
         unsigned int getNodeIndex(unsigned int spatial_index, unsigned int temporal_index) const
@@ -290,6 +300,17 @@ namespace Spacetime::Types
         }
 
     private:
+        // `arclengths`, after checking it is non-empty and strictly ascending (for the constructor).
+        static const std::vector<double> &checkedArclengths(const std::vector<double> &arclengths)
+        {
+            if (arclengths.empty())
+                throw std::invalid_argument("ContinuumRobotState: the node arclengths are empty.");
+            for (std::size_t n = 1; n < arclengths.size(); n++)
+                if (!(arclengths[n] > arclengths[n - 1]))
+                    throw std::invalid_argument("ContinuumRobotState: the node arclengths must be strictly ascending.");
+            return arclengths;
+        }
+
         /// Index of the entry of the sorted `sorted_values` nearest to `value`, ties (within TOLERANCE) going to the lower one.
         static unsigned int nearestIndex(const std::vector<double> &sorted_values, double value)
         {

@@ -1,7 +1,7 @@
 """A robot with a pose sensor and a kinematic tendon.
 
 A 1 m WNOA robot, its base pose and tip strain locked at their initial guesses, with the default
-tuned prior covariances (wnoa.DefaultCovariances()). A pose sensor measures the tip, and a tendon
+tuned prior covariances (those of wnoa.PriorOptions()). A pose sensor measures the tip, and a tendon
 routed 1 cm from the backbone through disks every 0.2 m (actuators.KinematicTendon) measures its
 own length: each tendon length becomes a variable compared with the straight-line path through
 the disks traced by the estimate. The estimate is solved once, at t = 0, and printed.
@@ -20,14 +20,11 @@ def main():
     # Model construction goes here
     Model = priors.wnoa
 
-    ### State construction
-    state = Model.ContinuumRobotState(length=1.0, spatial_dim=5)
-    state.lock("pose", 0.0)  # the base pose, at its initial guess (the boundary pose)
-    state.lock("strain", 1.0)  # the tip strain, at its initial guess (straight)
-
-    ### Prior construction
-    boundaryEstimate = Model.NodeValues() # Defaults to identity
-    prior = Model.Prior(state, boundaryEstimate) # Default Q values
+    ### Prior construction: the prior builds and owns the robot's grid state
+    prior_options = Model.PriorOptions()  # identity base pose, straight strain, tuned Q values
+    prior = Model.Prior(length=1.0, nodes=5, options=prior_options)
+    prior.state().lock("pose", 0.0)  # the base pose, at its initial guess (the boundary pose)
+    prior.state().lock("strain", 1.0)  # the tip strain, at its initial guess (straight)
     estimator.addPrior(prior)
 
     ### Sensor construction

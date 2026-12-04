@@ -33,12 +33,21 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         const Vector6 epsilon0 = (Vector6() << 0.0, 0.3, 0.0, 0.0, 0.0, 1.0).finished(); // bent in y, along z
         const Pose T0(gtsam::Rot3::Ry(0.2), gtsam::Point3(0.0, 0.0, 0.1));
 
+        PriorType::Options priorOptions()
+        {
+            PriorType::Options options;
+            options.base_start_point = ValuesType(T0, epsilon0);
+            options.Q0 = Q0;
+            options.Q2 = Q2;
+            return options;
+        }
+
         /// A 3-node, unit-length robot (ds = 0.5) under the quasi-static prior.
         struct Fixture
         {
             KeyManager km;
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, ValuesType(T0, epsilon0), Q0, Q2);
+            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(1.0, 3, priorOptions());
+            std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
 
             FactorVector extend(double time)

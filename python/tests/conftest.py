@@ -40,20 +40,22 @@ IDENTITY_COVARIANCES = (np.eye(18), np.eye(6), np.eye(6), np.eye(6), np.eye(6)) 
 
 
 def make_wnoa_robot(length=0.2, nodes=3, base=None, strain=STRAIGHT, lock_base=True, options=None, covariances=IDENTITY_COVARIANCES):
-    """A WNOA robot of `length` with `nodes` nodes: its grid state, (optionally) locked at the base, and its prior.
+    """A WNOA robot of `length` with `nodes` nodes: the grid state its prior owns, (optionally) locked at the base, and the prior.
 
-    `covariances` are the prior's (Q0, Q1, Q2, Q3, Q4): identity by default, or None for wnoa.DefaultCovariances().
+    `options` is the wnoa.PriorOptions to start from (default: a fresh one); its base_start_point is set from `base` and
+    `strain`. `covariances` are the prior's (Q0, Q1, Q2, Q3, Q4): identity by default, or None for the options' own
+    (the tuned ones, unless `options` sets others).
     """
     base = gtsam.Pose3() if base is None else base
-    state = wnoa.ContinuumRobotState(length, nodes)
-    reference = wnoa.NodeValues()
-    reference.pose(base)
-    reference.epsilon(strain)
     options = wnoa.PriorOptions() if options is None else options
-    prior = wnoa.Prior(state, reference, options) if covariances is None else wnoa.Prior(state, reference, *covariances, options)
+    options.base_start_point.pose(base)
+    options.base_start_point.epsilon(strain)
+    if covariances is not None:
+        options.Q0, options.Q1, options.Q2, options.Q3, options.Q4 = covariances
+    prior = wnoa.Prior(length, nodes, options)
     if lock_base:
-        state.lock("pose", 0.0, base)
-    return state, prior
+        prior.state().lock("pose", 0.0, base)
+    return prior.state(), prior
 
 
 def metis_lm_params():

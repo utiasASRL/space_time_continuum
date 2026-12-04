@@ -33,11 +33,14 @@ namespace Spacetime
 
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(std::shared_ptr<StateType> &state, unsigned int spatial_dim = 4)
         {
-            state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            node_reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-            const Eigen::Matrix<double, 6, 6> I = Eigen::Matrix<double, 6, 6>::Identity(); // identity weights, not the tuned defaults
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference, Eigen::Matrix<double, 18, 18>::Identity(), I, I, I, I);
+            Priors::WNOA::Prior<Pose>::Options options;
+            options.base_start_point.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
+            // Identity weights, not the tuned defaults.
+            options.Q0 = Eigen::Matrix<double, 18, 18>::Identity();
+            options.Q1 = options.Q2 = options.Q3 = options.Q4 = Eigen::Matrix<double, 6, 6>::Identity();
+            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
+            state = prior->state();
+            return prior;
         }
 
         std::shared_ptr<Types::MeasurementBase> makeGyroMeasurement(double arclength, double time, const Eigen::Vector3d &omega,

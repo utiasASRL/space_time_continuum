@@ -58,8 +58,8 @@ namespace Spacetime::Utilities
         /// sensor at three arclengths, on and between the node times.
         struct Problem
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
             std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Sensors::PoseSensor<ValueType>> ground_truth;
             Estimator estimator;
             WindowHistory history;
@@ -68,9 +68,10 @@ namespace Spacetime::Utilities
 
             explicit Problem(double lag) : estimator(options(lag))
             {
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference);
+                Priors::WNOA::Prior<Pose>::Options prior_options;
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, kSpatialDim, prior_options);
+                state = prior->state();
                 estimator.addPrior(prior);
 
                 const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;

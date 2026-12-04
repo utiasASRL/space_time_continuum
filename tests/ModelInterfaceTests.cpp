@@ -21,17 +21,13 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
         using Factors = std::vector<std::shared_ptr<gtsam::NonlinearFactor>>;
 
         /// A WNOA prior that logs its extendState calls into `log`.
         class RecordingPrior : public Priors::WNOA::Prior<Pose>
         {
         public:
-            RecordingPrior(std::shared_ptr<StateType> state, std::vector<std::string> &log)
-                : Priors::WNOA::Prior<Pose>(state, ValueType()), m_log(log) {}
+            explicit RecordingPrior(std::vector<std::string> &log) : Priors::WNOA::Prior<Pose>(1.0, 2), m_log(log) {}
 
             Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
             {
@@ -76,9 +72,7 @@ namespace Spacetime
             std::vector<std::string> &m_log;
         };
 
-        std::shared_ptr<StateType> makeState() { return std::make_shared<StateType>(1.0, 2); }
-
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior() { return std::make_shared<Priors::WNOA::Prior<Pose>>(makeState(), ValueType()); }
+        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior() { return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2); }
 
         std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time)
         {
@@ -157,7 +151,7 @@ namespace Spacetime
     {
         std::vector<std::string> log;
         auto first = std::make_shared<RecordingModel>("a", log);
-        auto prior = std::make_shared<RecordingPrior>(makeState(), log);
+        auto prior = std::make_shared<RecordingPrior>(log);
         auto second = std::make_shared<RecordingModel>("b", log);
 
         Estimator estimator(Testing::estimatorOptions(0.0));

@@ -229,16 +229,21 @@ namespace Spacetime::Priors::WNOA
     {
         struct PriorFixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 4);
+            std::shared_ptr<StateType> state;
             ValueType reference;
             std::shared_ptr<Prior<Pose>> prior;
 
-            explicit PriorFixture(const PriorOptions &options)
+            explicit PriorFixture(PriorOptions<Pose> options)
             {
                 reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
                 reference.varpi((Vector6() << 0, 0, 0.5, 0, 0.1, 0).finished());
                 reference.pose(Pose(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0.1, 0.2, 0.3)));
-                prior = std::make_shared<Prior<Pose>>(state, reference, Eigen::Matrix<double, 18, 18>::Identity(), kQa, kQa, kQb, kQb, options);
+                options.base_start_point = reference;
+                options.Q0 = Eigen::Matrix<double, 18, 18>::Identity();
+                options.Q1 = options.Q2 = kQa;
+                options.Q3 = options.Q4 = kQb;
+                prior = std::make_shared<Prior<Pose>>(1.0, 4, options);
+                state = prior->state();
             }
         };
     } // namespace
@@ -247,7 +252,7 @@ namespace Spacetime::Priors::WNOA
     {
         for (FactorType type : {FactorType::Legacy, FactorType::WNOA})
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.factor_type = type;
             PriorFixture f(options);
             KeyManager km;
@@ -282,7 +287,7 @@ namespace Spacetime::Priors::WNOA
         // each factor type must use the zero-error node of its own space factor.
         for (FactorType type : {FactorType::Legacy, FactorType::WNOA})
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.factor_type = type;
             PriorFixture f(options);
             KeyManager km;
@@ -297,7 +302,7 @@ namespace Spacetime::Priors::WNOA
     TEST(WNOAFactors, WNOAUnaryFactorUsesTheFullQ0AndAnExactJacobian)
     {
         // The WNOA and legacy factor types share the unary factor.
-        PriorOptions options;
+        PriorOptions<Pose> options;
         options.factor_type = FactorType::WNOA;
         PriorFixture f(options);
         KeyManager km;
@@ -323,8 +328,8 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAFactors, PriorDefaultsToTheUncoupledGroupFactors)
     {
-        EXPECT_EQ(PriorOptions().factor_type, FactorType::WNOA);
-        PriorFixture f{PriorOptions()};
+        EXPECT_EQ(PriorOptions<Pose>().factor_type, FactorType::WNOA);
+        PriorFixture f{PriorOptions<Pose>()};
         KeyManager km;
         gtsam::Values current, fresh;
         auto row0 = f.prior->extendState(km, 0.0, current, fresh);
@@ -337,7 +342,7 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAFactors, PriorUsesTheLieAlgebraFactorsWhenExperimental)
     {
-        PriorOptions options;
+        PriorOptions<Pose> options;
         options.factor_type = FactorType::Experimental;
         PriorFixture f(options);
         KeyManager km;
@@ -359,7 +364,7 @@ namespace Spacetime::Priors::WNOA
         // An off-node measurement: the inflated factor weighs the same residual less.
         auto errorFor = [](bool fixed)
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.fixed_noise_model = fixed;
             PriorFixture f(options);
             KeyManager km;
@@ -392,7 +397,7 @@ namespace Spacetime::Priors::WNOA
             gtsam::Values values;
         };
 
-        ExtendedRows extendThreeRows(const PriorOptions &options)
+        ExtendedRows extendThreeRows(const PriorOptions<Pose> &options)
         {
             PriorFixture f(options);
             KeyManager km;
@@ -418,7 +423,7 @@ namespace Spacetime::Priors::WNOA
     {
         for (FactorType type : {FactorType::Experimental, FactorType::Legacy, FactorType::WNOA})
         {
-            PriorOptions options;
+            PriorOptions<Pose> options;
             options.factor_type = type;
             EXPECT_FALSE(options.remove_unary);
             const std::size_t per_row = type == FactorType::Experimental ? 3u : 1u;
@@ -432,7 +437,7 @@ namespace Spacetime::Priors::WNOA
     {
         for (FactorType type : {FactorType::Experimental, FactorType::Legacy, FactorType::WNOA})
         {
-            PriorOptions with, without;
+            PriorOptions<Pose> with, without;
             with.factor_type = without.factor_type = type;
             without.remove_unary = true;
             const ExtendedRows kept = extendThreeRows(with), removed = extendThreeRows(without);
@@ -453,7 +458,7 @@ namespace Spacetime::Priors::WNOA
     {
         for (FactorType type : {FactorType::Experimental, FactorType::Legacy, FactorType::WNOA})
         {
-            PriorOptions with, without;
+            PriorOptions<Pose> with, without;
             with.factor_type = without.factor_type = type;
             without.remove_unary = true;
             EXPECT_TRUE(extendThreeRows(with).values.equals(extendThreeRows(without).values, 1e-12));
@@ -471,7 +476,7 @@ namespace Spacetime::Priors::WNOA
         })");
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(path));
-        const PriorOptions options = loader.loadWNOAPriorOptions();
+        const PriorOptions<Pose> options = loader.loadWNOAPriorOptions();
         EXPECT_EQ(options.factor_type, FactorType::Legacy);
         EXPECT_TRUE(options.fixed_noise_model);
         EXPECT_TRUE(options.remove_unary);
@@ -496,7 +501,7 @@ namespace Spacetime::Priors::WNOA
         const std::string path = writeTempConfig("wnoa_prior_options_missing.json", R"({ "prior": { "type": "wnoa", "time_period": 0.1, "wnoa": {} } })");
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(path));
-        const PriorOptions options = loader.loadWNOAPriorOptions();
+        const PriorOptions<Pose> options = loader.loadWNOAPriorOptions();
         EXPECT_EQ(options.factor_type, FactorType::WNOA);
         EXPECT_FALSE(options.fixed_noise_model);
         EXPECT_FALSE(options.remove_unary);

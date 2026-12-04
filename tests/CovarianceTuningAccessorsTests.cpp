@@ -36,7 +36,7 @@ namespace Spacetime
         /// A WNOA prior with two time rows (t = 0, 0.1) on a 1 m, 4-node robot, at a perturbed state.
         struct Rig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 4);
+            std::shared_ptr<StateType> state;
             std::shared_ptr<PriorType> prior;
             gtsam::Values x;
 
@@ -44,7 +44,10 @@ namespace Spacetime
             {
                 ValueType reference;
                 reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorType>(state, reference);
+                PriorType::Options options;
+                options.base_start_point = reference;
+                prior = std::make_shared<PriorType>(1.0, 4, options);
+                state = prior->state();
                 KeyManager km;
                 gtsam::Values new_values;
                 for (double t : {0.0, 0.1})

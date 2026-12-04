@@ -15,17 +15,12 @@
 namespace Spacetime
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
 
     namespace
     {
         std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(unsigned int spatial_dim)
         {
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim);
         }
     }
 

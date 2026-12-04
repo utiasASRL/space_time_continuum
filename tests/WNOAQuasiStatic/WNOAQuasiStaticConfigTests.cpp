@@ -67,32 +67,46 @@ namespace Spacetime::Priors::WNOAQuasiStatic
     TEST(WNOAQuasiStaticConfig, ReadsThePoseAndStrainPartsOfTheWNOASection)
     {
         const auto loader = loaderFor("qs_prior.json", kConfig);
-        NodeValues<Pose> base;
-        double time_period = -1.0;
-        PriorType::Matrix2N Q0 = PriorType::Matrix2N::Identity();
-        PriorType::MatrixN Q2 = PriorType::MatrixN::Identity();
-        loader.loadWNOAQuasiStaticPrior<Pose>(base, time_period, Q0, Q2);
+        const PriorOptions<Pose> options = loader.loadWNOAQuasiStaticPriorOptions<Pose>();
 
-        EXPECT_DOUBLE_EQ(time_period, 0.05);
+        EXPECT_DOUBLE_EQ(loader.loadPriorTimePeriod(-1.0), 0.05);
         const Vector12 expected_Q0 = 2.0 * (Vector12() << 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12).finished();
-        EXPECT_TRUE(Q0.isApprox(PriorType::Matrix2N(expected_Q0.asDiagonal())));
-        EXPECT_TRUE(Q2.isApprox(PriorType::MatrixN((2.0 * Vector6(0.1, 0.2, 0.3, 0.4, 0.5, 0.6)).asDiagonal())));
+        EXPECT_TRUE(options.Q0.isApprox(PriorType::Matrix2N(expected_Q0.asDiagonal())));
+        EXPECT_TRUE(options.Q2.isApprox(PriorType::MatrixN((2.0 * Vector6(0.1, 0.2, 0.3, 0.4, 0.5, 0.6)).asDiagonal())));
 
         Eigen::Matrix4d T0;
         T0 << 0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1;
-        EXPECT_TRUE(base.pose().equals(Pose(T0)));
-        EXPECT_TRUE(base.epsilon().isApprox((Vector6() << 0, 0, 0, 0, 0, 1).finished()));
+        EXPECT_TRUE(options.base_start_point.pose().equals(Pose(T0)));
+        EXPECT_TRUE(options.base_start_point.epsilon().isApprox((Vector6() << 0, 0, 0, 0, 0, 1).finished()));
+    }
+
+    TEST(WNOAQuasiStaticConfig, MissingEntriesKeepTheDefaults)
+    {
+        const auto loader = loaderFor("qs_partial.json", R"({ "prior": { "type": "wnoa_quasi_static",
+            "wnoa": { "weights": { "Q2": [1, 1, 1, 1, 1, 1] } } } })");
+        const PriorOptions<Pose> defaults;
+        const PriorOptions<Pose> options = loader.loadWNOAQuasiStaticPriorOptions<Pose>();
+        EXPECT_DOUBLE_EQ(loader.loadPriorTimePeriod(-1.0), -1.0);
+        EXPECT_TRUE(options.Q0.isApprox(defaults.Q0));
+        EXPECT_TRUE(options.Q2.isApprox(PriorType::MatrixN::Identity()));
+        EXPECT_TRUE(options.base_start_point.pose().equals(defaults.base_start_point.pose()));
+        EXPECT_TRUE(options.base_start_point.epsilon().isApprox(defaults.base_start_point.epsilon()));
+        EXPECT_TRUE(options.overrides.empty());
+
+        const PriorOptions<Pose> absent = loaderFor("qs_absent.json", R"({ "prior": { "type": "wnoa_quasi_static" } })").loadWNOAQuasiStaticPriorOptions<Pose>();
+        EXPECT_TRUE(absent.Q0.isApprox(defaults.Q0));
+        EXPECT_TRUE(absent.Q2.isApprox(defaults.Q2));
     }
 
     TEST(WNOAQuasiStaticConfig, ReadsTheNoiseModelOptionsOfTheWNOASection)
     {
-        const PriorOptions options = loaderFor("qs_options.json", kConfig).loadWNOAQuasiStaticPriorOptions();
+        const PriorOptions<Pose> options = loaderFor("qs_options.json", kConfig).loadWNOAQuasiStaticPriorOptions();
         EXPECT_TRUE(options.fixed_noise_model);
         EXPECT_FALSE(options.cache_noise_model);
 
-        const PriorOptions defaults = loaderFor("qs_no_options.json", R"({ "prior": { "type": "wnoa_quasi_static" } })").loadWNOAQuasiStaticPriorOptions();
-        EXPECT_EQ(defaults.fixed_noise_model, PriorOptions().fixed_noise_model);
-        EXPECT_EQ(defaults.cache_noise_model, PriorOptions().cache_noise_model);
+        const PriorOptions<Pose> defaults = loaderFor("qs_no_options.json", R"({ "prior": { "type": "wnoa_quasi_static" } })").loadWNOAQuasiStaticPriorOptions();
+        EXPECT_EQ(defaults.fixed_noise_model, PriorOptions<Pose>().fixed_noise_model);
+        EXPECT_EQ(defaults.cache_noise_model, PriorOptions<Pose>().cache_noise_model);
     }
 
     TEST(WNOAQuasiStaticConfig, EstimatorQuasiStaticOptionIsRead)

@@ -37,11 +37,20 @@ namespace Spacetime
             return options;
         }
 
+        std::shared_ptr<QSPrior> makePrior()
+        {
+            QSPrior::Options options;
+            options.base_start_point = QSValues(Pose(), epsilon0);
+            options.Q0 = 1e-6 * Matrix12::Identity();
+            options.Q2 = 1e-2 * Matrix6::Identity();
+            return std::make_shared<QSPrior>(1.0, 3, options);
+        }
+
         /// A 3-node, unit-length robot under the quasi-static prior, with two tip pose sensors.
         struct Fixture
         {
-            std::shared_ptr<QSState> state = std::make_shared<QSState>(1.0, 3);
-            std::shared_ptr<QSPrior> prior = std::make_shared<QSPrior>(state, QSValues(Pose(), epsilon0), 1e-6 * Matrix12::Identity(), 1e-2 * Matrix6::Identity());
+            std::shared_ptr<QSPrior> prior = makePrior();
+            std::shared_ptr<QSState> state = prior->state();
             std::shared_ptr<QSSensor> a = std::make_shared<QSSensor>(prior);
             std::shared_ptr<QSSensor> b = std::make_shared<QSSensor>(prior);
             Estimator estimator;
@@ -188,8 +197,8 @@ namespace Spacetime
     TEST(QuasiStaticEstimator, WorksWithTheWNOAPriorToo)
     {
         using WNOAValues = Priors::WNOA::NodeValues<Pose>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>>(1.0, 2);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, WNOAValues());
+        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+        auto state = prior->state();
         auto sensor = std::make_shared<Sensors::PoseSensor<WNOAValues>>(prior);
         Estimator estimator(quasiStaticOptions(Estimator::BATCH_LAG));
         estimator.addPrior(prior);
