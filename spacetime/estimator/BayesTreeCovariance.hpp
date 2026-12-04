@@ -38,6 +38,10 @@ namespace Spacetime
         const gtsam::GaussianBayesTree &bayesTree() const { return bayesTree_; }
     };
 
+} // namespace Spacetime
+
+namespace Spacetime::internal
+{
     /**
      * @brief Covariance recovery on a Bayes tree (the tree form of Barfoot's eq. 3.73).
      *
@@ -271,6 +275,6 @@ namespace Spacetime
             return result;
         }
     } // namespace BayesTreeCovariance
-}
+} // namespace Spacetime::internal
 
 #endif // BAYESTREECOVARIANCE_HPP

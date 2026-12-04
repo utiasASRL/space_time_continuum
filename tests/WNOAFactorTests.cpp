@@ -10,19 +10,19 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "ProcessId.hpp"
 
-namespace Spacetime::Priors::WNOA
+namespace Spacetime::ContinuumRobots::WNOA
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using TestNode = Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using ValueType = WNOA::NodeValues<Pose>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
@@ -42,7 +42,7 @@ namespace Spacetime::Priors::WNOA
             return noise->covariance();
         }
 
-        void insertValues(const std::shared_ptr<NodeType> &node, const ValueType &v, gtsam::Values &values)
+        void insertValues(const std::shared_ptr<TestNode> &node, const ValueType &v, gtsam::Values &values)
         {
             node->insert("pose", v.pose(), values);
             node->insert("strain", v.epsilon(), values);
@@ -74,18 +74,18 @@ namespace Spacetime::Priors::WNOA
     TEST(WNOAFactors, EachFactorUsesItsOwnSpacing)
     {
         // Factors built back to back with different spacings must not share a noise model.
-        KeyManager km;
-        auto n0 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto n1 = std::make_shared<NodeType>(km, 0.1, 0.0);
-        auto n2 = std::make_shared<NodeType>(km, 0.4, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto n0 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto n1 = std::make_shared<TestNode>(km, 0.1, 0.0);
+        auto n2 = std::make_shared<TestNode>(km, 0.4, 0.0);
         auto short_factor = BinarySpaceFactor::createFactor<Pose>(n0, n1, kQa, kQb);
         auto long_factor = BinarySpaceFactor::createFactor<Pose>(n1, n2, kQa, kQb);
         EXPECT_TRUE(covarianceOf(*short_factor).isApprox(Functions<Pose>::getQs(0.1, kQa, kQb), 1e-9));
         EXPECT_TRUE(covarianceOf(*long_factor).isApprox(Functions<Pose>::getQs(0.3, kQa, kQb), 1e-9));
 
-        auto t0 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto t1 = std::make_shared<NodeType>(km, 0.0, 0.05);
-        auto t2 = std::make_shared<NodeType>(km, 0.0, 0.25);
+        auto t0 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto t1 = std::make_shared<TestNode>(km, 0.0, 0.05);
+        auto t2 = std::make_shared<TestNode>(km, 0.0, 0.25);
         auto short_time = BinaryTimeFactor::createFactor<Pose>(t0, t1, kQa, kQb);
         auto long_time = BinaryTimeFactor::createFactor<Pose>(t1, t2, kQa, kQb);
         EXPECT_TRUE(covarianceOf(*short_time).isApprox(Functions<Pose>::getQt(0.05, kQa, kQb), 1e-9));
@@ -94,9 +94,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAFactors, SpaceJacobiansWithNonzeroRates)
     {
-        KeyManager km;
-        auto node0 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node1 = std::make_shared<NodeType>(km, 0.3, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node0 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node1 = std::make_shared<TestNode>(km, 0.3, 0.0);
         for (bool coupling : {true, false})
         {
             auto factor = BinarySpaceFactor::createFactor<Pose>(node0, node1, kQa, kQb, coupling);
@@ -116,9 +116,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAFactors, TimeJacobiansWithNonzeroRates)
     {
-        KeyManager km;
-        auto node0 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node1 = std::make_shared<NodeType>(km, 0.0, 0.2);
+        Spacetime::Types::KeyManager km;
+        auto node0 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node1 = std::make_shared<TestNode>(km, 0.0, 0.2);
         auto factor = BinaryTimeFactor::createFactor<Pose>(node0, node1, kQa, kQb);
         for (int trial = 0; trial < 5; trial++)
         {
@@ -231,7 +231,7 @@ namespace Spacetime::Priors::WNOA
         {
             std::shared_ptr<StateType> state;
             ValueType reference;
-            std::shared_ptr<Prior<Pose>> prior;
+            std::shared_ptr<Prior<Node<Pose>>> prior;
 
             explicit PriorFixture(PriorOptions<Pose> options)
             {
@@ -242,7 +242,7 @@ namespace Spacetime::Priors::WNOA
                 options.Q0 = Eigen::Matrix<double, 18, 18>::Identity();
                 options.Q1 = options.Q2 = kQa;
                 options.Q3 = options.Q4 = kQb;
-                prior = std::make_shared<Prior<Pose>>(1.0, 4, options);
+                prior = std::make_shared<Prior<Node<Pose>>>(1.0, 4, options);
                 state = prior->state();
             }
         };
@@ -255,7 +255,7 @@ namespace Spacetime::Priors::WNOA
             PriorOptions<Pose> options;
             options.factor_type = type;
             PriorFixture f(options);
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             gtsam::Values current, fresh;
 
             auto row0 = f.prior->extendState(km, 0.0, current, fresh);
@@ -290,7 +290,7 @@ namespace Spacetime::Priors::WNOA
             PriorOptions<Pose> options;
             options.factor_type = type;
             PriorFixture f(options);
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             gtsam::Values current, fresh;
             auto row0 = f.prior->extendState(km, 0.0, current, fresh);
             for (const auto &factor : row0)
@@ -305,7 +305,7 @@ namespace Spacetime::Priors::WNOA
         PriorOptions<Pose> options;
         options.factor_type = FactorType::WNOA;
         PriorFixture f(options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values current, fresh;
         auto row0 = f.prior->extendState(km, 0.0, current, fresh);
         std::shared_ptr<UnaryFactor::Factor<Pose>> unary;
@@ -316,7 +316,7 @@ namespace Spacetime::Priors::WNOA
         EXPECT_TRUE(covarianceOf(*unary).isApprox(Eigen::Matrix<double, 18, 18>::Identity()));
 
         // Far from the reference, where gtsam::PriorFactor's identity Jacobian is inexact.
-        auto base = std::dynamic_pointer_cast<NodeType>(f.state->estimation_nodes.front());
+        auto base = std::dynamic_pointer_cast<TestNode>(f.state->estimation_nodes.front());
         ValueType far;
         far.pose(f.reference.pose() * Pose::Expmap((Vector6() << 1.0, -0.5, 0.8, 0.2, 0.1, -0.3).finished()));
         far.epsilon((Vector6() << 0.1, 0.2, 0.3, 0.4, 0.5, 0.6).finished());
@@ -330,7 +330,7 @@ namespace Spacetime::Priors::WNOA
     {
         EXPECT_EQ(PriorOptions<Pose>().factor_type, FactorType::WNOA);
         PriorFixture f{PriorOptions<Pose>()};
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values current, fresh;
         auto row0 = f.prior->extendState(km, 0.0, current, fresh);
         EXPECT_EQ(countFactors<gtsam::WnoaMotionFactor<Pose>>(row0), 0u);
@@ -345,7 +345,7 @@ namespace Spacetime::Priors::WNOA
         PriorOptions<Pose> options;
         options.factor_type = FactorType::Experimental;
         PriorFixture f(options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values current, fresh;
         auto row0 = f.prior->extendState(km, 0.0, current, fresh);
         EXPECT_EQ(countFactors<gtsam::WnoaMotionFactor<Pose>>(row0), 3u);
@@ -367,7 +367,7 @@ namespace Spacetime::Priors::WNOA
             PriorOptions<Pose> options;
             options.fixed_noise_model = fixed;
             PriorFixture f(options);
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             gtsam::Values values, fresh;
             for (double t : {0.0, 0.1})
             {
@@ -376,7 +376,7 @@ namespace Spacetime::Priors::WNOA
                 fresh.clear();
             }
             auto inner = std::make_shared<gtsam::PriorFactor<Pose>>(
-                Interpolator<Pose>::InterpolatedKeys::Pose(), Pose(gtsam::Rot3(), gtsam::Point3(1, 1, 1)),
+                Interpolator<Node<Pose>>::InterpolatedKeys::Pose(), Pose(gtsam::Rot3(), gtsam::Point3(1, 1, 1)),
                 gtsam::noiseModel::Gaussian::Covariance(Matrix6::Identity() * 1e-2));
             auto factor = f.prior->getOuterFactor(0.05, 0.4, inner);
             return factor->error(values);
@@ -400,7 +400,7 @@ namespace Spacetime::Priors::WNOA
         ExtendedRows extendThreeRows(const PriorOptions<Pose> &options)
         {
             PriorFixture f(options);
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             ExtendedRows out;
             for (double t : {0.0, 0.1, 0.2})
             {
@@ -555,4 +555,4 @@ namespace Spacetime::Priors::WNOA
         EXPECT_DOUBLE_EQ(end, 20.0); // missing entries keep the value passed in
         std::remove(path.c_str());
     }
-} // namespace Spacetime::Priors::WNOA
+} // namespace Spacetime::ContinuumRobots::WNOA

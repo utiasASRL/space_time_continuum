@@ -15,19 +15,19 @@
 #include <rclcpp/clock.hpp>
 #include <rclcpp/time.hpp>
 
-#include <spacetime/interface/Clock.hpp>
+#include <spacetime/interface/ClockBase.hpp>
 
 namespace Spacetime::Interface::Ros2
 {
     /**
-     * @brief An Interface::Clock reading a ROS2 clock (typically a node's, so it follows
+     * @brief An Interface::ClockBase reading a ROS2 clock (typically a node's, so it follows
      *        use_sim_time), relative to an origin: estimation time is
      *        `start_time + (ros_time - origin)` seconds, which keeps the estimator's times
      *        small (ROS time counts from the epoch). The origin is the clock's first
      *        non-zero reading at tryStart(): a sim-time clock reads zero until the first
      *        /clock message. Thread-safe.
      */
-    class RosClock : public Interface::Clock
+    class RosClock : public Interface::ClockBase
     {
     public:
         /// Unstarted, reading `start_time` (seconds) until tryStart() succeeds. Throws std::invalid_argument if `clock` is null.

@@ -15,12 +15,12 @@
 #include <mutex>
 #include <stop_token>
 
-#include <spacetime/interface/Clock.hpp>
+#include <spacetime/interface/ClockBase.hpp>
 
 namespace Spacetime::Interface::Standalone
 {
-    /// An Interface::Clock that the standalone threads can (re)start and sleep on. All methods are safe to call from any thread.
-    struct PacingClock : public Interface::Clock
+    /// An Interface::ClockBase that the standalone threads can (re)start and sleep on. All methods are safe to call from any thread.
+    struct PacingClockBase : public Interface::ClockBase
     {
         /// (Re)starts the clock so that now() reads `time`. Called by the runner as it starts.
         virtual void start(double time) = 0;
@@ -32,7 +32,7 @@ namespace Spacetime::Interface::Standalone
      * @brief Offline time, advanced only by the estimator runner: sleepUntil jumps straight
      *        to the requested time, so playback runs as fast as the estimator can go.
      */
-    class SteppedClock : public PacingClock
+    class SteppedClock : public PacingClockBase
     {
     public:
         /// Sets the time to `time` (seconds).
@@ -49,7 +49,7 @@ namespace Spacetime::Interface::Standalone
     };
 
     /// Real time: the wall-clock (steady_clock) time elapsed since start(), offset by the start time.
-    class WallClock : public PacingClock
+    class WallClock : public PacingClockBase
     {
     public:
         /// Starts at time 0 now; EstimatorRunner::start() restarts it at the start time.

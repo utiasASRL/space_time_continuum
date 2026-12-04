@@ -9,7 +9,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/utilities/RobotShape.hpp>
 
@@ -18,9 +18,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using Shape = Utilities::RobotShape<NodeType>;
 
         constexpr unsigned int kSpatialDim = 4;
@@ -32,7 +32,7 @@ namespace Spacetime
             std::shared_ptr<PriorT> prior = makePrior();
             std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             Shape shape{state};
 
             static std::shared_ptr<PriorT> makePrior()

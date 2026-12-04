@@ -17,10 +17,10 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/MultiInterpolationFactor.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/MultiInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include "TestEstimatorOptions.hpp"
 
@@ -29,9 +29,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
         using Keys = ValueType::InterpolatedKeys;
         using Vector6 = gtsam::Vector6;
 
@@ -55,13 +55,13 @@ namespace Spacetime
         };
 
         /// A toy actuator whose 6-dim input is the strain it imposes, at each of its arclengths independently.
-        class StrainActuator : public Types::ActuatorBase
+        class StrainActuator : public Actuators::ActuatorBase
         {
         public:
             StrainActuator(pStatefulType prior, std::vector<double> arclengths, double sigma = 0.1)
-                : Types::ActuatorBase(std::move(prior), std::move(arclengths), 6), m_sigma(sigma) {}
+                : Actuators::ActuatorBase(std::move(prior), std::move(arclengths), 6), m_sigma(sigma) {}
 
-            InnerFactors getFactors(const Types::MeasurementBase &, gtsam::Key input_key) const override
+            InnerFactors getFactors(const Types::Measurement &, gtsam::Key input_key) const override
             {
                 InnerFactors factors;
                 for (size_t i = 0; i < arclengths().size(); ++i)
@@ -73,23 +73,23 @@ namespace Spacetime
             double m_sigma;
         };
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(std::shared_ptr<StateType> &state)
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior(std::shared_ptr<StateType> &state)
         {
-            Priors::WNOA::Prior<Pose>::Options options;
+            ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
             options.base_start_point.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 4, options);
+            auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 4, options);
             state = prior->state();
             return prior;
         }
 
         const Vector6 kInput = (Vector6() << 0.5, -0.2, 0.1, 0.0, 0.0, 1.0).finished();
 
-        std::shared_ptr<Types::MeasurementBase> makeInput(double time, const Vector6 &value = kInput, double variance = 1e-2)
+        std::shared_ptr<Types::Measurement> makeInput(double time, const Vector6 &value = kInput, double variance = 1e-2)
         {
-            return std::make_shared<Types::MeasurementBase>(0.0, time, value, Eigen::Matrix<double, 6, 6>::Identity() * variance);
+            return std::make_shared<Types::Measurement>(0.0, time, value, Eigen::Matrix<double, 6, 6>::Identity() * variance);
         }
 
-        void extendPrior(Types::Model &prior, KeyManager &km, std::initializer_list<double> times, gtsam::Values &values)
+        void extendPrior(Types::Model &prior, Spacetime::Types::KeyManager &km, std::initializer_list<double> times, gtsam::Values &values)
         {
             for (double t : times)
             {
@@ -100,14 +100,14 @@ namespace Spacetime
         }
 
         /// A sensor measuring an actuator's input directly, through the actuator's own outer factor.
-        class InputSensor : public Types::SensorBase
+        class InputSensor : public Sensors::SensorBase
         {
         public:
-            using Types::SensorBase::SensorBase;
+            using Sensors::SensorBase::SensorBase;
 
             gtsam::NoiseModelFactor::shared_ptr getFactor(const pMeasurementType measurement) const override
             {
-                return std::make_shared<gtsam::PriorFactor<gtsam::Vector>>(Types::InputKeys::Input(), gtsam::Vector(measurement->value.reshaped()),
+                return std::make_shared<gtsam::PriorFactor<gtsam::Vector>>(Actuators::InputKeys::Input(), gtsam::Vector(measurement->value.reshaped()),
                                                                            gtsam::noiseModel::Gaussian::Covariance(measurement->covariance));
             }
         };
@@ -124,10 +124,10 @@ namespace Spacetime
         auto prior = makePrior(state);
         EXPECT_THROW(StrainActuator(nullptr, {0.5}), std::runtime_error);
         EXPECT_THROW(StrainActuator(prior, {}), std::invalid_argument);
-        struct Dimensionless : Types::ActuatorBase
+        struct Dimensionless : Actuators::ActuatorBase
         {
-            using Types::ActuatorBase::ActuatorBase;
-            InnerFactors getFactors(const Types::MeasurementBase &, gtsam::Key) const override { return {}; }
+            using Actuators::ActuatorBase::ActuatorBase;
+            InnerFactors getFactors(const Types::Measurement &, gtsam::Key) const override { return {}; }
         };
         EXPECT_THROW(Dimensionless(prior, {0.5}, 0), std::invalid_argument);
     }
@@ -143,7 +143,7 @@ namespace Spacetime
         actuator.addMeasurement(makeInput(0.05, 2.0 * kInput, 4e-2));
         actuator.addMeasurement(makeInput(0.2));
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         const auto factors = actuator.extendState(km, 0.1, values, new_values);
 
@@ -178,12 +178,12 @@ namespace Spacetime
     {
         std::shared_ptr<StateType> state;
         StrainActuator actuator(makePrior(state), {0.5});
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         // A covariance of the wrong size, then a value of the wrong size.
-        actuator.addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, 0.0, kInput, Eigen::Matrix3d::Identity()));
+        actuator.addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.0, kInput, Eigen::Matrix3d::Identity()));
         EXPECT_THROW(actuator.extendState(km, 0.1, values, new_values), std::invalid_argument);
-        actuator.addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, 0.0, Eigen::Vector3d::Ones(), Eigen::Matrix3d::Identity()));
+        actuator.addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.0, Eigen::Vector3d::Ones(), Eigen::Matrix3d::Identity()));
         EXPECT_THROW(actuator.extendState(km, 0.1, values, new_values), std::invalid_argument);
         EXPECT_TRUE(new_values.empty());
     }
@@ -196,7 +196,7 @@ namespace Spacetime
         StrainActuator actuator(prior, {0.2, 0.5, 0.8});
         actuator.addMeasurement(makeInput(0.05));
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extendPrior(*prior, km, {0.0, 0.1}, values);
         gtsam::Values new_values;
@@ -220,7 +220,7 @@ namespace Spacetime
         auto prior = makePrior(state);
         StrainActuator actuator(prior, {0.5});
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extendPrior(*prior, km, {0.0, 0.1}, values);
         int i = 0;
@@ -230,7 +230,7 @@ namespace Spacetime
         const gtsam::Key input_key = gtsam::Symbol('u', 0);
         values.insert(input_key, gtsam::Vector(kInput));
 
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         auto node00 = state->getClosestShiftedNode(0.5, 0.05, -1, -1);
         ASSERT_NE(node00, nullptr);
         auto node01 = state->getNextTemporalNode(node00);
@@ -239,8 +239,8 @@ namespace Spacetime
         ASSERT_TRUE(node00 && node01 && node10 && node11);
         auto interpolator = InterpolatorType(Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity(),
                                              Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity());
-        const auto inner = Types::StatefulModel<>::singlePointFactor(actuator.getFactors(*makeInput(0.05), input_key).at(0));
-        Priors::InterpolationFactor<InterpolatorType> factor(inner,
+        const auto inner = Types::StatefulModelBase<>::singlePointFactor(actuator.getFactors(*makeInput(0.05), input_key).at(0));
+        ContinuumRobots::InterpolationFactor<InterpolatorType> factor(inner,
                                                              interpolator, 0.05, 0.5, node00, node01, node10, node11, true);
         // The pass-through input is one of the factor's own keys.
         EXPECT_TRUE(hasKey(factor, input_key));
@@ -274,19 +274,19 @@ namespace Spacetime
         StrainActuator actuator(makePrior(state), {0.5});
         actuator.addMeasurement(makeInput(0.0, kInput));
         actuator.addMeasurement(makeInput(0.1, 2.0 * kInput));
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         actuator.extendState(km, 0.1, gtsam::Values(), values);
         const gtsam::Key u0 = gtsam::Symbol('u', 0), u1 = gtsam::Symbol('u', 1);
 
         const auto at = [&](double time)
-        { return std::dynamic_pointer_cast<Types::InputNodeValues>(actuator.query(time, 0.0, values)); };
+        { return std::dynamic_pointer_cast<Actuators::InputNodeValues>(actuator.query(time, 0.0, values)); };
         ASSERT_NE(at(0.02), nullptr);
         EXPECT_TRUE(at(0.02)->input().isApprox(kInput));
         EXPECT_TRUE(at(0.08)->input().isApprox(2.0 * kInput));
         EXPECT_EQ(actuator.query(0.2, 0.0, values), nullptr); // after the last input
 
-        auto inner = std::make_shared<gtsam::PriorFactor<gtsam::Vector>>(Types::InputKeys::Input(), gtsam::Vector(kInput),
+        auto inner = std::make_shared<gtsam::PriorFactor<gtsam::Vector>>(Actuators::InputKeys::Input(), gtsam::Vector(kInput),
                                                                          gtsam::noiseModel::Isotropic::Sigma(6, 1.0));
         const auto factor = actuator.getOuterFactor(0.08, 0.0, inner);
         ASSERT_NE(factor, nullptr);
@@ -330,7 +330,7 @@ namespace Spacetime
         StrainActuator actuator(prior, {0.5});
         actuator.addMeasurement(makeInput(-1.0));
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extendPrior(*prior, km, {0.0}, values);
         gtsam::Values new_values;
@@ -395,24 +395,24 @@ namespace Spacetime
         };
 
         /// An actuator returning whatever factors it was given (keyed on its input through `make`).
-        class ScriptedActuator : public Types::ActuatorBase
+        class ScriptedActuator : public Actuators::ActuatorBase
         {
         public:
             using Make = std::function<InnerFactors(gtsam::Key)>;
             ScriptedActuator(pStatefulType stateful, std::vector<double> arclengths, unsigned int input_dim, Make make)
-                : Types::ActuatorBase(std::move(stateful), std::move(arclengths), input_dim), m_make(std::move(make)) {}
+                : Actuators::ActuatorBase(std::move(stateful), std::move(arclengths), input_dim), m_make(std::move(make)) {}
 
-            InnerFactors getFactors(const Types::MeasurementBase &, gtsam::Key input_key) const override { return m_make(input_key); }
+            InnerFactors getFactors(const Types::Measurement &, gtsam::Key input_key) const override { return m_make(input_key); }
 
         private:
             Make m_make;
         };
 
         /// Extends `prior` at 0 and 0.1, then returns `actuator`'s factors for one input at t = 0.05.
-        std::vector<std::shared_ptr<gtsam::NonlinearFactor>> factorsOfOneInput(Types::Model &prior, Types::ActuatorBase &actuator,
+        std::vector<std::shared_ptr<gtsam::NonlinearFactor>> factorsOfOneInput(Types::Model &prior, Actuators::ActuatorBase &actuator,
                                                                                gtsam::Values &values)
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             extendPrior(prior, km, {0.0, 0.1}, values);
             actuator.addMeasurement(makeInput(0.05));
             gtsam::Values new_values;
@@ -473,7 +473,7 @@ namespace Spacetime
         gtsam::Values values;
         const auto factors = factorsOfOneInput(*prior, actuator, values);
         ASSERT_EQ(factors.size(), 1u);
-        EXPECT_NE(std::dynamic_pointer_cast<Priors::MultiInterpolationFactor<Priors::WNOA::Interpolator<Pose>>>(factors[0]), nullptr);
+        EXPECT_NE(std::dynamic_pointer_cast<ContinuumRobots::MultiInterpolationFactor<ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>>>(factors[0]), nullptr);
         for (const gtsam::Key key : factors[0]->keys())
             EXPECT_FALSE(Types::isPointKey(key));
         EXPECT_TRUE(std::isfinite(factors[0]->error(values)));
@@ -512,13 +512,13 @@ namespace Spacetime
         std::shared_ptr<StateType> state;
         auto prior = makePrior(state);
         auto inner_actuator = std::make_shared<StrainActuator>(prior, std::vector<double>{0.5});
-        const gtsam::Key input0 = Types::InterpolatedKeyAt(Types::InputKeys::Input(), 0), input1 = Types::InterpolatedKeyAt(Types::InputKeys::Input(), 1);
+        const gtsam::Key input0 = Types::InterpolatedKeyAt(Actuators::InputKeys::Input(), 0), input1 = Types::InterpolatedKeyAt(Actuators::InputKeys::Input(), 1);
         ScriptedActuator one(inner_actuator, {0.0, 0.0}, 6, [&](gtsam::Key u)
                              { return ScriptedActuator::InnerFactors{std::make_shared<DifferenceFactor>(input0, u)}; });
         ScriptedActuator both(inner_actuator, {0.0, 0.0}, 6, [&](gtsam::Key)
                               { return ScriptedActuator::InnerFactors{std::make_shared<DifferenceFactor>(input0, input1)}; });
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         inner_actuator->addMeasurement(makeInput(0.0));
         inner_actuator->extendState(km, 0.0, values, values);

@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 
@@ -18,9 +18,9 @@ namespace Spacetime::Visualization::Default
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         constexpr double kLag = 0.1;
 

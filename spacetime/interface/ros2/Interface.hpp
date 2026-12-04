@@ -145,6 +145,8 @@ namespace Spacetime::Interface::Ros2
         double endTime() const { return mp_estimator_node->endTime(); }
         /// The time of the first estimate (SessionOptions::start_time), in seconds.
         double startTime() const { return mp_estimator_node->startTime(); }
+        /// The time between estimates (SessionOptions::period), in seconds.
+        double period() const { return mp_estimator_node->period(); }
         /// The current estimation time (see RosClock::now). Safe from any thread.
         double now() const { return mp_estimator_node->clock()->now(); }
         /// Always true: estimation follows the ROS clock.

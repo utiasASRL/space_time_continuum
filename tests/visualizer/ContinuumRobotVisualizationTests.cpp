@@ -12,7 +12,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include "ContinuumRobotRig.hpp"

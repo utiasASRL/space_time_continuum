@@ -9,6 +9,8 @@
  * @brief Key allocation and timestamp bookkeeping shared by every Types::Model.
  */
 
+namespace Spacetime::Types
+{
 /**
  * @brief Allocates per-character gtsam::Symbol keys and records each key's timestamp for
  *        the fixed-lag smoother, which marginalizes a key once its timestamp falls out of
@@ -43,3 +45,4 @@ private:
   KeyTimestampMap allTimestamps_;            ///< Every key ever made (never pruned).
   KeyTimestampMap pendingTimestamps_;        ///< Keys made since the last drainPending().
 };
+} // namespace Spacetime::Types

@@ -17,11 +17,11 @@
 
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>

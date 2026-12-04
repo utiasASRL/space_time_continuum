@@ -89,6 +89,8 @@ namespace Spacetime::Interface::Standalone
         }
         /// The time of the first estimate (SessionOptions::start_time), in seconds.
         double startTime() const { return m_options.start_time; }
+        /// The time between estimates (SessionOptions::period), in seconds.
+        double period() const { return m_options.period; }
         /// The resolved end time, in seconds. Valid after start().
         double endTime() const
         {
@@ -102,13 +104,13 @@ namespace Spacetime::Interface::Standalone
 
     private:
         Interface::SessionOptions m_options;
-        std::shared_ptr<PacingClock> mp_clock;
+        std::shared_ptr<PacingClockBase> mp_clock;
         Interface::EstimatorDriver::TickCallback m_tick_callback;
         mutable std::mutex m_runner_mutex; // guards mp_runner's creation against concurrent readers and m_stop_requested
         bool m_stop_requested = false;
         std::unique_ptr<EstimatorRunner> mp_runner; // built by start()
 
-        static std::shared_ptr<PacingClock> makeClock(bool real_time)
+        static std::shared_ptr<PacingClockBase> makeClock(bool real_time)
         {
             if (real_time)
                 return std::make_shared<WallClock>();

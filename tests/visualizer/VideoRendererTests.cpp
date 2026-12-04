@@ -10,7 +10,7 @@
 #include <vtkWindowToImageFilter.h>
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/VideoRenderer.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
@@ -23,9 +23,9 @@ namespace Spacetime::Visualization::Default
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         constexpr double kPeriod = 0.1;
 
@@ -54,7 +54,7 @@ namespace Spacetime::Visualization::Default
                 options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1.0, 0, 0).finished());
                 prior = std::make_shared<PriorT>(0.5, 4, options);
                 state = prior->state();
-                KeyManager km;
+                Spacetime::Types::KeyManager km;
                 for (int k = 0; k <= 10; k++)
                 {
                     gtsam::Values new_values;

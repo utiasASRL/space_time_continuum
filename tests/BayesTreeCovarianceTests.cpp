@@ -17,7 +17,7 @@ namespace Spacetime
 {
     namespace
     {
-        using KeyPair = BayesTreeCovariance::KeyPair;
+        using KeyPair = internal::BayesTreeCovariance::KeyPair;
 
         /**
          * A random linear-Gaussian problem on a K x N grid of variables of mixed dimension,
@@ -130,7 +130,7 @@ namespace Spacetime
             }
         };
 
-        void expectMatchesMarginals(const BayesTreeCovariance::Result &result, const gtsam::Marginals &marginals)
+        void expectMatchesMarginals(const internal::BayesTreeCovariance::Result &result, const gtsam::Marginals &marginals)
         {
             for (const auto &[pair, block] : result.blocks)
             {
@@ -171,7 +171,7 @@ namespace Spacetime
         solution.insert(x1, gtsam::Vector1(0.0));
         const BayesTreeMarginals marginals(graph, solution);
 
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), {{x0, x0}, {x0, x1}, {x1, x1}});
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), {{x0, x0}, {x0, x1}, {x1, x1}});
         EXPECT_TRUE(result.unresolved.empty());
         EXPECT_NEAR(result.blocks.at({x0, x0})(0, 0), s0 * s0, 1e-12);
         EXPECT_NEAR(result.blocks.at({x0, x1})(0, 0), s0 * s0, 1e-12);
@@ -189,7 +189,7 @@ namespace Spacetime
             if (factor->size() == 2)
                 linked.emplace_back(std::min(factor->keys()[0], factor->keys()[1]), std::max(factor->keys()[0], factor->keys()[1]));
 
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), linked);
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), linked);
         EXPECT_TRUE(result.unresolved.empty()) << "a factor's keys always share a clique";
         expectMatchesMarginals(result, marginals);
     }
@@ -199,7 +199,7 @@ namespace Spacetime
         // A global state breaks the banded (block-tridiagonal) structure the legacy recursion needs.
         RandomProblem problem(10, 4, true);
         const BayesTreeMarginals marginals(problem.graph, problem.solution);
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), problem.allPairs());
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), problem.allPairs());
         EXPECT_FALSE(result.blocks.empty());
         expectMatchesMarginals(result, marginals);
         const gtsam::Key g = gtsam::Symbol('g', 0);
@@ -212,7 +212,7 @@ namespace Spacetime
         RandomProblem problem(6, 3, false, true);
         const BayesTreeMarginals marginals(problem.graph, problem.solution);
         ASSERT_GE(marginals.bayesTree().roots().size(), 2u);
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), problem.allPairs());
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), problem.allPairs());
         expectMatchesMarginals(result, marginals);
         for (const gtsam::Key key : problem.all_keys)
             EXPECT_TRUE(result.blocks.count({key, key}));
@@ -223,7 +223,7 @@ namespace Spacetime
         RandomProblem problem(20, 1); // a chain: its ends never share a clique
         const BayesTreeMarginals marginals(problem.graph, problem.solution);
         const gtsam::Key first = problem.grid.front()[0], last = problem.grid.back()[0];
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), {{first, last}, {first, first}});
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), {{first, last}, {first, first}});
         ASSERT_EQ(result.unresolved.size(), 1u);
         EXPECT_EQ(result.unresolved[0], KeyPair(first, last));
         EXPECT_TRUE(result.blocks.count({first, first}));
@@ -243,21 +243,21 @@ namespace Spacetime
         gtsam::Values values;
         for (const gtsam::Key key : problem.all_keys)
             values.insert(key, gtsam::Vector(problem.solution.at(key)));
-        const gtsam::GaussianFactorGraph links = BayesTreeCovariance::linkingFactors(groups, values);
+        const gtsam::GaussianFactorGraph links = internal::BayesTreeCovariance::linkingFactors(groups, values);
         EXPECT_EQ(links.size(), groups.size());
         gtsam::GaussianFactorGraph linked = problem.graph;
         linked.push_back(links);
 
         const BayesTreeMarginals reference(problem.graph, problem.solution);
         const BayesTreeMarginals marginals(linked, problem.solution);
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), pairs);
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), pairs);
         EXPECT_TRUE(result.unresolved.empty());
         expectMatchesMarginals(result, reference); // the links carry no information
 
         // Keys missing from the values (locked states) are left out of the links.
         gtsam::Values partial = values;
         partial.erase(problem.grid[0][0]);
-        const auto partial_links = BayesTreeCovariance::linkingFactors({{problem.grid[0][0], problem.grid[0][1]}, groups[0]}, partial);
+        const auto partial_links = internal::BayesTreeCovariance::linkingFactors({{problem.grid[0][0], problem.grid[0][1]}, groups[0]}, partial);
         ASSERT_EQ(partial_links.size(), 1u) << "a group with a single estimated key needs no link";
         EXPECT_EQ(partial_links[0]->size(), 3u);
     }
@@ -267,7 +267,7 @@ namespace Spacetime
         RandomProblem problem(3, 2);
         const BayesTreeMarginals marginals(problem.graph, problem.solution);
         const gtsam::Key missing = gtsam::Symbol('z', 0);
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), {{missing, missing}});
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), {{missing, missing}});
         EXPECT_TRUE(result.blocks.empty());
         EXPECT_EQ(result.unresolved.size(), 1u);
     }
@@ -280,7 +280,7 @@ namespace Spacetime
                           gtsam::noiseModel::Constrained::All(problem.dim(key)));
         const BayesTreeMarginals marginals(problem.graph, problem.solution, gtsam::Marginals::QR);
         const auto pairs = problem.allPairs();
-        const auto result = BayesTreeCovariance::recover(marginals.bayesTree(), pairs);
+        const auto result = internal::BayesTreeCovariance::recover(marginals.bayesTree(), pairs);
         EXPECT_TRUE(result.blocks.empty());
         EXPECT_EQ(result.unresolved.size(), pairs.size());
 

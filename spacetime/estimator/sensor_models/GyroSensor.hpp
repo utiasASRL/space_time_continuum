@@ -19,27 +19,24 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/bias_models/Bias.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 
 namespace Spacetime::Sensors
 {
-    namespace
-    {
-        /// Node values with a velocity varpi() and an interpolated Velocity() key.
-        template <typename ValuesT>
-        concept GyroSensorValuesType = Types::ValuesType<ValuesT> && requires(ValuesT n) {
-            typename ValuesT::PoseType;
-            typename ValuesT::TangentVector;
-            typename ValuesT::InterpolatedKeys;
-            { n.varpi() } -> std::convertible_to<typename ValuesT::TangentVector>;
-            { ValuesT::InterpolatedKeys::Velocity() } -> std::convertible_to<gtsam::Key>;
-        };
+    /// Node values with a velocity varpi() and an interpolated Velocity() key.
+    template <typename ValuesT>
+    concept GyroSensorValuesType = Types::ValuesType<ValuesT> && requires(ValuesT n) {
+        typename ValuesT::PoseType;
+        typename ValuesT::TangentVector;
+        typename ValuesT::InterpolatedKeys;
+        { n.varpi() } -> std::convertible_to<typename ValuesT::TangentVector>;
+        { ValuesT::InterpolatedKeys::Velocity() } -> std::convertible_to<gtsam::Key>;
     };
 
     /// Parameters of a GyroSensor.
@@ -82,7 +79,7 @@ namespace Spacetime::Sensors
      *         be 3D.
      */
     template <GyroSensorValuesType ValuesT>
-    class GyroSensor : public Types::SensorBase
+    class GyroSensor : public Sensors::SensorBase
     {
         using Pose = ValuesT::PoseType;
         using TangentVector = typename ValuesT::TangentVector;
@@ -100,11 +97,11 @@ namespace Spacetime::Sensors
 
         /**
          * @brief Measurement factor built by GyroSensor::getFactor without a bias. varpi is
-         *        the body-frame twist of T_ib (see Priors::WNOA::BinaryTimeFactor::Factor), so the
+         *        the body-frame twist of T_ib (see ContinuumRobots::WNOA::BinaryTimeFactor::Factor), so the
          *        modelled angular velocity is R_bs^T varpi.head<3>() and the error is
          *        e = w_meas - R_bs^T varpi.head<3>(), referencing only
          *        ValuesT::InterpolatedKeys::Velocity() -- evaluated as the inner factor of a
-         *        Priors::InterpolationFactor.
+         *        ContinuumRobots::InterpolationFactor.
          */
         class Factor : public gtsam::NoiseModelFactorN<TangentVector>
         {
@@ -147,7 +144,7 @@ namespace Spacetime::Sensors
          * @brief Measurement factor built by GyroSensor::getFactor with a bias:
          *        e = w_meas - R_bs^T varpi.head<3>() - sum_i w_i b_i, on
          *        ValuesT::InterpolatedKeys::Velocity() and the bias node keys (passed through
-         *        a Priors::InterpolationFactor unchanged), with b interpolated linearly
+         *        a ContinuumRobots::InterpolationFactor unchanged), with b interpolated linearly
          *        between the bias nodes by the weights w_i.
          */
         class BiasedFactor : public gtsam::NoiseModelFactor
@@ -231,10 +228,18 @@ namespace Spacetime::Sensors
             std::vector<double> m_weights;
         };
 
-        /// A sensor measuring the state of `stateful` (see GyroOptions).
-        explicit GyroSensor(Types::SensorBase::pStatefulType stateful, const GyroOptions &options = GyroOptions())
-            : Types::SensorBase(std::move(stateful)), m_options(options)
+        /**
+         * @brief A sensor measuring the state of `stateful` (see GyroOptions).
+         * @param stateful The stateful model (e.g. a prior) whose state this sensor measures.
+         * @param options See GyroOptions.
+         * @param covariance R, 3x3, weighting every measurement; std::nullopt uses each measurement's own covariance.
+         * @throws std::invalid_argument for a covariance of another size.
+         */
+        explicit GyroSensor(Sensors::SensorBase::pStatefulType stateful, const GyroOptions &options = GyroOptions(),
+                            std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : Sensors::SensorBase(std::move(stateful), std::move(covariance)), m_options(options)
         {
+            requireCovarianceSize(3, "GyroSensor");
             if (m_options.estimate_bias)
                 m_bias = std::make_shared<BiasModelType>(m_options.bias);
         }
@@ -249,7 +254,7 @@ namespace Spacetime::Sensors
         /// The Factor (or BiasedFactor) for `measurement`, with a Gaussian noise model of its covariance; nullptr if its bias cannot be resolved.
         gtsam::NoiseModelFactor::shared_ptr getFactor(const pMeasurementType measurement) const override
         {
-            auto noise_model = gtsam::noiseModel::Gaussian::Covariance(measurement->covariance);
+            auto noise_model = noiseModel(measurement, 3);
             const gtsam::Rot3 R_bs = m_options.offset.rotation();
             if (!m_bias)
                 return std::make_shared<Factor>(noise_model, ErrorVector(measurement->value), measurement->mask, R_bs);
@@ -262,7 +267,7 @@ namespace Spacetime::Sensors
         }
 
         /// Adds the bias node at `time`, if the bias is estimated.
-        Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             return m_bias ? m_bias->extendState(km, time, current_values, new_values) : Factors();
         }
@@ -276,7 +281,7 @@ namespace Spacetime::Sensors
         }
 
         /// The bias model's locked values, or none without a bias.
-        const gtsam::Values &lockedValues() const override { return m_bias ? m_bias->lockedValues() : Types::SensorBase::lockedValues(); }
+        const gtsam::Values &lockedValues() const override { return m_bias ? m_bias->lockedValues() : Sensors::SensorBase::lockedValues(); }
 
         /// Forwards to the bias model, if the bias is estimated.
         void resolveLocks(const gtsam::Values &new_values) override

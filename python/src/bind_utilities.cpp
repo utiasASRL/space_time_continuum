@@ -17,7 +17,7 @@ namespace SpacetimePython
         using Spacetime::Utilities::ConfigLoader;
         using Spacetime::Utilities::Extraction;
         using Spacetime::Utilities::WindowHistory;
-        using SensorList = std::vector<std::shared_ptr<Spacetime::Types::SensorBase>>;
+        using SensorList = std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>>;
 
         py::enum_<Extraction>(m, "Extraction", "Which estimate is exported once a run ends (config key \"estimator.extraction\").")
             .value("Final", Extraction::Final, "The last window only (\"final\").")

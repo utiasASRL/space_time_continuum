@@ -81,8 +81,8 @@ def test_snapshot_history():
     assert history.at(0.2).time == pytest.approx(0.2)
 
 
-class FakeViewer(interface.Viewer):
-    """A Viewer written in Python, logging what the session asks of it."""
+class FakeViewer(interface.ViewerBase):
+    """A ViewerBase written in Python, logging what the session asks of it."""
 
     def __init__(self, online):
         super().__init__()

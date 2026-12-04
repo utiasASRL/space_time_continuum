@@ -1,6 +1,6 @@
 /**
  * @file bind_renderer.cpp
- * @brief spacetime.visualizer, the windowless part: the display options and VideoRenderer, a Viewer
+ * @brief spacetime.visualizer, the windowless part: the display options and VideoRenderer, a ViewerBase
  *        a session runs (session.start(estimator, renderer); session.join()) that writes the run
  *        to an mp4 without a window, e.g. in a notebook. Its views are those the Visualizer window
  *        draws (see scene_spec.hpp), built in C++ once the renderer is opened.
@@ -14,7 +14,7 @@
 #include <utility>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/VideoRenderer.hpp>
 
@@ -27,18 +27,23 @@ namespace SpacetimePython
     {
         /**
          * Renders a finished run to a video, with no window: add what to draw (as for the
-         * Visualizer), then session.start(estimator, renderer) and session.join(). A Viewer,
+         * Visualizer), then session.start(estimator, renderer) and session.join(). A ViewerBase,
          * through a C++ Default::VideoRenderer created when the session opens it.
          */
-        class VideoRenderer : public Spacetime::Interface::Viewer
+        class VideoRenderer : public Spacetime::Interface::ViewerBase
         {
         public:
-            VideoRenderer(Vis::VisualizerOptions options, std::string path, int width, int height)
-                : m_options(std::move(options)), m_video{std::filesystem::path(path), width, height}, m_spec("VideoRenderer", m_options)
+            VideoRenderer(Vis::VisualizerOptions options, std::string path, int width, int height, Spacetime::Estimator *estimator = nullptr)
+                : m_options(std::move(options)), m_video{std::filesystem::path(path), width, height}, m_spec("VideoRenderer", m_options),
+                  mp_estimator(estimator)
             {
                 try
                 {
-                    Vis::Default::VideoRenderer check(m_options, m_video, nullptr); // validates now, so the error points at this call
+                    // Validates now, so the error points at this call (built from an estimator, the period may come from the session).
+                    if (estimator)
+                        Vis::Default::VideoRenderer check(*estimator, m_options, m_video, nullptr);
+                    else
+                        Vis::Default::VideoRenderer check(m_options, m_video, nullptr);
                 }
                 catch (const std::invalid_argument &error)
                 {
@@ -46,17 +51,27 @@ namespace SpacetimePython
                 }
             }
 
-            /// Viewer: builds the views. Called by Session.start, without the GIL.
+            /// ViewerBase: builds the views. Called by Session.start, without the GIL.
             void open(Spacetime::Estimator &estimator, ClosedCallback on_closed) override
             {
                 if (m_renderer)
                     throw std::runtime_error("VideoRenderer: already opened (by Session.start); a renderer renders one run.");
+                if (mp_estimator && mp_estimator != &estimator)
+                    throw py::value_error("VideoRenderer: opened on another estimator than the one it was built from.");
+                if (!(m_options.estimation_period > 0.0))
+                    throw py::value_error("VideoRenderer: options.estimation_period must be positive (a session sets it from its period).");
                 m_spec.lock();
-                if (m_options.estimator_window == -1.0 && !estimator.isBatch())
-                    m_options.estimator_window = estimator.smootherLag();
+                m_options = Vis::Default::withEstimatorWindow(std::move(m_options), estimator);
                 m_renderer = std::make_unique<Vis::Default::VideoRenderer>(m_options, m_video, [this, &estimator](Vis::Default::Scene &scene)
-                                                                           { m_spec.buildViews(scene, estimator); });
+                                                                           { m_spec.buildViews(scene, estimator, mp_estimator != nullptr); });
                 m_renderer->open(std::move(on_closed));
+            }
+
+            /// ViewerBase: the session's period, if options.estimation_period is unset.
+            void setEstimationPeriod(double period) override
+            {
+                if (!m_renderer && !(m_options.estimation_period > 0.0))
+                    m_options.estimation_period = period;
             }
 
             bool isOnline() const override { return false; }
@@ -67,7 +82,7 @@ namespace SpacetimePython
                 m_renderer->beginPlayback(start_time, end_time, std::move(live_time_source));
             }
 
-            /// Viewer: renders the video. Called by Session.join, without the GIL.
+            /// ViewerBase: renders the video. Called by Session.join, without the GIL.
             int run() override
             {
                 requireOpened();
@@ -92,6 +107,7 @@ namespace SpacetimePython
             Vis::VisualizerOptions m_options;
             Vis::Default::VideoOptions m_video;
             SceneSpec m_spec;
+            Spacetime::Estimator *mp_estimator; ///< Whose models are drawn, if built from an estimator.
             std::unique_ptr<Vis::Default::VideoRenderer> m_renderer;
 
             void requireOpened() const
@@ -154,14 +170,21 @@ namespace SpacetimePython
                            "The estimator's tick period [s]: offline, the arrow keys step between ticks, and videos (V, or VideoRenderer) "
                            "have one frame per tick at 1 / period fps. <= 0 (the default) means unknown; VideoRenderer needs it.");
 
-        auto renderer = py::classh<VideoRenderer, Spacetime::Interface::Viewer>(
+        auto renderer = py::classh<VideoRenderer, Spacetime::Interface::ViewerBase>(
             m, "VideoRenderer",
-            "Renders a finished run to an mp4 with no window (e.g. in a notebook), a Viewer: add what to draw (as for the Visualizer), "
+            "Renders a finished run to an mp4 with no window (e.g. in a notebook), a ViewerBase: add what to draw (as for the Visualizer), "
             "then session.start(estimator, renderer) and session.join(), which estimates and then writes one frame per estimation "
             "tick, at 1 / options.estimation_period fps (real time), from the first configured camera (or one fitted to the scene). "
             "Needs ffmpeg on PATH. Without a display VTK renders through EGL or, failing that, OSMesa (e.g. `apt-get install "
             "libosmesa6`). Renders one run.");
         renderer
+            .def(py::init([](Spacetime::Estimator &estimator, std::string path, Vis::VisualizerOptions options, int width, int height)
+                          { return std::make_shared<VideoRenderer>(std::move(options), std::move(path), width, height, &estimator); }),
+                 py::arg("estimator"), py::arg("path") = "video.mp4", py::arg("options") = Vis::VisualizerOptions(), py::arg("width") = 1280,
+                 py::arg("height") = 720, py::keep_alive<1, 2>(),
+                 "Draws `estimator`'s models (those it has when Session.start opens the renderer), attached to anything added to the "
+                 "renderer too. options.estimation_period, if unset, is the session's period. ValueError if options.online is True or "
+                 "the size is under 2 x 2.")
             .def(py::init<Vis::VisualizerOptions, std::string, int, int>(), py::arg("options"), py::arg("path"), py::arg("width") = 1280,
                  py::arg("height") = 720,
                  "`path`: the mp4 to write (its folders are created). `width` x `height`: the frame size [pixels], rounded down to even "

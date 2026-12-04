@@ -10,18 +10,18 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
-        using PriorType = Prior<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using PriorType = Prior<Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using FactorVector = std::vector<std::shared_ptr<gtsam::NonlinearFactor>>;
@@ -46,7 +46,7 @@ namespace Spacetime::Priors::WNOV
         /// A 3-node, unit-length robot (ds = 0.5) under the WNOV prior.
         struct Fixture
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<PriorType> prior;
             std::shared_ptr<StateType> state;
             gtsam::Values values;
@@ -242,4 +242,4 @@ namespace Spacetime::Priors::WNOV
         EXPECT_EQ(f.prior->query(-0.1, 0.0, f.values), nullptr);
         EXPECT_EQ(f.prior->query(0.05, 0.25, gtsam::Values()), nullptr);
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

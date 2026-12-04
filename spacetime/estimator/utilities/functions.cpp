@@ -12,6 +12,8 @@
 #include <spacetime/estimator/types/States.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 
+namespace Spacetime::Utilities
+{
 bool CSVReader::burnLine()
 {
     std::string row;
@@ -24,6 +26,10 @@ void CSVReader::close()
     m_stream.close();
 }
 
+} // namespace Spacetime::Utilities
+
+namespace Spacetime::internal
+{
 Eigen::SparseMatrix<double> getFullRankProjection(const Eigen::MatrixX<double> &A)
 {
     assert(A.rows() == A.cols());
@@ -45,3 +51,4 @@ Eigen::SparseMatrix<double> getFullRankProjection(const Eigen::MatrixX<double> &
 
     return P;
 }
+} // namespace Spacetime::internal

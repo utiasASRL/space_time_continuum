@@ -17,6 +17,7 @@ VTK_MODULE_INIT(vtkInteractionStyle);
 
 #include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
+#include <spacetime/visualizer/default/ModelViews.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
 namespace Spacetime::Visualization::Default
@@ -174,7 +175,7 @@ namespace Spacetime::Visualization::Default
 
     void Scene::initScene()
     {
-        info() << "Scene::initScene()";
+        internal::info() << "Scene::initScene()";
         mp_ren->SetBackground(1., 1., 1.);
 
         initLights();
@@ -305,5 +306,9 @@ namespace Spacetime::Visualization::Default
     {
         for (const auto &handler : m_click_handlers)
             handler(x, y);
+    }
+    void Scene::addModelViews(Estimator &estimator)
+    {
+        ModelViewRegistry::build(*this, estimator, m_options);
     }
 } // namespace Spacetime::Visualization::Default

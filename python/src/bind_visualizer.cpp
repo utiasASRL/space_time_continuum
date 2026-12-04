@@ -1,6 +1,6 @@
 /**
  * @file bind_visualizer.cpp
- * @brief spacetime.visualizer.Visualizer: the visualizer window, a Viewer a session runs
+ * @brief spacetime.visualizer.Visualizer: the visualizer window, a ViewerBase a session runs
  *        (session.start(estimator, visualizer); session.join()). Python registers the robots'
  *        priors, joints and end effectors to draw (see scene_spec.hpp); their views are built in
  *        C++ (as in examples/JointDemo.hpp) once the window exists, on its GUI thread (see
@@ -15,7 +15,7 @@
 
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/visualizer/default/Visualizer.hpp>
 #include <spacetime/visualizer/default/VisualizerHost.hpp>
 
@@ -28,14 +28,16 @@ namespace SpacetimePython
     {
         /**
          * The visualizer window of a set of robots (see SceneSpec), replaying the estimator's
-         * snapshots. A Viewer: a session opens it (start(estimator, visualizer)) and runs it
+         * snapshots. A ViewerBase: a session opens it (start(estimator, visualizer)) and runs it
          * (join()), through a VisualizerHost.
          */
-        class Visualizer : public Spacetime::Interface::Viewer
+        class Visualizer : public Spacetime::Interface::ViewerBase
         {
         public:
-            Visualizer(Vis::VisualizerOptions options, std::string output_path, Vis::Default::HostMode mode, Vis::Default::WindowMode window)
-                : m_options(std::move(options)), m_output_path(std::move(output_path)), m_mode(mode), m_window(window), m_spec("Visualizer", m_options) {}
+            Visualizer(Vis::VisualizerOptions options, std::string output_path, Vis::Default::HostMode mode, Vis::Default::WindowMode window,
+                       Spacetime::Estimator *estimator = nullptr)
+                : m_options(std::move(options)), m_output_path(std::move(output_path)), m_mode(mode), m_window(window), m_spec("Visualizer", m_options),
+                  mp_estimator(estimator) {}
 
             ~Visualizer() override
             {
@@ -45,21 +47,29 @@ namespace SpacetimePython
                 m_host.reset(); // closes the window and, in WorkerThread mode, joins its thread
             }
 
-            /// Viewer: builds the window on its GUI thread (see VisualizerHost::open). Called by Session.start, without the GIL.
+            /// ViewerBase: builds the window on its GUI thread (see VisualizerHost::open). Called by Session.start, without the GIL.
             void open(Spacetime::Estimator &estimator, ClosedCallback on_closed) override
             {
                 requireNotStarted();
+                if (mp_estimator && mp_estimator != &estimator)
+                    throw py::value_error("Visualizer: opened on another estimator than the one it was built from.");
                 m_spec.lock();
-                if (m_options.estimator_window == -1.0 && !estimator.isBatch())
-                    m_options.estimator_window = estimator.smootherLag();
+                m_options = Vis::Default::withEstimatorWindow(std::move(m_options), estimator);
                 auto build = [this, &estimator](Vis::Default::Visualizer &vis)
                 {
-                    m_spec.buildViews(vis, estimator);
+                    m_spec.buildViews(vis, estimator, mp_estimator != nullptr);
                     if (m_mode == Vis::Default::HostMode::CallingThread)
                         watchForInterrupts(vis);
                 };
                 m_host = std::make_unique<Vis::Default::VisualizerHost>(m_options, m_output_path, build, m_mode, 10, m_window);
                 m_host->open(std::move(on_closed));
+            }
+
+            /// ViewerBase: the session's period, if options.estimation_period is unset.
+            void setEstimationPeriod(double period) override
+            {
+                if (!m_host && !(m_options.estimation_period > 0.0))
+                    m_options.estimation_period = period;
             }
 
             bool isOnline() const override { return m_options.online; }
@@ -72,7 +82,7 @@ namespace SpacetimePython
                 m_host->beginPlayback(start_time, end_time, std::move(live_time_source));
             }
 
-            /// Viewer: shows the window until it is closed (see VisualizerHost::run). Called by Session.join, without the GIL.
+            /// ViewerBase: shows the window until it is closed (see VisualizerHost::run). Called by Session.join, without the GIL.
             int run() override
             {
                 requireStarted();
@@ -102,6 +112,7 @@ namespace SpacetimePython
             Vis::Default::HostMode m_mode;
             Vis::Default::WindowMode m_window;
             SceneSpec m_spec;
+            Spacetime::Estimator *mp_estimator; ///< Whose models are drawn, if built from an estimator.
             std::unique_ptr<Vis::Default::VisualizerHost> m_host;
             /// The KeyboardInterrupt (Ctrl-C) that closed the window, rethrown by run().
             std::exception_ptr m_interrupt;
@@ -148,14 +159,25 @@ namespace SpacetimePython
             .value("OnScreen", Vis::Default::WindowMode::OnScreen, "A window on the screen (the default).")
             .value("Offscreen", Vis::Default::WindowMode::Offscreen, "An offscreen render window, with no window events (e.g. tests without a display).");
 
-        auto visualizer = py::classh<Visualizer, Spacetime::Interface::Viewer>(
+        auto visualizer = py::classh<Visualizer, Spacetime::Interface::ViewerBase>(
             m, "Visualizer",
-            "The visualizer window, a Viewer: add what to draw, then session.start(estimator, visualizer) and "
-            "session.join(), which shows it until it is closed (closing it stops the session). Keys B, S, N and E toggle "
+            "The visualizer window, a ViewerBase: Visualizer(estimator) draws the estimator's models (robots, end effectors, joints and "
+            "pose sensors, those added before session.start); Visualizer(options) draws what is added to it. Then "
+            "session.start(estimator, visualizer) and session.join(), which shows it until it is closed (closing it stops the session). "
+            "Keys B, S, N and E toggle "
             "the robots, pose sensors, joints and end effectors. On macOS, start and join the session from the main thread. "
             "Dropping it closes the window. To write a video without a window, use VideoRenderer.");
         visualizer
-            .def(py::init<Vis::VisualizerOptions, std::string, Vis::Default::HostMode, Vis::Default::WindowMode>(), py::arg("options"),
+            .def(py::init([](Spacetime::Estimator &estimator, Vis::VisualizerOptions options, std::string output_path, Vis::Default::HostMode mode,
+                             Vis::Default::WindowMode window)
+                          { return std::make_shared<Visualizer>(std::move(options), std::move(output_path), mode, window, &estimator); }),
+                 py::arg("estimator"), py::arg("options") = Vis::VisualizerOptions(), py::arg("output_path") = "",
+                 py::arg("host_mode") = Vis::Default::defaultHostMode(), py::arg("window_mode") = Vis::Default::WindowMode::OnScreen,
+                 py::keep_alive<1, 2>(),
+                 "Draws `estimator`'s models: those it has when Session.start opens the window, attached to anything added to "
+                 "the visualizer too (e.g. addPrior with addSTL meshes, or addGroundPlane). Its session must start it on this estimator. "
+                 "The other arguments as for Visualizer(options).")
+            .def(py::init<Vis::VisualizerOptions, std::string, Vis::Default::HostMode, Vis::Default::WindowMode>(), py::arg("options") = Vis::VisualizerOptions(),
                  py::arg("output_path") = "", py::arg("host_mode") = Vis::Default::defaultHostMode(),
                  py::arg("window_mode") = Vis::Default::WindowMode::OnScreen,
                  "Screenshots and videos go to <output_path>/screenshots and <output_path>/videos (empty: the working directory). "

@@ -43,7 +43,7 @@ namespace Spacetime::Interface::Ros2
         return time;
     }
 
-    void SensorNode::queueMeasurement(const std::shared_ptr<Types::MeasurementBase> &measurement)
+    void SensorNode::queueMeasurement(const std::shared_ptr<Types::Measurement> &measurement)
     {
         mp_queue->addMeasurement(measurement);
         m_added++;

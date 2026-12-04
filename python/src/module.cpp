@@ -12,10 +12,10 @@ PYBIND11_MODULE(_spacetime, m)
 
     m.doc() = "Continuum robot state estimation in space and time, on GTSAM.";
     auto types = m.def_submodule("types", "Base classes of the library: models, stateful models, sensors, actuators, states, nodes, robots.");
-    auto priors = m.def_submodule("priors", "Gaussian-process priors.");
-    auto wnoa = priors.def_submodule("wnoa", "The white-noise-on-acceleration prior, its nodes and grid states.");
-    auto wnov = priors.def_submodule("wnov", "The white-noise-on-velocity prior, its nodes and grid states.");
-    priors.def_submodule("wnoa_quasi_static", "The quasi-static prior (WNOA in arclength only), its nodes and grid states.");
+    auto continuum_robots = m.def_submodule("continuum_robots", "Continuum robot models: the Gaussian-process priors over a robot's state.");
+    auto wnoa = continuum_robots.def_submodule("wnoa", "The white-noise-on-acceleration prior, its nodes and grid states.");
+    auto wnov = continuum_robots.def_submodule("wnov", "The white-noise-on-velocity prior, its nodes and grid states.");
+    continuum_robots.def_submodule("wnoa_quasi_static", "The quasi-static prior (WNOA in arclength only), its nodes and grid states.");
     auto joints = m.def_submodule("joints", "Joints between robots, and end effectors.");
     auto sensors = m.def_submodule("sensors", "Built-in sensors and their factors.");
     auto actuators = m.def_submodule("actuators", "Built-in actuators (e.g. the kinematic tendon) and their factors.");
@@ -24,7 +24,9 @@ PYBIND11_MODULE(_spacetime, m)
     auto utilities = m.def_submodule("utilities", "Configuration loading and result export.");
 
     SpacetimePython::bindTypes(types);
-    SpacetimePython::bindPriors(priors);
+    SpacetimePython::bindSensorBase(sensors);
+    SpacetimePython::bindActuatorBase(actuators);
+    SpacetimePython::bindContinuumRobots(continuum_robots);
     SpacetimePython::bindJoints(joints);
     SpacetimePython::bindSensors(sensors);
     SpacetimePython::bindActuators(actuators);

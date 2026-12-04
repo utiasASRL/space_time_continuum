@@ -4,8 +4,8 @@
  *
  * A namespace spans many headers, so its description lives here rather than at one of its
  * declarations. Doxygen leaves undocumented namespaces (and the namespaces nested in them) out
- * of the namespace list, so a new public namespace needs an entry here. Internal helper
- * namespaces (`detail`, `Detail`) are deliberately left out.
+ * of the namespace list, so a new public namespace needs an entry here. Spacetime::internal
+ * (the library's own helpers, not part of its API) is deliberately left out.
  */
 
 /**
@@ -15,12 +15,25 @@
  * The top level holds the estimator itself: Estimator, its EstimatorOptions, the thread-safe
  * EstimatorSnapshot results it publishes, posterior covariance extraction (PosteriorCovariance,
  * BayesTreeMarginals) and runtime statistics. The models it estimates from are in the nested
- * namespaces: grid states and the model base classes in Types, motion priors in Priors, sensors
- * in Sensors, actuators in Actuators, estimated biases in Biases, and joints and end effectors in
- * Joints. Interface runs the estimator (offline replay, real time or ROS2), and Visualization
- * shows its results.
+ * namespaces: the model base classes in Types, continuum robots (the motion priors and their grid
+ * states) in ContinuumRobots, sensors in Sensors, actuators in Actuators, estimated biases in
+ * Biases, and joints and end effectors in Joints. Interface runs the estimator (offline replay,
+ * real time or ROS2), and Visualization shows its results.
  *
- * Downstream code includes the whole library with `#include <spacetime>`.
+ * Downstream code includes the whole library with `#include <spacetime>`, which also makes the
+ * everyday types available at the top level: Spacetime::Session and SessionOptions (the selected
+ * interface), Spacetime::Visualizer (the window, Visualization::Default::VisualizerHost),
+ * Spacetime::Renderer (a video, Visualization::Default::VideoRenderer) and VisualizerOptions:
+ * @code
+ * Spacetime::Estimator estimator;
+ * estimator.addModel(std::make_shared<Spacetime::ContinuumRobots::WNOAModel<>>(0.2, 5));
+ * Spacetime::Session session;
+ * Spacetime::Visualizer visualizer(estimator); // draws the estimator's models
+ * session.start(estimator, visualizer);
+ * session.join();
+ * @endcode
+ * Every name the library declares is in this namespace; Spacetime::internal holds the helpers
+ * that are not part of its API (and are not bound in Python).
  */
 
 /**
@@ -29,13 +42,13 @@
  *
  * - Model: anything that produces factors. Each Estimator::estimate() runs `extendState` (new
  *   variables) and then `getNewFactors` (factors on variables that now exist) over the models.
- * - StatefulModel: a model that owns a state, i.e. a prior. It resolves the state at any
+ * - StatefulModelBase: a model that owns a state, i.e. a prior. It resolves the state at any
  *   (time, arclength) through interpolation, wrapping a sensor's inner factor.
- * - State, ContinuumRobotState: grid states (nodes along the arclength, added over time), which
- *   also hold locks such as a fixed base.
- * - NodeBase, NodeValuesBase: one grid node and its values.
- * - SensorBase, ActuatorBase: the bases of Sensors and Actuators, each with a MeasurementQueue
- *   of MeasurementBase.
+ * - State: a grid state (nodes along the arclength, added over time), which also holds locks
+ *   such as a fixed base (ContinuumRobots::ContinuumRobotState is the continuum robots' one).
+ * - Node, NodeValues: one grid node and its values. A node type may be derived from a prior's
+ *   own to add variables (see Node::initializeVariables).
+ * - Measurement and MeasurementQueue: what Sensors::SensorBase and Actuators::ActuatorBase queue.
  * - Robot: a list of models, for Estimator::addRobot.
  *
  * It also holds the point-indexed interpolated keys (InterpolatedKeyAt) that actuators use to
@@ -43,12 +56,16 @@
  */
 
 /**
- * @namespace Spacetime::Priors
- * @brief Motion priors: the Gaussian-process factors that link a robot's grid nodes in time and
- *        arclength, and interpolation between them.
+ * @namespace Spacetime::ContinuumRobots
+ * @brief Continuum robot models: the Gaussian-process priors that build and own a robot's grid
+ *        state, link its nodes in time and arclength, and interpolate between them.
  *
- * Each prior has its own namespace (WNOA, WNOV, WNOAQuasiStatic) with a State, NodeValues,
- * Prior, Interpolator and InterpolatedKeys. What they share is here: GridPrior and
+ * Each prior has its own namespace (WNOA, WNOV, WNOAQuasiStatic) with a Node and NodeValues, a
+ * NodeType concept, and a Prior, Interpolator and InterpolatedKeys templated on the node type
+ * (WNOA::Prior<> is the stock Pose3 robot; WNOA::Prior<CustomNode> takes a node derived from
+ * WNOA::Node with variables of its own). WNOAModel, WNOVModel and WNOAQuasiStaticModel are
+ * short names for the three priors. What they share is here: ContinuumRobotState (the grid of
+ * nodes), GridPriorBase (with the GridPriorType concept) and
  * GridInterpolator (the grid of nodes and the space-then-time interpolation), the interpolation
  * factors that wrap a sensor's inner factor on an interpolated state (InterpolationFactor,
  * MultiInterpolationFactor), per-arclength covariance overrides (CovarianceOverride,
@@ -56,24 +73,24 @@
  */
 
 /**
- * @namespace Spacetime::Priors::WNOA
+ * @namespace Spacetime::ContinuumRobots::WNOA
  * @brief White-noise-on-acceleration prior: a dynamic prior on pose, strain and velocity.
  *
  * The prior of the TRO paper. PriorOptions::factor_type (FactorType) selects the factors it
  * builds: the paper's group factors (UnaryFactor, BinarySpaceFactor, BinaryTimeFactor) for
  * FactorType::WNOA and FactorType::Legacy, or the Lie-algebra factors of Experimental.
- * Prior::DefaultCovariances() gives the paper's tuned covariances, and CovarianceOverrides
+ * PriorOptions' Q fields default to the paper's tuned covariances, and CovarianceOverrides
  * changes Q1..Q4 at given node arclengths.
  */
 
 /**
- * @namespace Spacetime::Priors::WNOA::Experimental
+ * @namespace Spacetime::ContinuumRobots::WNOA::Experimental
  * @brief WNOA factors defined on the Lie algebra (FactorType::Experimental), built from GTSAM's
  *        `WnoaMotionFactor`, `BetweenFactor` and `PriorFactor`.
  */
 
 /**
- * @namespace Spacetime::Priors::WNOV
+ * @namespace Spacetime::ContinuumRobots::WNOV
  * @brief White-noise-on-velocity prior: the pose alone is the state, a random walk (Wiener
  *        process) in both arclength and time, built from GTSAM's own factors.
  *
@@ -81,7 +98,7 @@
  */
 
 /**
- * @namespace Spacetime::Priors::WNOAQuasiStatic
+ * @namespace Spacetime::ContinuumRobots::WNOAQuasiStatic
  * @brief Quasi-static prior: WNOA in arclength only, with no velocity and no motion model in
  *        time (for EstimatorOptions::quasi_static).
  *
@@ -96,9 +113,12 @@
  * - PoseSensor: a full or masked 6-DoF pose (e.g. electromagnetic trackers, motion capture).
  * - GyroSensor and AccelerometerSensor, each optionally with an estimated Biases::BiasModel.
  * - IMUSensor: a gyroscope and an accelerometer sharing one frame.
- * - FBGSensor: strain (e.g. fiber Bragg gratings).
+ * - StrainSensor: strain (e.g. fiber Bragg gratings).
  *
- * New sensors derive from Types::SensorBase and implement `getFactor(measurement)`.
+ * New sensors derive from Sensors::SensorBase and implement `getFactor(measurement)`. Every sensor
+ * may be built with a covariance R, which weights each of its measurements (R^-1) in place of
+ * the measurement's own covariance (SensorBase::noiseModel); without one, each measurement
+ * needs its own.
  */
 
 /**
@@ -106,8 +126,10 @@
  * @brief Actuation models: inputs that act on a robot at one or several arclengths.
  *
  * KinematicTendon compares a tendon's measured length with the straight-line path through its
- * routing disks (TendonLengthFactor). New actuators derive from Types::ActuatorBase and
- * override `getFactors`, returning inner factors on point-indexed interpolated keys.
+ * routing disks (TendonLengthFactor). New actuators derive from Actuators::ActuatorBase and
+ * override `getFactors`, returning inner factors on point-indexed interpolated keys. As for a
+ * sensor, an actuator may be built with a covariance R, which ties every input to its measurement
+ * in place of the measurement's own covariance.
  */
 
 /**
@@ -139,9 +161,9 @@
  * @namespace Spacetime::Interface
  * @brief Running the estimator: clocks, data loading, scheduling and sessions.
  *
- * This layer starts no threads of its own. It defines what every interface builds on: a Clock,
+ * This layer starts no threads of its own. It defines what every interface builds on: a ClockBase,
  * Dataloader (with a delivery watermark), EstimationSchedule, EstimatorDriver (one `step(time)`
- * per estimate), SnapshotHistory and Viewer (something a session shows results in). Each
+ * per estimate), SnapshotHistory and ViewerBase (something a session shows results in). Each
  * interface lives in a nested namespace (Standalone, Ros2) and specializes Traits with its
  * Session. `Session<I>` selects one at compile time (INTERFACE_STANDALONE, INTERFACE_ROS2); it is
  * exposed as `Spacetime::Session` by `#include <spacetime>`.
@@ -151,8 +173,8 @@
  * @namespace Spacetime::Interface::Standalone
  * @brief The standalone interface: replays recorded data offline or in real time.
  *
- * The Session runs an EstimatorRunner on its own thread, paced by a PacingClock (SteppedClock
- * offline, deterministic; WallClock in real time), with one ThreadedDataloader per source (e.g.
+ * The Session runs an EstimatorRunner on its own thread, paced by a PacingClockBase (SteppedClock
+ * offline, deterministic; WallClock in real time), with one ThreadedDataloaderBase per source (e.g.
  * FileDataloader). It also holds the per-OS thread priority helpers, which keep the estimator
  * the highest-priority spacetime thread.
  */
@@ -184,7 +206,7 @@
  * - Scene: the renderer, views, overlays (Overlay, drawn with a Canvas), key bindings and
  *   playback state.
  * - Visualizer: a Scene in a window, which VisualizerHost runs on its GUI thread as an
- *   Interface::Viewer (HostMode, WindowMode).
+ *   Interface::ViewerBase (HostMode, WindowMode).
  * - VideoRenderer: a Scene in an offscreen window that writes a finished run to an mp4 through
  *   VideoWriter.
  * - The views: ContinuumRobot, Joint, EndEffector, PoseSensor and GroundPlane in 3D, and the

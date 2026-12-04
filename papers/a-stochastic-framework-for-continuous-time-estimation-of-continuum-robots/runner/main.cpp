@@ -31,15 +31,15 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/GroundTruthExport.hpp>
 
 using Pose = gtsam::Pose3;
-using WNOAPrior = Spacetime::Priors::WNOA::Prior<Pose>;
-using QuasiStaticPrior = Spacetime::Priors::WNOAQuasiStatic::Prior<Pose>;
+using WNOAPrior = Spacetime::ContinuumRobots::WNOA::Prior<Spacetime::ContinuumRobots::WNOA::Node<Pose>>;
+using QuasiStaticPrior = Spacetime::ContinuumRobots::WNOAQuasiStatic::Prior<Spacetime::ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
 
 struct Arguments
 {
@@ -105,7 +105,7 @@ void exportAt(const std::shared_ptr<PriorT> &prior, const Spacetime::Estimator &
     const Eigen::Matrix<double, 6, 6> unused_noise = Eigen::Matrix<double, 6, 6>::Identity();
     auto points_sensor = std::make_shared<Spacetime::Sensors::PoseSensor<typename PriorT::ValuesType>>(prior);
     for (const auto &[time, arclength] : points)
-        points_sensor->addMeasurement(std::make_shared<Spacetime::Types::MeasurementBase>(
+        points_sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(
             arclength, time, Eigen::Matrix4d::Identity(), unused_noise, Eigen::MatrixXi::Ones(6, 1)));
     Spacetime::Utilities::exportGroundTruthPredictions(*prior, estimator.getCurrentValues(), estimator.getCurrentCovariance().get(),
                                                        {points_sensor}, directory);
@@ -133,7 +133,7 @@ int run(const Spacetime::Utilities::ConfigLoader &config, const Arguments &args)
     config.loadLocks(*state);
     estimator.addPrior(prior);
 
-    std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> sensors, ground_truth;
+    std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>> sensors, ground_truth;
     config.loadDemoData(sensors, ground_truth, prior);
     if (!args.prior_only)
         for (const auto &sensor : sensors)

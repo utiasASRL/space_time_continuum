@@ -14,14 +14,14 @@
 #include <gtest/gtest.h>
 #include <json/json.h>
 
-#include <spacetime/estimator/prior_models/CovarianceProfile.hpp>
-#include <spacetime/estimator/prior_models/WNOA/WNOAPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOV/WNOVPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/CovarianceProfile.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV/WNOVPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
-// Per-arclength covariance overrides (Priors::CovarianceOverride / CovarianceProfile): how they
+// Per-arclength covariance overrides (ContinuumRobots::CovarianceOverride / CovarianceProfile): how they
 // resolve, and that every prior's factors and interpolation use exactly the value of their
 // node, segment or cell -- i.e. agree bit for bit with a constant-covariance prior built with
 // that value.
@@ -45,7 +45,7 @@ namespace Spacetime
         template <typename PriorT>
         std::vector<Factors> extend(PriorT &prior, gtsam::Values &values)
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::vector<Factors> rows;
             for (const double t : kTimes)
             {
@@ -169,13 +169,13 @@ namespace Spacetime
 
     TEST(CovarianceProfile, ResolvesNominalThenFunctionThenEntriesInOrder)
     {
-        Priors::CovarianceOverride<Matrix6> overrides;
+        ContinuumRobots::CovarianceOverride<Matrix6> overrides;
         overrides.set([](double s, const Matrix6 &nominal)
                       { return (1.0 + s) * nominal; })
             .set(1.0 / 3.0, 5.0 * Matrix6::Identity())
             .scale(1.0 / 3.0, 2.0)
             .set(-1, 7.0 * Matrix6::Identity());
-        const Priors::CovarianceProfile<Matrix6> time(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, overrides);
+        const ContinuumRobots::CovarianceProfile<Matrix6> time(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, overrides);
         ASSERT_FALSE(time.isConstant());
         ASSERT_EQ(time.size(), kNodes);
         EXPECT_TRUE(time.at(0) == Matrix6::Identity());
@@ -183,7 +183,7 @@ namespace Spacetime
         EXPECT_TRUE(time.at(2) == (1.0 + 2.0 / 3.0) * Matrix6::Identity());
         EXPECT_TRUE(time.at(3) == 7.0 * Matrix6::Identity()); // -1: the tip
 
-        const Priors::CovarianceProfile<Matrix6> space(Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, overrides);
+        const ContinuumRobots::CovarianceProfile<Matrix6> space(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, overrides);
         ASSERT_EQ(space.size(), kNodes - 1);
         EXPECT_TRUE(space.at(1) == 10.0 * Matrix6::Identity());
         EXPECT_TRUE(space.at(2) == 7.0 * Matrix6::Identity()); // -1: the last segment
@@ -198,7 +198,7 @@ namespace Spacetime
 
     TEST(CovarianceProfile, EmptyOverridesAreConstant)
     {
-        const Priors::CovarianceProfile<Matrix6> profile(2.0 * Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, {});
+        const ContinuumRobots::CovarianceProfile<Matrix6> profile(2.0 * Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, {});
         EXPECT_TRUE(profile.isConstant());
         EXPECT_TRUE(profile.at(5) == 2.0 * Matrix6::Identity());
         EXPECT_TRUE(profile.atArclength(0.5) == 2.0 * Matrix6::Identity());
@@ -206,24 +206,24 @@ namespace Spacetime
 
     TEST(CovarianceProfile, RejectsKeysThatAreNotNodes)
     {
-        Priors::CovarianceOverride<Matrix6> off_node;
+        ContinuumRobots::CovarianceOverride<Matrix6> off_node;
         off_node.set(0.5, Matrix6::Identity());
-        EXPECT_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, off_node),
+        EXPECT_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, off_node),
                      std::invalid_argument);
 
         // An arclength-axis key on the last node names no segment (-1 does: the last one).
-        Priors::CovarianceOverride<Matrix6> last_node;
+        ContinuumRobots::CovarianceOverride<Matrix6> last_node;
         last_node.set(1.0, Matrix6::Identity());
-        EXPECT_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, last_node),
+        EXPECT_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, last_node),
                      std::invalid_argument);
-        EXPECT_NO_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, last_node));
+        EXPECT_NO_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, last_node));
     }
 
     // ---- WNOA ------------------------------------------------------------------------------
 
     namespace
     {
-        using WnoaPrior = Priors::WNOA::Prior<Pose>;
+        using WnoaPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         WnoaPrior::ValuesType reference()
         {
@@ -240,9 +240,9 @@ namespace Spacetime
             return options;
         }
 
-        Priors::WNOA::CovarianceOverrides<Pose> wnoaOverrides()
+        ContinuumRobots::WNOA::CovarianceOverrides<Pose> wnoaOverrides()
         {
-            Priors::WNOA::CovarianceOverrides<Pose> overrides;
+            ContinuumRobots::WNOA::CovarianceOverrides<Pose> overrides;
             overrides.overrideQ1(1.0 / 3.0, diag(5e2, 4.0))
                 .overrideQ1(0.0, diag(1e1, 2e-1))
                 .overrideQ2(0.0, diag(1e3, 2.0))
@@ -254,7 +254,7 @@ namespace Spacetime
         }
     } // namespace
 
-    class WNOACovarianceOverrides : public testing::TestWithParam<Priors::WNOA::FactorType>
+    class WNOACovarianceOverrides : public testing::TestWithParam<ContinuumRobots::WNOA::FactorType>
     {
     };
 
@@ -285,12 +285,12 @@ namespace Spacetime
     }
 
     INSTANTIATE_TEST_SUITE_P(FactorTypes, WNOACovarianceOverrides,
-                             testing::Values(Priors::WNOA::FactorType::WNOA, Priors::WNOA::FactorType::Legacy,
-                                             Priors::WNOA::FactorType::Experimental));
+                             testing::Values(ContinuumRobots::WNOA::FactorType::WNOA, ContinuumRobots::WNOA::FactorType::Legacy,
+                                             ContinuumRobots::WNOA::FactorType::Experimental));
 
     TEST(WNOACovarianceOverridesCompat, OverridesEqualToTheNominalChangeNothing)
     {
-        Priors::WNOA::CovarianceOverrides<Pose> identity;
+        ContinuumRobots::WNOA::CovarianceOverrides<Pose> identity;
         const auto keep = [](double, const WnoaPrior::MatrixN &nominal)
         { return nominal; };
         identity.overrideQ1(keep).overrideQ2(keep).overrideQ3(keep).overrideQ4(keep);
@@ -325,7 +325,7 @@ namespace Spacetime
 
     namespace
     {
-        using WnovPrior = Priors::WNOV::Prior<Pose>;
+        using WnovPrior = ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>;
         const Vector6 kEpsilon0 = (Vector6() << 0.1, 0.2, -0.1, 1.0, 0.0, 0.0).finished();
     } // namespace
 
@@ -361,7 +361,7 @@ namespace Spacetime
 
     namespace
     {
-        using QuasiStaticPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
+        using QuasiStaticPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
     } // namespace
 
     TEST(WNOAQuasiStaticCovarianceOverrides, FactorsAndQueriesUseTheirSegment)

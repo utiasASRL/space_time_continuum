@@ -14,7 +14,7 @@
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/estimator/types/Measurement.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 
 namespace Spacetime::Sensors
@@ -56,12 +56,12 @@ namespace Spacetime::Sensors
      * fed by the IMU. It forwards extendState, onMarginalization, lockedValues, resolveLocks
      * and covarianceKeyGroups to both, so adding the IMU adds both bias states.
      *
-     * @tparam PriorT The prior extending the measured state (e.g. WNOA::Prior<gtsam::Pose3>,
-     *         Joints::EndEffectorPrior<gtsam::Pose3>).
+     * @tparam PriorT The prior extending the measured state (e.g. WNOA::Prior<WNOA::Node<gtsam::Pose3>>,
+     *         Joints::EndEffectorPrior<Joints::EndEffectorNode<gtsam::Pose3>>).
      */
     template <AccelerometerPriorType PriorT>
         requires GyroSensorValuesType<typename PriorT::ValuesType>
-    class IMUSensor : public Types::SensorBase
+    class IMUSensor : public Sensors::SensorBase
     {
     public:
         using GyroType = GyroSensor<typename PriorT::ValuesType>; ///< The wrapped gyroscope.
@@ -71,13 +71,25 @@ namespace Spacetime::Sensors
          * @param prior The prior extending the measured state.
          * @param arclength The sensor's arclength [m], within the prior's nodes.
          * @param options See IMUOptions.
-         * @throws std::invalid_argument for a null prior or an arclength outside its nodes.
+         * @param covariance R, 6x6 ([gyroscope; accelerometer], of which only the two diagonal
+         *        3x3 blocks are used), weighting every measurement; std::nullopt uses each
+         *        measurement's own covariance. The wrapped sensors are built with its blocks.
+         * @throws std::invalid_argument for a null prior, an arclength outside its nodes or a
+         *         covariance that is not 6x6.
          */
-        IMUSensor(std::shared_ptr<PriorT> prior, double arclength, const IMUOptions &options = IMUOptions())
-            : Types::SensorBase(checked(prior)), m_arclength(arclength), m_options(withOffset(options))
+        IMUSensor(std::shared_ptr<PriorT> prior, double arclength, const IMUOptions &options = IMUOptions(),
+                  std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : Sensors::SensorBase(checked(prior), std::move(covariance)), m_arclength(arclength), m_options(withOffset(options))
         {
-            m_accelerometer = std::make_shared<AccelerometerType>(prior, arclength, m_options.accelerometer);
-            m_gyro = std::make_shared<GyroType>(prior, m_options.gyro);
+            requireCovarianceSize(6, "IMUSensor");
+            const auto block = [this](Eigen::Index start) -> std::optional<Eigen::MatrixXd>
+            {
+                if (!this->covariance())
+                    return std::nullopt;
+                return Eigen::MatrixXd(this->covariance()->block(start, start, 3, 3));
+            };
+            m_accelerometer = std::make_shared<AccelerometerType>(prior, arclength, m_options.accelerometer, block(3));
+            m_gyro = std::make_shared<GyroType>(prior, m_options.gyro, block(0));
         }
 
         /// The sensor's arclength [m].
@@ -97,7 +109,7 @@ namespace Spacetime::Sensors
         }
 
         /// Both wrapped sensors' new variables (their bias nodes).
-        Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             Factors factors = m_gyro->extendState(km, time, current_values, new_values);
             append(factors, m_accelerometer->extendState(km, time, current_values, new_values));
@@ -143,7 +155,7 @@ namespace Spacetime::Sensors
         }
 
     private:
-        static Types::SensorBase::pStatefulType checked(const std::shared_ptr<PriorT> &prior)
+        static Sensors::SensorBase::pStatefulType checked(const std::shared_ptr<PriorT> &prior)
         {
             if (!prior)
                 throw std::invalid_argument("IMUSensor requires a non-null prior.");
@@ -173,21 +185,22 @@ namespace Spacetime::Sensors
         /// Queues `measurement`'s gyroscope and accelerometer halves on the wrapped sensors; drops (with a warning) a malformed one.
         void split(const pMeasurementType &measurement)
         {
-            if (measurement->value.size() != 6 || measurement->covariance.rows() != 6 || measurement->covariance.cols() != 6 ||
-                measurement->mask.size() != 6)
+            // With the IMU's own R, the wrapped sensors (built with its blocks) ignore the halves' covariances.
+            const Eigen::MatrixXd covariance = this->covariance() ? Eigen::MatrixXd::Zero(6, 6) : measurement->covariance;
+            if (measurement->value.size() != 6 || covariance.rows() != 6 || covariance.cols() != 6 || measurement->mask.size() != 6)
             {
-                warning() << "IMUSensor: dropping the measurement at (t=" << measurement->time << ", s=" << measurement->arclength
+                internal::warning() << "IMUSensor: dropping the measurement at (t=" << measurement->time << ", s=" << measurement->arclength
                           << "): expected a 6x1 value and mask and a 6x6 covariance.";
                 return;
             }
             const Eigen::VectorXd value = Eigen::Map<const Eigen::VectorXd>(measurement->value.data(), 6);
             const Eigen::VectorXi mask = Eigen::Map<const Eigen::VectorXi>(measurement->mask.data(), 6);
-            m_gyro->addMeasurement(std::make_shared<Types::MeasurementBase>(
+            m_gyro->addMeasurement(std::make_shared<Types::Measurement>(
                 measurement->arclength, measurement->time, Eigen::MatrixXd(value.head<3>()),
-                Eigen::MatrixXd(measurement->covariance.topLeftCorner<3, 3>()), Eigen::MatrixXi(mask.head<3>())));
-            m_accelerometer->addMeasurement(std::make_shared<Types::MeasurementBase>(
+                Eigen::MatrixXd(covariance.topLeftCorner<3, 3>()), Eigen::MatrixXi(mask.head<3>())));
+            m_accelerometer->addMeasurement(std::make_shared<Types::Measurement>(
                 measurement->arclength, measurement->time, Eigen::MatrixXd(value.tail<3>()),
-                Eigen::MatrixXd(measurement->covariance.bottomRightCorner<3, 3>()), Eigen::MatrixXi(mask.tail<3>())));
+                Eigen::MatrixXd(covariance.bottomRightCorner<3, 3>()), Eigen::MatrixXi(mask.tail<3>())));
         }
 
         double m_arclength;

@@ -1,7 +1,7 @@
 /**
  * @file VideoRenderer.hpp
  * @brief Default::VideoRenderer: renders a finished run's Scene to an mp4, with no
- *        window, e.g. in a notebook. An Interface::Viewer, so a session runs it like the visualizer
+ *        window, e.g. in a notebook. An Interface::ViewerBase, so a session runs it like the visualizer
  *        window: `session.start(estimator, renderer); session.join();` estimates, then writes
  *        one video frame per estimation tick of the run.
  *
@@ -24,7 +24,7 @@
 #include <utility>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
 
@@ -44,7 +44,7 @@ namespace Spacetime::Visualization::Default
      *        requestClose() at any time. Offline only. Use it from one thread (the session's
      *        control thread); only requestClose() is safe from any thread.
      */
-    class VideoRenderer : public Scene, public Interface::Viewer
+    class VideoRenderer : public Scene, public Interface::ViewerBase
     {
     public:
         /// Adds the views to the scene and binds their data sources. Run once by open().
@@ -64,6 +64,22 @@ namespace Spacetime::Visualization::Default
         VideoRenderer(VisualizerOptions options, VideoOptions video, BuildFn build);
 
         /**
+         * @brief A renderer drawing `estimator`'s models: open() adds the views of every model
+         *        the estimator has by then (see Scene::addModelViews), then runs `build`. The
+         *        session's period fills in `options.estimation_period` if it is unset, and the
+         *        estimator's lag `options.estimator_window` if left at -1. E.g.
+         *        `Spacetime::Renderer renderer(estimator); session.start(estimator, renderer);`.
+         * @param estimator The estimator a session opens this renderer on (it must be this one).
+         * @param options Display options (see the other constructor).
+         * @param video Output file and frame size.
+         * @param build See BuildFn; runs after the estimator's views are added.
+         * @throws std::invalid_argument if `options.online`, or the frame size is under 2 x 2
+         *         pixels. A period still unset is an error of open().
+         */
+        explicit VideoRenderer(Estimator &estimator, VisualizerOptions options = VisualizerOptions(), VideoOptions video = VideoOptions(),
+                               BuildFn build = nullptr);
+
+        /**
          * @brief Creates the offscreen render window and runs `build`.
          * @param on_closed Called once rendering ends, for whatever reason (see run()).
          * @throws std::logic_error if already opened; std::runtime_error if VTK cannot render
@@ -71,13 +87,21 @@ namespace Spacetime::Visualization::Default
          */
         void open(ClosedCallback on_closed = nullptr);
 
-        /// Interface::Viewer: as open(on_closed); `build` reads the estimator itself.
+        /**
+         * @brief Interface::ViewerBase: as open(on_closed). Built from an estimator, it draws its
+         *        models first; otherwise `build` reads the estimator itself.
+         * @throws std::invalid_argument if built from another estimator, or the estimation
+         *         period is still unset.
+         */
         void open(Estimator &estimator, ClosedCallback on_closed) override;
 
-        /// Interface::Viewer: always false (a video replays a finished run).
+        /// Interface::ViewerBase: sets VisualizerOptions::estimation_period if it is unset (<= 0). Before open().
+        void setEstimationPeriod(double period) override;
+
+        /// Interface::ViewerBase: always false (a video replays a finished run).
         bool isOnline() const override { return false; }
 
-        /// Interface::Viewer: the range [start_time, end_time] run() renders.
+        /// Interface::ViewerBase: the range [start_time, end_time] run() renders.
         void beginPlayback(double start_time, double end_time, LiveTimeSource live_time_source) override;
 
         /**
@@ -89,7 +113,7 @@ namespace Spacetime::Visualization::Default
          */
         int run() override;
 
-        /// Interface::Viewer: stops run() after the current frame. Safe from any thread.
+        /// Interface::ViewerBase: stops run() after the current frame. Safe from any thread.
         void requestClose() override { m_close_requested = true; }
 
         /// Frames written by run().
@@ -101,6 +125,7 @@ namespace Spacetime::Visualization::Default
         int height() const { return m_video.height; }
 
     private:
+        Estimator *mp_estimator = nullptr; ///< Whose models open() draws, if built from an estimator.
         VideoOptions m_video;
         BuildFn m_build;
         ClosedCallback m_on_closed;

@@ -32,7 +32,7 @@
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/utilities/RobotShape.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
@@ -41,7 +41,7 @@
 namespace Spacetime::Visualization::Default
 {
     /**
-     * @brief Default-backend view of a Types::ContinuumRobotState<NodeT>: its backbone
+     * @brief Default-backend view of a ContinuumRobots::ContinuumRobotState<NodeT>: its backbone
      *        tube, node frames, posterior-covariance ellipsoids and any STL meshes attached
      *        along it (see addSTL). The state itself
      *        holds no visualization state; this view reads its nodes through
@@ -58,13 +58,13 @@ namespace Spacetime::Visualization::Default
     class ContinuumRobot : public Visualizable
     {
         /// The state whose node grid is drawn.
-        std::shared_ptr<const Types::ContinuumRobotState<NodeT>> mp_state;
+        std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> mp_state;
         /// Spatial nodes per temporal row.
         const unsigned int spatial_dim;
 
     public:
         /// Throws std::invalid_argument if `state` is null.
-        explicit ContinuumRobot(std::shared_ptr<const Types::ContinuumRobotState<NodeT>> state)
+        explicit ContinuumRobot(std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> state)
             : mp_state(std::move(state)), spatial_dim(mp_state ? mp_state->spatial_dim : 0), m_shape(nonNull(mp_state)) {}
 
         /**
@@ -78,7 +78,7 @@ namespace Spacetime::Visualization::Default
         void bindSnapshotSource(std::function<std::shared_ptr<const EstimatorSnapshot>(double)> source) { mp_snapshot_source = std::move(source); }
 
         /// The state whose node grid this view draws.
-        const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
+        const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
 
         /// Backbone polyline points (true nodes plus spatial interpolation points), rewritten every frame.
         mutable vtkSmartPointer<vtkPoints> mp_backbone_points;
@@ -134,7 +134,7 @@ namespace Spacetime::Visualization::Default
         void bindInterpolator(InterpolateFn fn) const { m_shape.bindInterpolator(std::move(fn)); }
 
         /**
-         * @brief Binds the interpolator of `prior` (e.g. a Priors::WNOA::Prior<Pose3>), the
+         * @brief Binds the interpolator of `prior` (e.g. a ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose3>>), the
          *        prior extending the drawn state, with its posterior covariance propagation.
          *        The view keeps the prior alive.
          * @throws std::invalid_argument if `prior` is null or extends another state.
@@ -407,7 +407,7 @@ namespace Spacetime::Visualization::Default
             const bool show_covariance = m_show_covariance && visible_ && fresh;
             if (show_covariance && !snapshot->covariance && !m_warned_missing_covariance)
             {
-                warning() << "ContinuumRobot: no posterior covariance to show; set estimator.compute_covariance to true in the config.";
+                internal::warning() << "ContinuumRobot: no posterior covariance to show; set estimator.compute_covariance to true in the config.";
                 m_warned_missing_covariance = true;
             }
             const PosteriorCovariance *posterior = show_covariance ? snapshot->covariance.get() : nullptr;
@@ -588,7 +588,7 @@ namespace Spacetime::Visualization::Default
 
     private:
         /// `state`, or throws std::invalid_argument if it is null (for the constructor's initializers).
-        static const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &nonNull(const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &state)
+        static const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &nonNull(const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &state)
         {
             if (!state)
                 throw std::invalid_argument("Default::ContinuumRobot requires a non-null state.");

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from spacetime import sensors, types
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import POSE_COVARIANCE, STRAIGHT, batch_estimator, make_wnoa_robot
 
@@ -49,7 +49,7 @@ def test_lock_without_a_value_holds_the_initial_guess():
     state.lock("strain", 1.0)
     sensor = sensors.PoseSensor(prior)
     tip = gtsam.Pose3(gtsam.Rot3.Rz(0.3), gtsam.Point3(0.9, 0.3, 0.0))
-    sensor.addMeasurement(types.MeasurementBase(arclength=1.0, time=0.0, value=tip.matrix(), covariance=POSE_COVARIANCE))
+    sensor.addMeasurement(types.Measurement(arclength=1.0, time=0.0, value=tip.matrix(), covariance=POSE_COVARIANCE))
     estimator = batch_estimator()
     estimator.addPrior(prior)
     estimator.addSensor(sensor)
@@ -88,7 +88,7 @@ def test_quasi_static_state_locks_pose_and_strain_only():
 def test_prior_extends_its_state():
     state, prior = make_wnoa_robot()
     assert prior.state() is state
-    assert isinstance(prior, types.StatefulModel)
+    assert isinstance(prior, types.StatefulModelBase)
 
 
 def test_robot_lists_its_models_for_the_estimator():

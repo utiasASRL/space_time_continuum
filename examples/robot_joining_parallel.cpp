@@ -106,7 +106,7 @@ int main(int argc, char *argv[])
     for (int k = 0; k * kPeriod <= kEndTime + 1e-9; k++)
     {
         const double t = k * kPeriod;
-        sensor->addMeasurement(std::make_shared<Spacetime::Types::MeasurementBase>(0.0, t, platform(t).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+        sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(0.0, t, platform(t).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
     }
     estimator.addSensor(sensor);
 

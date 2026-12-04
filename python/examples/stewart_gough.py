@@ -99,12 +99,12 @@ def main():
     elongation_only = np.zeros((6, 1), dtype=np.int32)
     elongation_only[3, 0] = 1
     for i, robot in enumerate(robots):
-        sensor = sensors.FBGSensor(robot.prior)
+        sensor = sensors.StrainSensor(robot.prior)
         k = 0
         while k * PERIOD <= END_TIME + 1e-9:
             t = k * PERIOD
             measured = np.array([0.0, 0, 0, elongation(i, t), 0, 0]).reshape(6, 1)
-            sensor.addMeasurement(types.MeasurementBase(0.0, t, measured, covariance, elongation_only))
+            sensor.addMeasurement(types.Measurement(0.0, t, measured, covariance, elongation_only))
             k += 1
         estimator.addSensor(sensor)
 

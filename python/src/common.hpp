@@ -28,15 +28,15 @@
 
 #include <spacetime/estimator/joint_models/EndEffector.hpp>
 #include <spacetime/estimator/joint_models/Joint.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/Model.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
-#include <spacetime/estimator/types/StatefulModel.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
+#include <spacetime/estimator/types/StatefulModelBase.hpp>
 #include <spacetime/estimator/types/States.hpp>
 
 // After the library: Python's headers define macros that clash with GTSAM's.
@@ -52,29 +52,29 @@ namespace SpacetimePython
     using Pose = gtsam::Pose3;
     using Vector6 = Eigen::Matrix<double, 6, 1>;
     using Factors = Spacetime::Types::Model::Factors;
-    using StatefulModel = Spacetime::Types::StatefulModel<>;
-    using pStateful = std::shared_ptr<StatefulModel>;
+    using StatefulModelBase = Spacetime::Types::StatefulModelBase<>;
+    using pStateful = std::shared_ptr<StatefulModelBase>;
 
-    using WnoaPrior = Spacetime::Priors::WNOA::Prior<Pose>;
+    using WnoaPrior = Spacetime::ContinuumRobots::WNOA::Prior<Spacetime::ContinuumRobots::WNOA::Node<Pose>>;
     using WnoaNode = WnoaPrior::NodeType;
     using WnoaValues = WnoaPrior::ValuesType;
     using WnoaState = WnoaPrior::StateType;
 
-    using WnovPrior = Spacetime::Priors::WNOV::Prior<Pose>;
+    using WnovPrior = Spacetime::ContinuumRobots::WNOV::Prior<Spacetime::ContinuumRobots::WNOV::Node<Pose>>;
     using WnovNode = WnovPrior::NodeType;
     using WnovValues = WnovPrior::ValuesType;
     using WnovState = WnovPrior::StateType;
 
-    using QuasiStaticPrior = Spacetime::Priors::WNOAQuasiStatic::Prior<Pose>;
+    using QuasiStaticPrior = Spacetime::ContinuumRobots::WNOAQuasiStatic::Prior<Spacetime::ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
     using QuasiStaticNode = QuasiStaticPrior::NodeType;
     using QuasiStaticValues = QuasiStaticPrior::ValuesType;
     using QuasiStaticState = QuasiStaticPrior::StateType;
 
-    using EndEffector = Spacetime::Joints::EndEffector<Pose>;
+    using EndEffector = Spacetime::Joints::EndEffector<Spacetime::Joints::EndEffectorNode<Pose>>;
     using EndEffectorPrior = EndEffector::PriorType;
     using EndEffectorNode = EndEffector::NodeType;
     using EndEffectorNodeValues = Spacetime::Joints::EndEffectorNodeValues<Pose>;
-    using EndEffectorState = Spacetime::Types::ContinuumRobotState<EndEffectorNode>;
+    using EndEffectorState = Spacetime::ContinuumRobots::ContinuumRobotState<EndEffectorNode>;
 
     using JointBase = Spacetime::Joints::JointBase;
 
@@ -131,7 +131,7 @@ namespace SpacetimePython
     {
         using Base::Base;
 
-        Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Factors extendState(Spacetime::Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             SPACETIME_OVERRIDE(Factors, Base, "extendState", ref(km), time, ref(current_values), ref(new_values));
             if constexpr (PureExtendState)
@@ -176,7 +176,7 @@ namespace SpacetimePython
         mutable gtsam::Values m_locked_values;
     };
 
-    /// Python overrides of the Types::StatefulModel virtuals (and the Model ones) on top of `Base`.
+    /// Python overrides of the Types::StatefulModelBase virtuals (and the Model ones) on top of `Base`.
     template <typename Base, bool PureExtendState = false>
     struct PyStatefulModel : PyModel<Base, PureExtendState>
     {
@@ -200,7 +200,7 @@ namespace SpacetimePython
          * A Python `query(time, arclength, values)` returns the node values, or a tuple of them and
          * their conditional covariance. It gives no posterior covariance: that output is left empty.
          */
-        std::shared_ptr<Spacetime::Types::NodeValuesBase> query(double time, double arclength, const gtsam::Values &values,
+        std::shared_ptr<Spacetime::Types::NodeValues> query(double time, double arclength, const gtsam::Values &values,
                                                             Eigen::MatrixXd *conditionalCovariance = nullptr,
                                                             const Spacetime::PosteriorCovariance *posterior = nullptr,
                                                             Eigen::MatrixXd *posteriorCovariance = nullptr) const override
@@ -210,17 +210,17 @@ namespace SpacetimePython
                 if (py::function py_override = py::get_override(static_cast<const Base *>(this), "query"))
                 {
                     const py::object result = py_override(time, arclength, ref(values));
-                    std::shared_ptr<Spacetime::Types::NodeValuesBase> node;
+                    std::shared_ptr<Spacetime::Types::NodeValues> node;
                     if (py::isinstance<py::tuple>(result))
                     {
                         const auto items = result.cast<py::tuple>();
-                        node = items[0].cast<std::shared_ptr<Spacetime::Types::NodeValuesBase>>();
+                        node = items[0].cast<std::shared_ptr<Spacetime::Types::NodeValues>>();
                         if (conditionalCovariance)
                             *conditionalCovariance = items[1].cast<Eigen::MatrixXd>();
                     }
                     else
                     {
-                        node = result.cast<std::shared_ptr<Spacetime::Types::NodeValuesBase>>();
+                        node = result.cast<std::shared_ptr<Spacetime::Types::NodeValues>>();
                         if (conditionalCovariance)
                             conditionalCovariance->resize(0, 0);
                     }
@@ -239,7 +239,7 @@ namespace SpacetimePython
     {
         using PyModel<Base>::PyModel;
 
-        gtsam::NoiseModelFactor::shared_ptr getFactor(const Spacetime::Types::SensorBase::pMeasurementType measurement) const override
+        gtsam::NoiseModelFactor::shared_ptr getFactor(const Spacetime::Sensors::SensorBase::pMeasurementType measurement) const override
         {
             SPACETIME_OVERRIDE(gtsam::NoiseModelFactor::shared_ptr, Base, "getFactor", measurement);
             if constexpr (PureGetFactor)
@@ -250,14 +250,14 @@ namespace SpacetimePython
     };
 
     /// Python overrides of ActuatorBase::getFactors (and the Model virtuals). The override may return None (no factors).
-    struct PyActuator : PyModel<Spacetime::Types::ActuatorBase>
+    struct PyActuator : PyModel<Spacetime::Actuators::ActuatorBase>
     {
-        using PyModel<Spacetime::Types::ActuatorBase>::PyModel;
+        using PyModel<Spacetime::Actuators::ActuatorBase>::PyModel;
 
-        InnerFactors getFactors(const Spacetime::Types::MeasurementBase &measurement, gtsam::Key input_key) const override
+        InnerFactors getFactors(const Spacetime::Types::Measurement &measurement, gtsam::Key input_key) const override
         {
             py::gil_scoped_acquire gil;
-            if (py::function py_override = py::get_override(static_cast<const Spacetime::Types::ActuatorBase *>(this), "getFactors"))
+            if (py::function py_override = py::get_override(static_cast<const Spacetime::Actuators::ActuatorBase *>(this), "getFactors"))
             {
                 const py::object result = py_override(ref(measurement), input_key);
                 return result.is_none() ? InnerFactors() : result.cast<InnerFactors>();
@@ -273,33 +273,33 @@ namespace SpacetimePython
         return point ? Indexed(*point) : Plain();
     }
 
-    struct PyNodeValues : Spacetime::Types::NodeValuesBase, py::trampoline_self_life_support
+    struct PyNodeValues : Spacetime::Types::NodeValues, py::trampoline_self_life_support
     {
-        using Spacetime::Types::NodeValuesBase::NodeValuesBase;
+        using Spacetime::Types::NodeValues::NodeValues;
 
         void setRandom() override
         {
-            SPACETIME_OVERRIDE(void, Spacetime::Types::NodeValuesBase, "setRandom");
-            Spacetime::Types::NodeValuesBase::setRandom();
+            SPACETIME_OVERRIDE(void, Spacetime::Types::NodeValues, "setRandom");
+            Spacetime::Types::NodeValues::setRandom();
         }
     };
 
-    struct PyNodeBase : Spacetime::Types::NodeBase, py::trampoline_self_life_support
+    struct PyNodeBase : Spacetime::Types::Node, py::trampoline_self_life_support
     {
-        using Spacetime::Types::NodeBase::NodeBase;
-        using Spacetime::Types::NodeBase::registerVariable; // protected: for Python subclasses' constructors
+        using Spacetime::Types::Node::Node;
+        using Spacetime::Types::Node::registerVariable; // protected: for Python subclasses' constructors
         using KeyPairs = std::vector<std::pair<gtsam::Key, gtsam::Key>>;
 
         KeyPairs interpolatedKeys() const override
         {
-            SPACETIME_OVERRIDE(KeyPairs, Spacetime::Types::NodeBase, "interpolatedKeys");
-            return Spacetime::Types::NodeBase::interpolatedKeys();
+            SPACETIME_OVERRIDE(KeyPairs, Spacetime::Types::Node, "interpolatedKeys");
+            return Spacetime::Types::Node::interpolatedKeys();
         }
 
-        std::shared_ptr<Spacetime::Types::NodeValuesBase> getValuesBase(const gtsam::Values &values) const override
+        std::shared_ptr<Spacetime::Types::NodeValues> getValuesBase(const gtsam::Values &values) const override
         {
-            SPACETIME_OVERRIDE(std::shared_ptr<Spacetime::Types::NodeValuesBase>, Spacetime::Types::NodeBase, "getValuesBase", ref(values));
-            return Spacetime::Types::NodeBase::getValuesBase(values);
+            SPACETIME_OVERRIDE(std::shared_ptr<Spacetime::Types::NodeValues>, Spacetime::Types::Node, "getValuesBase", ref(values));
+            return Spacetime::Types::Node::getValuesBase(values);
         }
     };
 
@@ -307,15 +307,15 @@ namespace SpacetimePython
     {
         using Spacetime::Types::State::State;
 
-        void addStateAtTime(KeyManager &km, double time) override
+        void addStateAtTime(Spacetime::Types::KeyManager &km, double time) override
         {
             SPACETIME_OVERRIDE(void, Spacetime::Types::State, "addStateAtTime", ref(km), time);
             Spacetime::Types::State::addStateAtTime(km, time);
         }
 
-        std::shared_ptr<Spacetime::Types::NodeBase> getNearestNode(double arclength, double time) const override
+        std::shared_ptr<Spacetime::Types::Node> getNearestNode(double arclength, double time) const override
         {
-            SPACETIME_OVERRIDE(std::shared_ptr<Spacetime::Types::NodeBase>, Spacetime::Types::State, "getNearestNode", arclength, time);
+            SPACETIME_OVERRIDE(std::shared_ptr<Spacetime::Types::Node>, Spacetime::Types::State, "getNearestNode", arclength, time);
             return Spacetime::Types::State::getNearestNode(arclength, time);
         }
     };
@@ -335,7 +335,9 @@ namespace SpacetimePython
 
     // Binding entry points, one per source file.
     void bindTypes(py::module_ &m);
-    void bindPriors(py::module_ &m);
+    void bindSensorBase(py::module_ &m);
+    void bindActuatorBase(py::module_ &m);
+    void bindContinuumRobots(py::module_ &m);
     void bindJoints(py::module_ &m);
     void bindSensors(py::module_ &m);
     void bindActuators(py::module_ &m);

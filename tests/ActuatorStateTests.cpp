@@ -7,15 +7,15 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtest/gtest.h>
 
-#include <spacetime/estimator/types/ActuatorState.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorState.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
 namespace Spacetime
 {
     TEST(ActuatorState, RejectsAZeroInputDim)
     {
-        EXPECT_THROW(Types::ActuatorState(0), std::invalid_argument);
-        const Types::ActuatorState state(3, 'w');
+        EXPECT_THROW(Actuators::ActuatorState(0), std::invalid_argument);
+        const Actuators::ActuatorState state(3, 'w');
         EXPECT_EQ(state.input_dim, 3u);
         EXPECT_EQ(state.input_symbol, 'w');
         EXPECT_TRUE(state.inputs().empty());
@@ -25,8 +25,8 @@ namespace Spacetime
     // Each input is a node at its measurement's time, holding one variable keyed by the state's symbol.
     TEST(ActuatorState, AddInputAddsOneNodePerInputInTimeOrder)
     {
-        Types::ActuatorState state(2, 'u');
-        KeyManager km;
+        Actuators::ActuatorState state(2, 'u');
+        Spacetime::Types::KeyManager km;
         const auto first = state.addInput(km, 0.2);
         const auto earlier = state.addInput(km, 0.1); // a late measurement still lands in time order
         const auto last = state.addInput(km, 0.3);
@@ -47,16 +47,16 @@ namespace Spacetime
 
     TEST(ActuatorState, InputNodeMapsTheInterpolatedInputKeyAndReadsItsValue)
     {
-        Types::ActuatorState state(2);
-        KeyManager km;
+        Actuators::ActuatorState state(2);
+        Spacetime::Types::KeyManager km;
         const auto node = state.addInput(km, 0.0);
         const auto keys = node->interpolatedKeys();
         ASSERT_EQ(keys.size(), 1u);
-        EXPECT_EQ(keys[0], std::make_pair(Types::InputKeys::Input(), node->inputKey()));
+        EXPECT_EQ(keys[0], std::make_pair(Actuators::InputKeys::Input(), node->inputKey()));
 
         gtsam::Values values;
         values.insert(node->inputKey(), gtsam::Vector(Eigen::Vector2d(1.0, -2.0)));
-        const auto read = std::dynamic_pointer_cast<Types::InputNodeValues>(node->getValuesBase(values));
+        const auto read = std::dynamic_pointer_cast<Actuators::InputNodeValues>(node->getValuesBase(values));
         ASSERT_NE(read, nullptr);
         EXPECT_TRUE(read->input().isApprox(Eigen::Vector2d(1.0, -2.0)));
     }
@@ -65,12 +65,12 @@ namespace Spacetime
     // another size cannot be read as it.
     TEST(ActuatorState, InputNodesHaveTheStatesInputDim)
     {
-        Types::ActuatorState state(3);
-        KeyManager km;
+        Actuators::ActuatorState state(3);
+        Spacetime::Types::KeyManager km;
         const auto node = state.addInput(km, 0.0);
         EXPECT_EQ(node->dim(), 3u);
 
-        const Types::InputNodeValues initial(3);
+        const Actuators::InputNodeValues initial(3);
         ASSERT_EQ(initial.values.size(), 1u); // one component, the input
         EXPECT_EQ(initial.input().rows(), 3);
         EXPECT_EQ(initial.input().cols(), 1);
@@ -85,10 +85,10 @@ namespace Spacetime
     // times outside the inputs' extent have none.
     TEST(ActuatorState, NearestNodeIsTheNearestInputInTime)
     {
-        Types::ActuatorState state(1);
+        Actuators::ActuatorState state(1);
         EXPECT_EQ(state.getNearestNode(0.0, 0.0), nullptr);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         const auto a = state.addInput(km, 0.0), b = state.addInput(km, 0.1), c = state.addInput(km, 0.3);
         EXPECT_EQ(state.getNearestNode(0.5, 0.0), a);
         EXPECT_EQ(state.getNearestNode(0.0, 0.04), a);

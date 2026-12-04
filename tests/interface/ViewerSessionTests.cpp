@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/interface/ViewerSession.hpp>
 #include "../TestEstimatorOptions.hpp"
 
@@ -38,6 +38,7 @@ namespace Spacetime::Interface
             }
             bool finished() const { return true; }
             double startTime() const { return 1.0; }
+            double period() const { return 0.1; }
             double endTime() const { return end_time; }
             double now() const { return 2.5; }
             bool isRealTime() const { return false; }
@@ -50,7 +51,7 @@ namespace Spacetime::Interface
         using Session = ViewerSession<MockSession>;
 
         /// A viewer that logs its hooks; run() returns 7 unless closed first.
-        struct FakeViewer : Viewer
+        struct FakeViewer : ViewerBase
         {
             FakeViewer(Log &log, bool online) : log(log), online(online) {}
             void open(Estimator &, ClosedCallback callback) override

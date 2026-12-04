@@ -13,14 +13,14 @@
 namespace Spacetime::Types
 {
     /**
-     * @brief The time-ordered queue of a model's incoming measurements (see Types::SensorBase
-     *        and Types::ActuatorBase), filled by addMeasurement, possibly from another thread
+     * @brief The time-ordered queue of a model's incoming measurements (see Sensors::SensorBase
+     *        and Actuators::ActuatorBase), filled by addMeasurement, possibly from another thread
      *        (see Interface::Dataloader), and consumed by the estimator thread through
      *        drainUpTo. Every member is thread-safe.
      */
     struct MeasurementQueue
     {
-        using pMeasurementType = std::shared_ptr<MeasurementBase>; ///< Shared pointer to a queued measurement.
+        using pMeasurementType = std::shared_ptr<Measurement>; ///< Shared pointer to a queued measurement.
         /// Observer of every measurement added to this queue (see addMeasurementCallback).
         using MeasurementCallback = std::function<void(const pMeasurementType &)>;
 
@@ -30,12 +30,12 @@ namespace Spacetime::Types
          * @brief Queues `measurement` (thread-safe) and notifies every registered callback.
          *        Measurements are expected in time order: drainUpTo stops at the first one
          *        newer than its time, so an out-of-order one delays those queued after it.
-         * @tparam T The measurement's type, derived from MeasurementBase.
+         * @tparam T The measurement's type, derived from Measurement.
          */
         template <MeasurementType T>
         void addMeasurement(const std::shared_ptr<T> measurement)
         {
-            push(std::static_pointer_cast<MeasurementBase>(measurement), 0);
+            push(std::static_pointer_cast<Measurement>(measurement), 0);
         }
 
         /**

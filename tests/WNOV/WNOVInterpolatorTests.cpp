@@ -11,18 +11,18 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
-        using InterpolatorType = Interpolator<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using InterpolatorType = Interpolator<Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
 
@@ -45,7 +45,7 @@ namespace Spacetime::Priors::WNOV
         /// A 2 x 2 node grid (s in {0, 1}, t in {0, 1}) with the given corner poses, indexed [row * 2 + n].
         struct Grid
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 2);
             gtsam::Values values;
 
@@ -56,7 +56,7 @@ namespace Spacetime::Priors::WNOV
                 for (unsigned int i = 0; i < 4; i++)
                     node(i)->setValues(values, ValuesType(poses[i]));
             }
-            std::shared_ptr<NodeType> node(unsigned int i) const { return state->estimation_nodes.at(i); }
+            std::shared_ptr<TestNode> node(unsigned int i) const { return state->estimation_nodes.at(i); }
         };
 
         Pose interpolatedPose(const InterpolatorType &interp, const Grid &grid, const gtsam::Values &values, double t, double s)
@@ -270,4 +270,4 @@ namespace Spacetime::Priors::WNOV
         const Matrix6 S = R + G * ((0.25 * 0.75) * Q_space) * G.transpose();
         EXPECT_NEAR(factor.error(grid.values), 0.5 * e.dot(S.inverse() * e), 1e-12);
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

@@ -146,7 +146,7 @@ and includes the whole library, as the targets it links provide it, with one pac
 #include <spacetime>
 ```
 
-Every folder under `spacetime/` also has an aggregation header named after it, to include only part of the library, e.g. `#include <spacetime/estimator/sensor_models/sensor_models>` or `#include <spacetime/estimator/prior_models/WNOA/WNOA>`.
+Every folder under `spacetime/` also has an aggregation header named after it, to include only part of the library, e.g. `#include <spacetime/estimator/sensor_models/sensor_models>` or `#include <spacetime/estimator/continuum_robot_models/WNOA/WNOA>`.
 
 When configuring it, put spacetime on the search path. This isn't needed if spacetime was installed to a default prefix such as `/usr/local`:
 

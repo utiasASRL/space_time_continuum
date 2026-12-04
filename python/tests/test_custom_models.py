@@ -6,15 +6,15 @@ import gtsam
 import numpy as np
 import pytest
 
-from spacetime import sensors, types
-from spacetime.priors import wnoa
+from spacetime import actuators, sensors, types
+from spacetime.continuum_robots import wnoa
 
 from conftest import POSE_COVARIANCE, batch_estimator, bent_tip, make_wnoa_robot, pose_measurement, run_session
 
 LENGTH, CURVATURE, END_TIME = 0.2, 3.0, 0.5
 
 
-class PythonPoseSensor(types.SensorBase):
+class PythonPoseSensor(sensors.SensorBase):
     """The built-in PoseSensor, written in Python: builds the same C++ factor."""
 
     def getFactor(self, measurement):
@@ -22,7 +22,7 @@ class PythonPoseSensor(types.SensorBase):
         return sensors.PoseFactor(noise, gtsam.Pose3(measurement.value), measurement.mask)
 
 
-class GtsamPriorSensor(types.SensorBase):
+class GtsamPriorSensor(sensors.SensorBase):
     """A pose sensor returning GTSAM's own PriorFactorPose3 on the interpolated pose."""
 
     def getFactor(self, measurement):
@@ -54,7 +54,7 @@ def test_python_sensor_matches_builtin_sensor():
 
 
 def test_python_sensor_returning_none_drops_measurement():
-    class Silent(types.SensorBase):
+    class Silent(sensors.SensorBase):
         def getFactor(self, measurement):
             return None
 
@@ -81,7 +81,7 @@ def test_python_sensor_survives_without_python_references():
 
 
 def test_exception_in_python_override_propagates_out_of_the_session():
-    class Broken(types.SensorBase):
+    class Broken(sensors.SensorBase):
         def getFactor(self, measurement):
             raise ValueError("broken sensor")
 
@@ -90,7 +90,7 @@ def test_exception_in_python_override_propagates_out_of_the_session():
 
 
 def test_python_sensor_must_implement_get_factor():
-    class Incomplete(types.SensorBase):
+    class Incomplete(sensors.SensorBase):
         pass
 
     with pytest.raises(RuntimeError):
@@ -143,7 +143,7 @@ def test_python_actuator_sets_strain():
             jacobians[1] = -np.eye(6)
         return strain - u
 
-    class StrainActuator(types.ActuatorBase):
+    class StrainActuator(actuators.ActuatorBase):
         def getFactors(self, measurement, input_key):
             noise = gtsam.noiseModel.Isotropic.Sigma(6, 1e-3)
             # One factor per point: the strain at arclengths()[i] against the input.
@@ -154,7 +154,7 @@ def test_python_actuator_sets_strain():
     actuator = StrainActuator(prior, [LENGTH], 6)
     assert actuator.inputDim() == 6 and list(actuator.arclengths()) == [LENGTH]
     for k in range(6):
-        actuator.addMeasurement(types.MeasurementBase(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
+        actuator.addMeasurement(types.Measurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
     estimator = batch_estimator()
     estimator.addModel(prior)
     estimator.addModel(actuator)
@@ -165,7 +165,7 @@ def test_python_actuator_sets_strain():
 
 
 def test_python_actuator_invalid_arguments_raise():
-    class Noop(types.ActuatorBase):
+    class Noop(actuators.ActuatorBase):
         def getFactors(self, measurement, input_key):
             return None
 
@@ -189,7 +189,7 @@ def test_python_actuator_spanning_several_points():
             jacobians[2] = -np.eye(6)
         return 0.5 * (a + b) - u
 
-    class MeanStrainActuator(types.ActuatorBase):
+    class MeanStrainActuator(actuators.ActuatorBase):
         def getFactors(self, measurement, input_key):
             keys = [wnoa.InterpolatedKeys.Strain(0), wnoa.InterpolatedKeys.Strain(1), input_key]
             assert all(types.isPointKey(k) for k in keys[:2]) and types.pointOf(keys[1]) == 1
@@ -198,7 +198,7 @@ def test_python_actuator_spanning_several_points():
     state, prior = make_wnoa_robot(length=LENGTH)
     actuator = MeanStrainActuator(prior, [LENGTH / 2, LENGTH], 6)
     for k in range(6):
-        actuator.addMeasurement(types.MeasurementBase(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
+        actuator.addMeasurement(types.Measurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
     estimator = batch_estimator()
     estimator.addModel(prior)
     estimator.addModel(actuator)
@@ -209,13 +209,13 @@ def test_python_actuator_spanning_several_points():
 
 
 def test_python_actuator_must_implement_get_factors():
-    class Incomplete(types.ActuatorBase):
+    class Incomplete(actuators.ActuatorBase):
         pass
 
     _, prior = make_wnoa_robot()
     actuator = Incomplete(prior, [0.1], 6)
     with pytest.raises(RuntimeError):
-        actuator.getFactors(types.MeasurementBase(0.0, 0.0, np.zeros((6, 1)), np.eye(6)), gtsam.symbol('u', 0))
+        actuator.getFactors(types.Measurement(0.0, 0.0, np.zeros((6, 1)), np.eye(6)), gtsam.symbol('u', 0))
 
 
 def test_point_indexed_keys():
@@ -232,7 +232,7 @@ def test_point_indexed_keys():
 
 # A rigid body written entirely in Python: its node, node values, state, prior and robot.
 
-class BodyValues(types.NodeValuesBase):
+class BodyValues(types.NodeValues):
     def __init__(self, pose):
         super().__init__()
         self.values = [pose.matrix()]
@@ -241,7 +241,7 @@ class BodyValues(types.NodeValuesBase):
         return gtsam.Pose3(self.values[0])
 
 
-class BodyNode(types.NodeBase):
+class BodyNode(types.Node):
     def __init__(self, km, time):
         super().__init__(km, 0.0, time)
         self.pose_key = self.registerVariable(km, "pose", "x", gtsam.Pose3)
@@ -267,7 +267,7 @@ class BodyState(types.State):
         return min(self.nodes, key=lambda node: abs(node.time - time))
 
 
-class RandomWalkPrior(types.StatefulModel):
+class RandomWalkPrior(types.StatefulModelBase):
     def __init__(self, state, start):
         super().__init__(state)
         self.body = state
@@ -319,7 +319,7 @@ def test_node_insert_type_mismatch_raises():
 
 
 def test_register_variable_unsupported_type_raises():
-    class Bad(types.NodeBase):
+    class Bad(types.Node):
         def __init__(self, km):
             super().__init__(km, 0.0, 0.0)
             self.registerVariable(km, "thing", "t", dict)

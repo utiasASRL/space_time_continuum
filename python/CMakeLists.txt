@@ -20,7 +20,7 @@ set(SPACETIME_PYTHON_PACKAGE ${CMAKE_CURRENT_BINARY_DIR}/spacetime)
 pybind11_add_module(_spacetime
     src/module.cpp
     src/bind_types.cpp
-    src/bind_priors.cpp
+    src/bind_continuum_robots.cpp
     src/bind_joints.cpp
     src/bind_sensors.cpp
     src/bind_actuators.cpp

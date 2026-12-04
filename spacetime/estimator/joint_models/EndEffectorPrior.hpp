@@ -10,7 +10,7 @@
 
 #include <spacetime/estimator/joint_models/EndEffectorInterpolator.hpp>
 #include <spacetime/estimator/joint_models/EndEffectorState.hpp>
-#include <spacetime/estimator/prior_models/GridPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
 
 namespace Spacetime::Joints
 {
@@ -24,17 +24,18 @@ namespace Spacetime::Joints
      * A new row's initial guess is the constant-velocity prediction from the previous row's
      * current estimate, and the first row's is the given initial pose, at rest.
      *
-     * @tparam Pose Pose type (e.g. gtsam::Pose3).
+     * @tparam NodeT The node type (see EndEffectorNodeType; EndEffectorNode<gtsam::Pose3> by default).
      */
-    template <typename Pose>
-    class EndEffectorPrior : public Priors::GridPrior<EndEffectorNode<Pose>, EndEffectorInterpolator<Pose>>
+    template <EndEffectorNodeType NodeT = EndEffectorNode<gtsam::Pose3>>
+    class EndEffectorPrior : public ContinuumRobots::GridPriorBase<NodeT, EndEffectorInterpolator<NodeT>>
     {
-        using Base = Priors::GridPrior<EndEffectorNode<Pose>, EndEffectorInterpolator<Pose>>;
+        using Base = ContinuumRobots::GridPriorBase<NodeT, EndEffectorInterpolator<NodeT>>;
 
     public:
-        using NodeType = EndEffectorNode<Pose>;                            ///< Node: a pose and a body twist.
+        using Pose = EndEffectorPoseOf<NodeT>;                             ///< The pose type (e.g. gtsam::Pose3).
+        using NodeType = NodeT;                                            ///< Node: a pose and a body twist.
         using ValuesType = typename NodeType::ValuesType;                  ///< A node's (pose, twist) values.
-        using StateType = Types::ContinuumRobotState<NodeType>;            ///< The zero-length grid state.
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;            ///< The zero-length grid state.
         using TangentVector = typename gtsam::traits<Pose>::TangentVector; ///< Tangent vector of Pose ([rot, trans]).
 
         /**
@@ -43,7 +44,7 @@ namespace Spacetime::Joints
          * @param q_psd_diag Diagonal of the WNOA power spectral density.
          */
         EndEffectorPrior(std::shared_ptr<StateType> state, const Pose &initial_pose, const TangentVector &q_psd_diag)
-            : Base(state, EndEffectorInterpolator<Pose>(q_psd_diag), false, true, "EndEffectorPrior"),
+            : Base(state, EndEffectorInterpolator<NodeT>(q_psd_diag), false, true, "EndEffectorPrior"),
               m_initial_pose(initial_pose), m_q_psd_diag(q_psd_diag) {}
 
         /// An end-effector prior with the default q_psd_diag (see DefaultCovariances).
@@ -55,11 +56,11 @@ namespace Spacetime::Joints
 
         /**
          * @brief Phase 1: adds one row at `time` (if strictly after the last, see
-         *        GridPrior::beginRow) and its WnoaMotionFactor to the previous row. The
+         *        GridPriorBase::beginRow) and its WnoaMotionFactor to the previous row. The
          *        initial guess is the previous row's pose propagated by its twist over dt,
          *        with the same twist; the first row gets the initial pose at rest.
          */
-        Types::Model::Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Types::Model::Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             Types::Model::Factors new_factors;
             if (!this->beginRow(km, time))
@@ -70,6 +71,7 @@ namespace Spacetime::Joints
             if (!previous)
             {
                 node->setValues(new_values, ValuesType(m_initial_pose, TangentVector::Zero()));
+                node->initializeVariables(new_values, current_values);
                 return new_factors;
             }
 
@@ -78,6 +80,7 @@ namespace Spacetime::Joints
                 previous->poseKey(), previous->velocityKey(), node->poseKey(), node->velocityKey(), dt, m_q_psd_diag));
             const ValuesType last = previous->getValues(current_values.exists(previous->poseKey()) ? current_values : new_values);
             node->setValues(new_values, ValuesType(last.pose() * gtsam::traits<Pose>::Expmap(dt * last.varpi()), last.varpi()));
+            node->initializeVariables(new_values, current_values);
             return new_factors;
         }
 

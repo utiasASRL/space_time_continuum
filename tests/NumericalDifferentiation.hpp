@@ -25,16 +25,16 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/prior_models/WNOA/WNOAState.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAState.hpp>
 
 namespace Spacetime::Testing
 {
     template <typename Pose>
     struct NumericalDifferentiation
     {
-        using ValuesType = typename Priors::WNOA::Node<Pose>::ValuesType;
+        using ValuesType = typename ContinuumRobots::WNOA::Node<Pose>::ValuesType;
         static constexpr int dim = gtsam::traits<Pose>::dimension;
-        static constexpr int node_dim = Priors::WNOA::Node<Pose>::dim;
+        static constexpr int node_dim = ContinuumRobots::WNOA::Node<Pose>::dim;
         using VectorNode = Eigen::Matrix<double, node_dim, 1>;
 
         /// Retract a node by a node_dim local perturbation (gtsam's own right

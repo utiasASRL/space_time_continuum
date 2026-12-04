@@ -7,8 +7,8 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "TestEstimatorOptions.hpp"
 
@@ -17,9 +17,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using QSValues = Priors::WNOAQuasiStatic::NodeValues<Pose>;
-        using QSPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
-        using QSState = Types::ContinuumRobotState<Priors::WNOAQuasiStatic::Node<Pose>>;
+        using QSValues = ContinuumRobots::WNOAQuasiStatic::NodeValues<Pose>;
+        using QSPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
+        using QSState = ContinuumRobots::ContinuumRobotState<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
         using QSSensor = Sensors::PoseSensor<QSValues>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Matrix12 = Eigen::Matrix<double, 12, 12>;
@@ -64,7 +64,7 @@ namespace Spacetime
 
             static void measure(const std::shared_ptr<QSSensor> &sensor, double time, const Pose &pose = tip(0.0))
             {
-                sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(1.0, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+                sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
             }
 
             std::vector<double> rowTimes() const
@@ -196,15 +196,15 @@ namespace Spacetime
 
     TEST(QuasiStaticEstimator, WorksWithTheWNOAPriorToo)
     {
-        using WNOAValues = Priors::WNOA::NodeValues<Pose>;
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+        using WNOAValues = ContinuumRobots::WNOA::NodeValues<Pose>;
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         auto state = prior->state();
         auto sensor = std::make_shared<Sensors::PoseSensor<WNOAValues>>(prior);
         Estimator estimator(quasiStaticOptions(Estimator::BATCH_LAG));
         estimator.addPrior(prior);
         estimator.addSensor(sensor);
         for (const double t : {0.02, 0.09})
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(1.0, t, Pose().matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, t, Pose().matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
         estimator.estimate(0.1);
 
         ASSERT_EQ(state->estimation_nodes.size(), 4u);

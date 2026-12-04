@@ -4,6 +4,46 @@ All notable changes to this repository will be documented here, with possible br
 
 ## Dec 4, 2026
 
+- Simpler set-up. The prompt's smallest program now runs: `from spacetime import *; estimator = Estimator(); session = Session(); window = Visualizer(estimator); session.start(estimator, window); session.join()`.
+  - New visualizers built from an estimator draw every model they have a view for: robots (WNOA, WNOV and quasi-static priors), end effectors, joints and pose sensors. These are `VisualizerHost(estimator, ...)`, `VideoRenderer(estimator, ...)`, `Default::Visualizer(estimator, ...)` and `Scene::addModelViews(estimator)`, and in Python `Visualizer(estimator)` and `VideoRenderer(estimator, path)`. The host and renderer build their views when the session opens them, so models added after construction are drawn too.
+  - The drawing is extensible through `Visualization::Default::ModelViewRegistry` (`ModelViews.hpp`): `add<ModelT>(pass, fn)` registers a builder for a model type, and `addRobot<PriorT>()` registers a robot view for another grid prior.
+  - New `Estimator::models()` (Python too).
+  - `Scene`, `Default::Visualizer` and `VisualizerHost` default their options. In Python, `Visualizer()` takes no arguments.
+  - A session passes its period to its viewer before opening it (new `ViewerBase::setEstimationPeriod`, and `period()` on every interface's Session and in the `InterfaceType` concept). Viewers built from an estimator fill in `estimation_period` and `estimator_window` themselves. `VisualizerHost::open(estimator, ...)` now fills in `estimator_window` in C++ too.
+  - **Breaking (custom interfaces only):** an interface's Session must provide `double period() const`.
+- Top-level names: `#include <spacetime>` (`spacetime/Types.hpp`, the one alias file) adds `Spacetime::Visualizer` (`Visualization::Default::VisualizerHost`, with the standalone interface), `Spacetime::Renderer` (`VideoRenderer`) and `Spacetime::VisualizerOptions`, next to `Spacetime::Estimator`, `Session` and `SessionOptions`. Python adds `spacetime.Visualizer`, `Renderer` and `VisualizerOptions`, so `from spacetime import *` brings all of them in.
+  - `Spacetime::Visualizer` names the host (the viewer a session runs), not `Visualization::Visualizer` (the window class).
+- Every sensor optionally takes its measurement covariance R, as a trailing `covariance` argument: `PoseSensor`, `StrainSensor`, `GyroSensor`, `AccelerometerSensor` (3x3), and `IMUSensor` (6x6, whose diagonal blocks go to its gyroscope and accelerometer). In Python it is `covariance=None`.
+  - With R, every factor is weighted by R⁻¹, and `Measurement::covariance` is optional and ignored. Without R, each measurement's own covariance is used, as before.
+  - New `SensorBase::covariance()`, `measurementCovariance(measurement)` and `noiseModel(measurement, dim)`, for custom sensors too. A sensor built with neither covariance, or with one of the wrong size, throws `std::invalid_argument` (Python: `ValueError`) instead of failing inside GTSAM.
+  - `Measurement(arclength, time, value)` needs no covariance (Python: `covariance` defaults to `None`).
+  - Actuators take one too: `ActuatorBase(stateful, arclengths, input_dim, input_symbol, covariance)` and `KinematicTendon(..., covariance)`, where R (input_dim x input_dim, 1x1 for a tendon's length variance) ties every input to its measurement. In Python it is `covariance=None`, and a tendon also accepts a number. New `ActuatorBase::covariance()` and `measurementCovariance(measurement)`.
+- **Breaking:** `prior_models/` is renamed `continuum_robot_models/` (with its aggregation header), the `Priors::` namespace `ContinuumRobots::`, and Python's `spacetime.priors` `spacetime.continuum_robots`. New short names: `ContinuumRobots::WNOAModel<N>`, `WNOVModel<N>` and `WNOAQuasiStaticModel<N>` (Python: `continuum_robots.WNOAModel`, etc.).
+- **Breaking:** model base classes moved to their kind's folder and namespace:
+  - `Types::SensorBase` → `Sensors::SensorBase` (`sensor_models/SensorBase.hpp`)
+  - `Types::ActuatorBase` and `Types::ActuatorState` (with `InputKeys`, `InputNode`, `InputNodeValues`) → `Actuators::` (`actuation_models/`)
+  - `Types::ContinuumRobotState` and `nodeIndexAt` → `ContinuumRobots::` (`continuum_robot_models/ContinuumRobotState.hpp`)
+  - Python: `types.SensorBase` → `sensors.SensorBase`, `types.ActuatorBase` → `actuators.ActuatorBase`.
+  - `Measurement`, `MeasurementQueue` and `InterpolatedKeys` stay in `Types`, since the core `StatefulModelBase` uses them.
+- **Breaking:** renamed so that a `Base` suffix means abstract:
+  - `Types::MeasurementBase` → `Measurement`, `NodeBase` → `Node`, `NodeValuesBase` → `NodeValues`
+  - `Types::StatefulModel` → `StatefulModelBase`, `ContinuumRobots::GridPrior` → `GridPriorBase`
+  - `Interface::Clock` → `ClockBase`, `Interface::Viewer` → `ViewerBase`
+  - `Standalone::PacingClock` → `PacingClockBase`, `Standalone::ThreadedDataloader` → `ThreadedDataloaderBase`
+  - The headers are renamed to match. Python names follow, with no deprecated aliases.
+- **Breaking:** `FBGSensor` → `StrainSensor` (`FBGSensorValuesType` → `StrainSensorValuesType`; Python `StrainSensorWNOA`, `StrainSensorQuasiStatic` and the `sensors.StrainSensor` factory). Config files may give the sensor type as `"strain"`, and `"fbgs"` still loads.
+- **Breaking:** nothing under `spacetime/` is in the global namespace any more. `tests/NamespaceHygieneTests.cpp` enforces this.
+  - `KeyManager` → `Types::KeyManager`.
+  - `loadCsv`, `readNumericArray`, `loadArrayData`/`saveArrayData`, `stoX`, `CSVReader` and `safeRead` → `Spacetime::Utilities`.
+  - The logger (`info()`, `warning()`, `error()`, `debug()`, `Logger`, `LogLevel`, ...), `ZERO`, `EYE`, `validate*`, `invert*`, `printSparsity` and `getFullRankProjection` → `Spacetime::internal`, which is not public API and not bound in Python. The `TOLERANCE` macro is now `Spacetime::TOLERANCE`, and `MDEG2RAD` is now `internal::MDEG2RAD`. The `COLOR_*` macros stay.
+  - The helper namespaces `detail` and `Detail`, `RuntimeFormatting` and `BayesTreeCovariance` moved into `Spacetime::internal`. `WNOA::detail::tunedCovariances` → `internal::wnoaTunedCovariances`.
+  - The sensors' value-type concepts are named concepts in `Sensors` (`PoseSensorValuesType`, `StrainSensorValuesType`, `GyroSensorValuesType`), no longer anonymous-namespace ones.
+- **Breaking:** priors, interpolators and end effectors are templated on their node type, constrained by a concept in their namespace (`WNOA::NodeType`, `WNOV::NodeType`, `WNOAQuasiStatic::NodeType`, `Joints::EndEffectorNodeType`). A node derived from a prior's own may register more variables: interpolation leaves them out, and the new `Types::Node::initializeVariables` gives them their initial guesses. See "Custom node types" in the getting-started guide and `tests/CustomNodeTests.cpp`.
+  - `WNOA::Prior<gtsam::Pose3>` becomes `WNOA::Prior<>` (or `WNOA::Prior<WNOA::Node<Pose>>`), and the same goes for `WNOV`, `WNOAQuasiStatic`, their `Interpolator`s, `Joints::EndEffector`, `EndEffectorPrior` and `EndEffectorInterpolator`.
+  - Only `Prior<CustomNode>` is accepted, not `Prior<ContinuumRobotState<CustomNode>>`. Python binds the stock Pose3 nodes only.
+  - New concepts `ContinuumRobots::GridPriorType` and `Pose3GridPriorType` constrain `Joint`, `KinematicTendon` and the accelerometer, replacing their `static_assert`s.
+  - Interpolation corners now use a node's `interpolatedKeys()` rather than all of its `keys()`. This fixes a crash with nodes that hold extra variables.
+
 - **Breaking:** the WNOA, WNOV and quasi-static priors build and own their grid state, as biases, actuators and end effectors already did. Each has two constructors, `Prior(length, nodes, options)` and `Prior(arclengths, options)` (Python: `wnoa.Prior(length, nodes, options)`, `wnoa.Prior(arclengths, options)`), and the state is reached through `prior->state()` (e.g. for locks, added before the first estimate). Constructing a `ContinuumRobotState` and passing it in is no longer possible for these priors; custom priors still pass their own state to `GridPrior` / `StatefulModel<StateT>`.
   - **Breaking:** every other constructor argument moved into the prior's options, now `PriorOptions<Pose>` (`Prior::Options`): WNOA's `base_start_point`, `Q0`..`Q4` and `overrides`; WNOV's `T0`, `epsilon0` (default: straight), `Q0`..`Q2` and `overrides`; the quasi-static prior's `base_start_point`, `Q0`, `Q2` and `overrides`, alongside the existing flags. The covariances default to the tuned values (identity for WNOV).
   - **Breaking:** `Prior::DefaultCovariances()` (and Python's `DefaultCovariances()`) is removed from these priors: a default `PriorOptions` holds the same values. `EndEffectorPrior::DefaultCovariances()` is unchanged.

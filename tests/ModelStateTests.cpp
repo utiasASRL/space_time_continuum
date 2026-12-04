@@ -11,7 +11,7 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/joint_models/EndEffector.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
 #include "TestEstimatorOptions.hpp"
@@ -21,10 +21,10 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using Factors = Types::Model::Factors;
 
         std::shared_ptr<StateType> makeState() { return std::make_shared<StateType>(1.0, 3); }
@@ -36,13 +36,13 @@ namespace Spacetime
             return std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         }
 
-        /// A stateful model extending its state by one row per call, relying on StatefulModel's default outer factors and queries.
-        class RowModel : public Types::StatefulModel<StateType>
+        /// A stateful model extending its state by one row per call, relying on StatefulModelBase's default outer factors and queries.
+        class RowModel : public Types::StatefulModelBase<StateType>
         {
         public:
-            using Types::StatefulModel<StateType>::StatefulModel;
+            using Types::StatefulModelBase<StateType>::StatefulModelBase;
 
-            Factors extendState(KeyManager &km, double time, const gtsam::Values &, gtsam::Values &) override
+            Factors extendState(Spacetime::Types::KeyManager &km, double time, const gtsam::Values &, gtsam::Values &) override
             {
                 state()->addStateAtTime(km, time);
                 return {};
@@ -55,7 +55,7 @@ namespace Spacetime
         public:
             RecordingModel(std::string name, std::vector<std::string> &log) : m_name(std::move(name)), m_log(log) {}
 
-            Factors extendState(KeyManager &, double, const gtsam::Values &, gtsam::Values &) override
+            Factors extendState(Spacetime::Types::KeyManager &, double, const gtsam::Values &, gtsam::Values &) override
             {
                 m_log.push_back(m_name);
                 return {};
@@ -67,7 +67,7 @@ namespace Spacetime
         };
     } // namespace
 
-    TEST(StatefulModel, StoresItsTypedState)
+    TEST(StatefulModelBase, StoresItsTypedState)
     {
         auto state = makeState();
         RowModel model(state);
@@ -75,44 +75,44 @@ namespace Spacetime
         EXPECT_EQ(model.state(), state);
 
         // The same state, untyped, through the common base sensors hold.
-        const Types::StatefulModel<> &base = model;
+        const Types::StatefulModelBase<> &base = model;
         EXPECT_EQ(base.state(), state);
     }
 
-    TEST(StatefulModel, NullStateThrows)
+    TEST(StatefulModelBase, NullStateThrows)
     {
         EXPECT_THROW(RowModel(nullptr), std::invalid_argument);
     }
 
-    TEST(StatefulModel, Hierarchy)
+    TEST(StatefulModelBase, Hierarchy)
     {
-        EXPECT_TRUE((std::derived_from<Types::StatefulModel<>, Types::Model>));
-        EXPECT_TRUE((std::derived_from<Types::StatefulModel<StateType>, Types::StatefulModel<>>));
-        EXPECT_TRUE((std::derived_from<PriorType, Types::StatefulModel<StateType>>));
-        EXPECT_TRUE((std::derived_from<Joints::EndEffector<Pose>, Types::StatefulModel<>>));
-        EXPECT_TRUE((std::derived_from<Types::SensorBase, Types::Model>));
-        EXPECT_FALSE((std::derived_from<Types::SensorBase, Types::StatefulModel<>>));
-        EXPECT_TRUE((std::derived_from<Types::ActuatorBase, Types::Model>));
+        EXPECT_TRUE((std::derived_from<Types::StatefulModelBase<>, Types::Model>));
+        EXPECT_TRUE((std::derived_from<Types::StatefulModelBase<StateType>, Types::StatefulModelBase<>>));
+        EXPECT_TRUE((std::derived_from<PriorType, Types::StatefulModelBase<StateType>>));
+        EXPECT_TRUE((std::derived_from<Joints::EndEffector<Joints::EndEffectorNode<Pose>>, Types::StatefulModelBase<>>));
+        EXPECT_TRUE((std::derived_from<Sensors::SensorBase, Types::Model>));
+        EXPECT_FALSE((std::derived_from<Sensors::SensorBase, Types::StatefulModelBase<>>));
+        EXPECT_TRUE((std::derived_from<Actuators::ActuatorBase, Types::Model>));
 
         EXPECT_TRUE(Types::StatefulType<PriorType>);
-        EXPECT_TRUE(Types::StatefulType<Joints::EndEffector<Pose>>);
-        EXPECT_FALSE(Types::StatefulType<Types::SensorBase>);
+        EXPECT_TRUE(Types::StatefulType<Joints::EndEffector<Joints::EndEffectorNode<Pose>>>);
+        EXPECT_FALSE(Types::StatefulType<Sensors::SensorBase>);
     }
 
-    TEST(StatefulModel, ItsLockedValuesAreItsStates)
+    TEST(StatefulModelBase, ItsLockedValuesAreItsStates)
     {
         auto state = makeState();
         state->lock("pose", 0.0, Pose());
         RowModel model(state);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values new_values;
         model.extendState(km, 0.0, gtsam::Values(), new_values);
         EXPECT_EQ(model.lockedValues().size(), 1u);
         EXPECT_EQ(&model.lockedValues(), &state->lockedValues());
     }
 
-    TEST(StatefulModel, SensorsGenerateTheirOuterFactorsWithIt)
+    TEST(StatefulModelBase, SensorsGenerateTheirOuterFactorsWithIt)
     {
         auto prior = makePrior();
         auto sensor = makeSensor(prior);
@@ -173,7 +173,7 @@ namespace Spacetime
     // An end effector extends its state through its own prior, so the prior is not added separately.
     TEST(EstimatorAddModel, AnEndEffectorAndItsOwnPriorCannotBothBeAdded)
     {
-        auto ee = std::make_shared<Joints::EndEffector<Pose>>(Pose());
+        auto ee = std::make_shared<Joints::EndEffector<Joints::EndEffectorNode<Pose>>>(Pose());
         Estimator estimator(Testing::estimatorOptions(0.0));
         estimator.addModel(ee);
         EXPECT_THROW(estimator.addModel(ee->endEffectorPrior()), std::invalid_argument);

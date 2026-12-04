@@ -13,6 +13,7 @@
 #if defined(VISUALIZER) && defined(SPACETIME_VISUALIZER_BACKEND_DEFAULT)
 
 #include <spacetime/visualizer/default/Key.hpp>
+#include <spacetime/visualizer/default/ModelViews.hpp>
 #include <spacetime/visualizer/default/Overlay.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/VideoRenderer.hpp>

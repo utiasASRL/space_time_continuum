@@ -49,7 +49,7 @@ namespace Spacetime
          *        They are not variables of the graph: their blocks are stored as zeros.
          * @param tree The Bayes tree `marginals` was factorized into (see
          *        BayesTreeMarginals). If given, the blocks are recovered in one pass over it
-         *        (see BayesTreeCovariance::recover), and only the pairs it cannot recover
+         *        (see internal::BayesTreeCovariance::recover), and only the pairs it cannot recover
          *        are queried from `marginals`. If null, every group is queried.
          * @return The extracted blocks (never null).
          */
@@ -57,7 +57,7 @@ namespace Spacetime
             const gtsam::Marginals &marginals, const std::vector<gtsam::KeyVector> &groups,
             const gtsam::Values &known = gtsam::Values(), const gtsam::GaussianBayesTree *tree = nullptr)
         {
-            using KeyPair = BayesTreeCovariance::KeyPair;
+            using KeyPair = internal::BayesTreeCovariance::KeyPair;
             auto result = std::make_shared<PosteriorCovariance>();
 
             // Every requested pair of estimated keys, once, with the first group requesting it.
@@ -82,7 +82,7 @@ namespace Spacetime
             std::vector<KeyPair> unresolved = pairs;
             if (tree)
             {
-                BayesTreeCovariance::Result recovered = BayesTreeCovariance::recover(*tree, pairs);
+                internal::BayesTreeCovariance::Result recovered = internal::BayesTreeCovariance::recover(*tree, pairs);
                 for (auto &[pair, block] : recovered.blocks)
                     result->insert(pair.first, pair.second, block);
                 unresolved = std::move(recovered.unresolved);
@@ -113,7 +113,7 @@ namespace Spacetime
                     result->insert(a, b, joint.at(a, b));
             }
 
-            debug() << "PosteriorCovariance: " << pairs.size() - unresolved.size() << " of " << pairs.size()
+            internal::debug() << "PosteriorCovariance: " << pairs.size() - unresolved.size() << " of " << pairs.size()
                     << " blocks recovered from the Bayes tree, " << unresolved.size() << " queried in "
                     << queries.size() << " joint marginals.";
 

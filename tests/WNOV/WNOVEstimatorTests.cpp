@@ -6,19 +6,19 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "../TestEstimatorOptions.hpp"
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
-        using PriorType = Prior<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using PriorType = Prior<Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using Sensor = Sensors::PoseSensor<ValuesType>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
@@ -52,7 +52,7 @@ namespace Spacetime::Priors::WNOV
 
             void measure(double time, double arclength, const Pose &pose)
             {
-                sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(arclength, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+                sensor->addMeasurement(std::make_shared<Types::Measurement>(arclength, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
             }
 
             Pose poseAt(unsigned int row, unsigned int n) const
@@ -209,4 +209,4 @@ namespace Spacetime::Priors::WNOV
         EXPECT_EQ(f.prior->query(0.0, 0.5, f.estimator.getCurrentValues()), nullptr);
         EXPECT_NE(f.prior->query(1.0, 0.5, f.estimator.getCurrentValues()), nullptr);
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

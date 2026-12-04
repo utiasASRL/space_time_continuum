@@ -9,14 +9,14 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 
-namespace Spacetime::Priors::WNOAQuasiStatic
+namespace Spacetime::ContinuumRobots::WNOAQuasiStatic
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using PriorType = Prior<Pose>;
+        using PriorType = Prior<Node<Pose>>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Vector12 = Eigen::Matrix<double, 12, 1>;
 
@@ -115,4 +115,4 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         EXPECT_TRUE(loaderFor("qs_on.json", R"({ "estimator": { "quasi_static": true } })").loadEstimatorOptions().quasi_static);
         EXPECT_FALSE(loaderFor("qs_off.json", R"({ "estimator": { "smootherLag": -1 } })").loadEstimatorOptions().quasi_static);
     }
-} // namespace Spacetime::Priors::WNOAQuasiStatic
+} // namespace Spacetime::ContinuumRobots::WNOAQuasiStatic

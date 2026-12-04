@@ -22,14 +22,15 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/bias_models/Bias.hpp>
-#include <spacetime/estimator/prior_models/InterpolatedNode.hpp>
-#include <spacetime/estimator/prior_models/TwoSidedInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/InterpolatedNode.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/TwoSidedInterpolationFactor.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 
@@ -412,22 +413,15 @@ namespace Spacetime::Sensors
     };
 
     /**
-     * @brief Priors an AccelerometerSensor can measure: grid priors whose node has a
-     *        gtsam::Pose3 pose and a velocity, that build interpolated nodes
-     *        (interpolatedNode) and report their window start (windowStart).
+     * @brief Priors an AccelerometerSensor can measure: grid priors (ContinuumRobots::GridPriorType)
+     *        whose node has a gtsam::Pose3 pose and a velocity.
      * @tparam PriorT The candidate prior type.
      */
     template <typename PriorT>
-    concept AccelerometerPriorType = requires(const PriorT &prior, double time, double arclength) {
-        typename PriorT::InterpolatorType;
-        typename PriorT::ValuesType;
+    concept AccelerometerPriorType = ContinuumRobots::Pose3GridPriorType<PriorT> && requires {
         { PriorT::InterpolatorType::InterpolatedKeys::Pose() } -> std::convertible_to<gtsam::Key>;
         { PriorT::InterpolatorType::InterpolatedKeys::Velocity() } -> std::convertible_to<gtsam::Key>;
-        { prior.interpolatedNode(time, arclength) };
-        { prior.windowStart() } -> std::convertible_to<double>;
-        prior.state()->arclengths;
-        prior.state()->times();
-    } && std::is_same_v<std::decay_t<decltype(std::declval<typename PriorT::ValuesType>().pose())>, gtsam::Pose3>;
+    };
 
     /**
      * @class AccelerometerSensor
@@ -436,7 +430,7 @@ namespace Spacetime::Sensors
      *        Its samples (3x1 values, 3x3 covariances) are preintegrated between consecutive
      *        node rows into one AccelerometerFactor per interval, evaluated on the two rows'
      *        interpolated nodes at the sensor's arclength through a
-     *        Priors::TwoSidedInterpolationFactor.
+     *        ContinuumRobots::TwoSidedInterpolationFactor.
      *
      * With AccelerometerOptions::estimate_bias, the sensor owns a Biases::BiasModel<gtsam::Vector3>
      * (one bias node per estimation time, a random walk) and delegates its extendState,
@@ -448,28 +442,33 @@ namespace Spacetime::Sensors
      * or arriving after their interval was built; and intervals the samples do not cover
      * (e.g. the first one after the accelerometer starts) or whose first row was already marginalized.
      *
-     * @tparam PriorT The prior extending the measured state (e.g. WNOA::Prior<gtsam::Pose3>,
-     *         Joints::EndEffectorPrior<gtsam::Pose3>).
+     * @tparam PriorT The prior extending the measured state (e.g. WNOA::Prior<WNOA::Node<gtsam::Pose3>>,
+     *         Joints::EndEffectorPrior<Joints::EndEffectorNode<gtsam::Pose3>>).
      */
     template <AccelerometerPriorType PriorT>
-    class AccelerometerSensor : public Types::SensorBase
+    class AccelerometerSensor : public Sensors::SensorBase
     {
     public:
         using InterpolatorType = typename PriorT::InterpolatorType;                                ///< The prior's interpolator.
         using Keys = typename InterpolatorType::InterpolatedKeys;                                 ///< The prior's interpolated keys.
-        using NodeType = Priors::InterpolatedNode<InterpolatorType>;                              ///< An interpolated node of the prior.
-        using FactorType = Priors::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>; ///< The outer factor of each interval.
+        using NodeType = ContinuumRobots::InterpolatedNode<InterpolatorType>;                              ///< An interpolated node of the prior.
+        using FactorType = ContinuumRobots::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>; ///< The outer factor of each interval.
         using BiasModelType = Biases::BiasModel<gtsam::Vector3>;                                  ///< The accelerometer bias model.
 
         /**
          * @param prior The prior extending the measured state.
          * @param arclength The sensor's arclength [m], within the prior's nodes.
          * @param options See AccelerometerOptions.
-         * @throws std::invalid_argument for a null prior or an arclength outside its nodes.
+         * @param covariance R, 3x3, the covariance of every sample (in place of each sample's
+         *        own); std::nullopt uses each sample's covariance.
+         * @throws std::invalid_argument for a null prior, an arclength outside its nodes or a
+         *         covariance that is not 3x3.
          */
-        AccelerometerSensor(std::shared_ptr<PriorT> prior, double arclength, const AccelerometerOptions &options = AccelerometerOptions())
-            : Types::SensorBase(checked(prior)), m_prior(std::move(prior)), m_arclength(arclength), m_options(options)
+        AccelerometerSensor(std::shared_ptr<PriorT> prior, double arclength, const AccelerometerOptions &options = AccelerometerOptions(),
+                            std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : Sensors::SensorBase(checked(prior), std::move(covariance)), m_prior(std::move(prior)), m_arclength(arclength), m_options(options)
         {
+            requireCovarianceSize(3, "AccelerometerSensor");
             const auto &arclengths = m_prior->state()->arclengths;
             if (arclengths.empty() || arclength < arclengths.front() - TOLERANCE || arclength > arclengths.back() + TOLERANCE)
                 throw std::invalid_argument("AccelerometerSensor: arclength " + std::to_string(arclength) + " lies outside the robot's nodes.");
@@ -492,7 +491,7 @@ namespace Spacetime::Sensors
         }
 
         /// Adds the bias node at `time`, if the bias is estimated.
-        Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             return m_bias ? m_bias->extendState(km, time, current_values, new_values) : Factors();
         }
@@ -505,7 +504,7 @@ namespace Spacetime::Sensors
         }
 
         /// The bias model's locked values, or none without a bias.
-        const gtsam::Values &lockedValues() const override { return m_bias ? m_bias->lockedValues() : Types::SensorBase::lockedValues(); }
+        const gtsam::Values &lockedValues() const override { return m_bias ? m_bias->lockedValues() : Sensors::SensorBase::lockedValues(); }
 
         /// Forwards to the bias model, if the bias is estimated.
         void resolveLocks(const gtsam::Values &new_values) override
@@ -550,7 +549,7 @@ namespace Spacetime::Sensors
             gtsam::Matrix3 covariance;
         };
 
-        static Types::SensorBase::pStatefulType checked(const std::shared_ptr<PriorT> &prior)
+        static Sensors::SensorBase::pStatefulType checked(const std::shared_ptr<PriorT> &prior)
         {
             if (!prior)
                 throw std::invalid_argument("AccelerometerSensor requires a non-null prior.");
@@ -571,26 +570,27 @@ namespace Spacetime::Sensors
             const auto where = [&]() { return "(t=" + std::to_string(measurement->time) + ", s=" + std::to_string(measurement->arclength) + ")"; };
             if (std::abs(measurement->arclength - m_arclength) > TOLERANCE)
             {
-                warning() << "AccelerometerSensor: dropping the sample at " << where() << ": the sensor is at s=" << m_arclength << ".";
+                internal::warning() << "AccelerometerSensor: dropping the sample at " << where() << ": the sensor is at s=" << m_arclength << ".";
                 return;
             }
-            if (measurement->value.size() != 3 || measurement->covariance.rows() != 3 || measurement->covariance.cols() != 3)
+            const Eigen::MatrixXd &covariance = this->covariance() ? *this->covariance() : measurement->covariance;
+            if (measurement->value.size() != 3 || covariance.rows() != 3 || covariance.cols() != 3)
             {
-                warning() << "AccelerometerSensor: dropping the sample at " << where() << ": expected a 3x1 value and a 3x3 covariance.";
+                internal::warning() << "AccelerometerSensor: dropping the sample at " << where() << ": expected a 3x1 value and a 3x3 covariance.";
                 return;
             }
             if ((measurement->mask.array() == 0).any())
             {
-                warning() << "AccelerometerSensor: dropping the sample at " << where() << ": it has a masked component.";
+                internal::warning() << "AccelerometerSensor: dropping the sample at " << where() << ": it has a masked component.";
                 return;
             }
             if (m_closed_until && measurement->time < *m_closed_until - TOLERANCE)
             {
-                warning() << "AccelerometerSensor: dropping the sample at " << where() << ": its interval's factor was already built (up to t="
+                internal::warning() << "AccelerometerSensor: dropping the sample at " << where() << ": its interval's factor was already built (up to t="
                           << *m_closed_until << ").";
                 return;
             }
-            const Reading reading{measurement->time, gtsam::Vector3(measurement->value), gtsam::Matrix3(measurement->covariance)};
+            const Reading reading{measurement->time, gtsam::Vector3(measurement->value), gtsam::Matrix3(covariance)};
             const auto position = std::upper_bound(m_readings.begin(), m_readings.end(), reading.time,
                                                    [](double t, const Reading &r) { return t < r.time; });
             m_readings.insert(position, reading);
@@ -609,7 +609,7 @@ namespace Spacetime::Sensors
         {
             if (t0 < m_prior->windowStart() - TOLERANCE)
             {
-                warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: its first row was already marginalized.";
+                internal::warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: its first row was already marginalized.";
                 return nullptr;
             }
 
@@ -626,7 +626,7 @@ namespace Spacetime::Sensors
             preintegration.close();
             if (!preintegration.complete())
             {
-                warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: its samples cover only "
+                internal::warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: its samples cover only "
                           << preintegration.coveredTime() << " s of it.";
                 return nullptr;
             }
@@ -635,7 +635,7 @@ namespace Spacetime::Sensors
             const auto node_b = m_prior->interpolatedNode(t1, m_arclength, sideBKeys());
             if (!node_a || !node_b)
             {
-                warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: it could not be resolved on the prior's nodes.";
+                internal::warning() << "AccelerometerSensor: dropping the interval [" << t0 << ", " << t1 << "]: it could not be resolved on the prior's nodes.";
                 return nullptr;
             }
             auto inner = std::make_shared<AccelerometerFactor>(node_a->innerKey(Keys::Pose()), node_a->innerKey(Keys::Velocity()),

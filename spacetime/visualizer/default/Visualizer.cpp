@@ -220,6 +220,12 @@ namespace Spacetime::Visualization::Default
     };
     vtkStandardNewMacro(SceneInteractorStyle);
 
+    Visualizer::Visualizer(Estimator &estimator, VisualizerOptions options, std::string output_path, WindowMode window)
+        : Visualizer(withEstimatorWindow(std::move(options), estimator), std::move(output_path), window)
+    {
+        addModelViews(estimator);
+    }
+
     Visualizer::Visualizer(VisualizerOptions options, std::string output_path, WindowMode window)
         : Scene(std::move(options)), m_window_mode(window), m_output_path(std::move(output_path))
     {
@@ -544,7 +550,7 @@ namespace Spacetime::Visualization::Default
         writeFrame(file_path);
 
         if (m_verbose)
-            info() << "Screenshot saved for current view at " << file_path;
+            internal::info() << "Screenshot saved for current view at " << file_path;
 
         for (size_t i = 1; i < m_options.cameras.size(); i++)
             screenshotFromCamera(m_options.cameras[i], "camera_" + std::to_string(i));
@@ -574,7 +580,7 @@ namespace Spacetime::Visualization::Default
         renderScene();
 
         if (m_verbose)
-            info() << "Screenshot saved for camera: " << subfolder_name << " at " << file_path;
+            internal::info() << "Screenshot saved for camera: " << subfolder_name << " at " << file_path;
     }
 
     std::filesystem::path Visualizer::screenshotsFolder() const
@@ -637,7 +643,7 @@ namespace Spacetime::Visualization::Default
         }
         catch (const std::exception &e)
         {
-            error() << "Screenshot failed: " << e.what();
+            internal::error() << "Screenshot failed: " << e.what();
             sendMessage("Screenshot failed: could not write the file", 3000);
         }
     }
@@ -647,13 +653,13 @@ namespace Spacetime::Visualization::Default
         const double period = m_options.estimation_period;
         if (!(period > 0.0) || !(m_time_range_end >= m_time_range_start))
         {
-            warning() << "Video export needs the estimation period (VisualizerOptions::estimation_period) and a time range.";
+            internal::warning() << "Video export needs the estimation period (VisualizerOptions::estimation_period) and a time range.";
             sendMessage("Video export unavailable: the estimation period is unknown", 3000);
             return;
         }
         if (!findExecutable("ffmpeg"))
         {
-            error() << "Video export failed: could not find ffmpeg on PATH.";
+            internal::error() << "Video export failed: could not find ffmpeg on PATH.";
             sendMessage("Video export failed: is ffmpeg installed?", 3000);
             return;
         }
@@ -665,7 +671,7 @@ namespace Spacetime::Visualization::Default
         m_playback.pause();
         sendMessage("Recording video...");
         if (m_verbose)
-            info() << "Exporting the estimation ticks to " << m_video_path;
+            internal::info() << "Exporting the estimation ticks to " << m_video_path;
     }
 
     void Visualizer::exportNextVideoFrame()
@@ -737,13 +743,13 @@ namespace Spacetime::Visualization::Default
         }
         catch (const std::exception &e)
         {
-            error() << "Video export failed: " << e.what();
+            internal::error() << "Video export failed: " << e.what();
             sendMessage("Video export failed", 3000);
             return;
         }
         const std::string summary = video->path().string() + " (" + std::to_string(video->frames()) + " frames)";
         if (m_verbose)
-            info() << (cancelled ? "Video export cancelled; saved " : "Video saved: ") << summary;
+            internal::info() << (cancelled ? "Video export cancelled; saved " : "Video saved: ") << summary;
         sendMessage((cancelled ? "Video cancelled, saved: " : "Video saved: ") + summary, 4000);
     }
 
@@ -751,7 +757,7 @@ namespace Spacetime::Visualization::Default
     {
         m_video_exporting = false;
         m_video.reset(); // finishes the partial file, logging any error
-        error() << "Video export failed: " << what;
+        internal::error() << "Video export failed: " << what;
         sendMessage("Video export failed", 3000);
     }
 } // namespace Spacetime::Visualization::Default

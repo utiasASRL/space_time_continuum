@@ -10,21 +10,21 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 
 #include "NumericalDifferentiation.hpp"
 
-namespace Spacetime::Priors::WNOA
+namespace Spacetime::ContinuumRobots::WNOA
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Node<Pose>;
+    using TestNode = Node<Pose>;
     using ValuesType = NodeValues<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using InterpolatorType = Interpolator<Pose>;
+    using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
+    using InterpolatorType = Interpolator<Node<Pose>>;
     using NumDiff = Spacetime::Testing::NumericalDifferentiation<Pose>;
 
     static constexpr int dim = gtsam::traits<Pose>::dimension;
-    static constexpr int node_dim = NodeType::dim;
+    static constexpr int node_dim = TestNode::dim;
     using MatrixN = Eigen::Matrix<double, dim, dim>;
     using MatrixNode = Eigen::Matrix<double, node_dim, node_dim>;
     using VectorNode = Eigen::Matrix<double, node_dim, 1>;
@@ -117,7 +117,7 @@ namespace Spacetime::Priors::WNOA
         }
 
         /// Insert a ValuesType's pose/strain/velocity under `node`'s keys into `values`.
-        void insertNode(const std::shared_ptr<NodeType> &node, const ValuesType &v, gtsam::Values &values)
+        void insertNode(const std::shared_ptr<TestNode> &node, const ValuesType &v, gtsam::Values &values)
         {
             node->insert("pose", v.pose(), values);
             node->insert("strain", v.epsilon(), values);
@@ -129,7 +129,7 @@ namespace Spacetime::Priors::WNOA
         /// perturbation, reading the result back out as a ValuesType local coordinate.
         MatrixNode numericalCornerJacobian(
             const std::function<ValuesType(const gtsam::Values &)> &f,
-            const gtsam::Values &values, const std::shared_ptr<NodeType> &node, double h = 1e-6)
+            const gtsam::Values &values, const std::shared_ptr<TestNode> &node, double h = 1e-6)
         {
             const ValuesType base = f(values);
             const ValuesType node_vals = node->getValues(values);
@@ -160,7 +160,7 @@ namespace Spacetime::Priors::WNOA
 
         void expectJacobianMapMatches(
             const std::unordered_map<gtsam::Key, Eigen::MatrixXd> &jacobians,
-            const std::shared_ptr<NodeType> &node, const MatrixNode &numerical, double tol)
+            const std::shared_ptr<TestNode> &node, const MatrixNode &numerical, double tol)
         {
             ASSERT_TRUE(jacobians.count(node->poseKey()));
             ASSERT_TRUE(jacobians.count(node->strainKey()));
@@ -513,8 +513,8 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateExactMatch)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         ValuesType v00;
         v00.setRandom();
         gtsam::Values values;
@@ -535,9 +535,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateTimeOnlyMatchesInterpolateTime)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
         ValuesType v00, v01;
         v00.setRandom();
         v01.setRandom();
@@ -564,9 +564,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateSpaceOnlyMatchesInterpolateSpace)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.0);
         ValuesType v00, v10;
         v00.setRandom();
         v10.setRandom();
@@ -593,11 +593,11 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateFullSpaceTimeJacobianMatchesNumerical)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.0);
-        auto node11 = std::make_shared<NodeType>(km, 3.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.0);
+        auto node11 = std::make_shared<TestNode>(km, 3.0, 2.0);
 
         // Deterministic rather than smallRandomValues(): this test's assertion is an
         // analytic-vs-numerical Jacobian comparison, whose margin depends on the operating
@@ -642,8 +642,8 @@ namespace Spacetime::Priors::WNOA
     {
         // Query past the last temporal node at a grid arclength: node01 is absent, so the
         // time axis extrapolates off node00 and nothing else is involved.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         ValuesType v00 = smallRandomValues();
         gtsam::Values values;
         insertNode(node00, v00, values);
@@ -669,8 +669,8 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateSpaceExtrapolationOnly)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         ValuesType v00 = smallRandomValues();
         gtsam::Values values;
         insertNode(node00, v00, values);
@@ -696,9 +696,9 @@ namespace Spacetime::Priors::WNOA
     {
         // The prompt's (s, t) = (1.5, 0.5) example: interpolate in time along the
         // bordering arclength first, THEN extrapolate that intermediate node in space.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
         // Deterministic, not smallRandomValues(): this test's assertion is an
         // analytic-vs-numerical Jacobian comparison, which is sensitive to the operating
         // point (see deterministicSmallValues' rationale above) and would otherwise depend
@@ -739,9 +739,9 @@ namespace Spacetime::Priors::WNOA
     TEST(WNOAInterpolation, InterpolateTimeExtrapolationWithSpaceInterpolation)
     {
         // Mirror of the above: interpolate in arclength first, then extrapolate in time.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.0);
         // Deterministic for the same reason as above.
         ValuesType v00 = deterministicSmallValues(0), v10 = deterministicSmallValues(2);
         gtsam::Values values;
@@ -779,8 +779,8 @@ namespace Spacetime::Priors::WNOA
     {
         // The prompt's (s, t) = (1.5, 1.5) example: extrapolate the corner node in space,
         // then extrapolate that result in time. Only node00 participates.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         // Deterministic for the same reason as above.
         ValuesType v00 = deterministicSmallValues(0);
         gtsam::Values values;
@@ -814,16 +814,16 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateSuppliedButUnusedCornersGetZeroJacobians)
     {
-        // Priors::InterpolationFactor derives keys() from EVERY corner it was handed, and
+        // ContinuumRobots::InterpolationFactor derives keys() from EVERY corner it was handed, and
         // its Jacobian loop reads this map -- so a supplied corner the resolved query does
         // not depend on must still get a (zero) block, or linearize() sees an empty matrix.
         // Exercised here for a coincident time axis with all four corners present, and for
         // a time-extrapolating query that was handed a now-irrelevant node01.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.0);
-        auto node11 = std::make_shared<NodeType>(km, 3.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.0);
+        auto node11 = std::make_shared<TestNode>(km, 3.0, 2.0);
         ValuesType v00 = smallRandomValues(), v01 = smallRandomValues();
         ValuesType v10 = smallRandomValues(), v11 = smallRandomValues();
         gtsam::Values values;
@@ -858,9 +858,9 @@ namespace Spacetime::Priors::WNOA
         // ContinuumRobot::updateVisualization passes a null node01 with query_time set to
         // the bit-identical row time. That must keep classifying as "coincide", not as a
         // time extrapolation, or the rendered backbone would silently change.
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.5);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.5);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.5);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.5);
         ValuesType v00 = smallRandomValues(), v10 = smallRandomValues();
         gtsam::Values values;
         insertNode(node00, v00, values);
@@ -877,10 +877,10 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolateRejectsInvalidCornerCombinations)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 1.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 1.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 1.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 1.0);
         ValuesType v00 = smallRandomValues(), v01 = smallRandomValues(), v10 = smallRandomValues();
         gtsam::Values values;
         insertNode(node00, v00, values);
@@ -898,7 +898,7 @@ namespace Spacetime::Priors::WNOA
 
         // A bordering node that is not strictly ahead of node00 would silently produce
         // garbage Lambda/Psi; reject it instead.
-        auto behind = std::make_shared<NodeType>(km, 0.0, 0.5);
+        auto behind = std::make_shared<TestNode>(km, 0.0, 0.5);
         insertNode(behind, smallRandomValues(), values);
         EXPECT_THROW(interp.interpolate(1.5, 0.0, values, node00, behind, nullptr, nullptr), std::runtime_error);
 
@@ -919,8 +919,8 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorExactMatchJacobians)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         ValuesType v00;
         v00.setRandom();
         gtsam::Values values;
@@ -939,9 +939,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorTimeOnlyJacobians)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
         // Deterministic (not smallRandomValues()) small-angle values: see the
         // note on deterministicSmallValues() for why this test needs a fixed,
         // reproducible operating point rather than a random draw.
@@ -984,11 +984,11 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorFullSpaceTimeJacobians)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
-        auto node10 = std::make_shared<NodeType>(km, 3.0, 0.0);
-        auto node11 = std::make_shared<NodeType>(km, 3.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
+        auto node10 = std::make_shared<TestNode>(km, 3.0, 0.0);
+        auto node11 = std::make_shared<TestNode>(km, 3.0, 2.0);
         ValuesType v00 = deterministicSmallValues(0), v01 = deterministicSmallValues(1),
                    v10 = deterministicSmallValues(2), v11 = deterministicSmallValues(3);
         gtsam::Values values;
@@ -1009,9 +1009,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorNoiseAugmentation)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
         ValuesType v00, v01;
         v00.setRandom();
         v01.setRandom();
@@ -1033,7 +1033,7 @@ namespace Spacetime::Priors::WNOA
 
         // Since both factors share the same (nonzero, generally non-orthogonal-to-error)
         // unwhitened residual but different noise models, their whitened errors -- and hence
-        // the factor error() -- should generally differ when the conditional covariance is
+        // the factor Spacetime::internal::error() -- should generally differ when the conditional covariance is
         // non-negligible.
         EXPECT_NE(augmented.error(values), fixed.error(values));
 
@@ -1069,8 +1069,8 @@ namespace Spacetime::Priors::WNOA
         /// is the guard that this really is the small-angle term and not a wrong formula.
         void expectFactorJacobiansCorrect(
             const std::string &label, double time, double arclength,
-            const std::shared_ptr<NodeType> &node00, const std::shared_ptr<NodeType> &node01,
-            const std::shared_ptr<NodeType> &node10, const std::shared_ptr<NodeType> &node11,
+            const std::shared_ptr<TestNode> &node00, const std::shared_ptr<TestNode> &node01,
+            const std::shared_ptr<TestNode> &node10, const std::shared_ptr<TestNode> &node11,
             const gtsam::Values &values, double tol)
         {
             InterpolatorType interp = makeInterpolator();
@@ -1096,9 +1096,9 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorSpaceExtrapolationWithTimeInterpolationJacobians)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
-        auto node01 = std::make_shared<NodeType>(km, 0.0, 2.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
+        auto node01 = std::make_shared<TestNode>(km, 0.0, 2.0);
         gtsam::Values values;
         insertNode(node00, deterministicSmallValues(0), values);
         insertNode(node01, deterministicSmallValues(1), values);
@@ -1110,8 +1110,8 @@ namespace Spacetime::Priors::WNOA
 
     TEST(WNOAInterpolation, InterpolationFactorDoubleExtrapolationJacobians)
     {
-        KeyManager km;
-        auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
         gtsam::Values values;
         insertNode(node00, deterministicSmallValues(0), values);
 
@@ -1131,17 +1131,17 @@ namespace Spacetime::Priors::WNOA
         struct PriorFixture
         {
             std::shared_ptr<StateType> state;
-            std::shared_ptr<Prior<Pose>> prior;
+            std::shared_ptr<Prior<Node<Pose>>> prior;
             gtsam::Values values;
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
 
             PriorFixture()
             {
                 ValuesType node_reference;
                 node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                Prior<Pose>::Options options;
+                Prior<Node<Pose>>::Options options;
                 options.base_start_point = node_reference;
-                prior = std::make_shared<Prior<Pose>>(2.0, 3, options);
+                prior = std::make_shared<Prior<Node<Pose>>>(2.0, 3, options);
                 state = prior->state();
 
                 gtsam::Values new_values;
@@ -1213,7 +1213,7 @@ namespace Spacetime::Priors::WNOA
     TEST(WNOAInterpolation, PriorQueryResolvesAcrossTheGraphBoundary)
     {
         PriorFixture f;
-        // Prior<Pose> defaults Q1..Q4 to identity, so a standalone interpolator with the
+        // Prior<Node<Pose>> defaults Q1..Q4 to identity, so a standalone interpolator with the
         // same PSDs reproduces its math exactly.
         InterpolatorType reference(MatrixN::Identity(), MatrixN::Identity(),
                                    MatrixN::Identity(), MatrixN::Identity());
@@ -1295,8 +1295,8 @@ namespace Spacetime::Priors::WNOA
         double previous = 0.0;
         for (const double scale : {1.0, 0.1, 0.01})
         {
-            KeyManager km;
-            auto node00 = std::make_shared<NodeType>(km, 0.0, 0.0);
+            Spacetime::Types::KeyManager km;
+            auto node00 = std::make_shared<TestNode>(km, 0.0, 0.0);
             const ValuesType base = deterministicSmallValues(0);
             ValuesType v0;
             v0.pose(gtsam::traits<Pose>::Expmap(gtsam::traits<Pose>::Logmap(base.pose()) * scale));
@@ -1476,4 +1476,4 @@ namespace Spacetime::Priors::WNOA
         EXPECT_LT(maxNormalizedDeviation(reported, truth), 5.0 / std::sqrt(20000.0)) << "some entry is outside the sampling error";
     }
 
-} // namespace Spacetime::Priors::WNOA
+} // namespace Spacetime::ContinuumRobots::WNOA

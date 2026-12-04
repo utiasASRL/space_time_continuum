@@ -8,14 +8,14 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 
-namespace Spacetime::Priors::WNOAQuasiStatic
+namespace Spacetime::ContinuumRobots::WNOAQuasiStatic
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
         using Keys = InterpolatedKeys<Pose>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
@@ -27,7 +27,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
     TEST(WNOAQuasiStaticState, ValuesHoldOnlyAPoseAndAStrain)
     {
         EXPECT_EQ(ValuesType::dim, 12u);
-        EXPECT_EQ(NodeType::dim, 12u);
+        EXPECT_EQ(TestNode::dim, 12u);
 
         const ValuesType v(kPose, kStrain);
         EXPECT_EQ(v.values.size(), 2u);
@@ -36,20 +36,20 @@ namespace Spacetime::Priors::WNOAQuasiStatic
 
         const ValuesType identity;
         EXPECT_TRUE(identity.pose().equals(Pose()));
-        EXPECT_TRUE(identity.epsilon().isApprox(Priors::straightStrain<Pose>())); // straight by default
+        EXPECT_TRUE(identity.epsilon().isApprox(ContinuumRobots::straightStrain<Pose>())); // straight by default
     }
 
     TEST(WNOAQuasiStaticState, AssigningAnotherNodeTypesValuesThrows)
     {
         ValuesType v;
-        Types::NodeValuesBase other;
+        Types::NodeValues other;
         EXPECT_THROW(v = other, std::runtime_error);
     }
 
     TEST(WNOAQuasiStaticState, NodeRegistersAPoseAndAStrainVariable)
     {
-        KeyManager km;
-        const NodeType node(km, 0.5, 1.0);
+        Spacetime::Types::KeyManager km;
+        const TestNode node(km, 0.5, 1.0);
         EXPECT_EQ(gtsam::Symbol(node.poseKey()).chr(), 'p');
         EXPECT_EQ(gtsam::Symbol(node.strainKey()).chr(), 's');
         EXPECT_EQ(node.keys().size(), 2u);
@@ -62,8 +62,8 @@ namespace Spacetime::Priors::WNOAQuasiStatic
 
     TEST(WNOAQuasiStaticState, NodeValuesRoundTrip)
     {
-        KeyManager km;
-        const NodeType node(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        const TestNode node(km, 0.0, 0.0);
         gtsam::Values values;
         node.setValues(values, ValuesType(kPose, kStrain));
         EXPECT_EQ(values.size(), 2u);
@@ -90,4 +90,4 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         EXPECT_THROW(Keys::insert(gtsam::Symbol('q', 2), ValuesType(), values), std::runtime_error);
     }
 
-} // namespace Spacetime::Priors::WNOAQuasiStatic
+} // namespace Spacetime::ContinuumRobots::WNOAQuasiStatic

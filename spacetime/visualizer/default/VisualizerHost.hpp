@@ -3,7 +3,7 @@
  * @brief Hosts the default visualizer: owns the Visualizer window and every view, and runs its
  *        event loop. Every VTK object of the window is created, used and destroyed on one
  *        thread, the GUI thread; other threads talk to it through this class (requests from
- *        them are picked up on the GUI thread's next timer tick). It is an Interface::Viewer, so
+ *        them are picked up on the GUI thread's next timer tick). It is an Interface::ViewerBase, so
  *        a session runs it: `session.start(estimator, host); session.join();`.
  *
  *        Where the GUI thread is (HostMode):
@@ -33,7 +33,7 @@
 #include <thread>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/Visualizer.hpp>
 
@@ -50,7 +50,7 @@ namespace Spacetime::Visualization::Default
     HostMode defaultHostMode();
 
     /// The visualizer's host (see the file comment). Lifecycle: construct, open(), beginPlayback(), run(); requestClose() at any time.
-    class VisualizerHost : public Interface::Viewer
+    class VisualizerHost : public Interface::ViewerBase
     {
     public:
         /// Adds the views to the visualizer and binds their data sources. Runs on the GUI thread.
@@ -66,8 +66,20 @@ namespace Spacetime::Visualization::Default
          *        Interface::Standalone::lowerCurrentThreadPriority).
          * @param window On the screen, or offscreen (e.g. tests without a display).
          */
-        VisualizerHost(VisualizerOptions options, std::string output_path, BuildFn build,
+        VisualizerHost(VisualizerOptions options = VisualizerOptions(), std::string output_path = "", BuildFn build = nullptr,
                        HostMode mode = defaultHostMode(), int nice_delta = 10, WindowMode window = WindowMode::OnScreen);
+
+        /**
+         * @brief A host drawing `estimator`'s models: open() adds the views of every model the
+         *        estimator has by then (see Scene::addModelViews), then runs `build` (e.g. to add
+         *        more). The session's period and the estimator's lag fill in
+         *        VisualizerOptions::estimation_period and estimator_window, if left unset. E.g.
+         *        `Spacetime::Visualizer visualizer(estimator); session.start(estimator, visualizer);`.
+         * @param estimator The estimator a session opens this host on (it must be this one).
+         * @param options, output_path, build, mode, nice_delta, window See the other constructor.
+         */
+        explicit VisualizerHost(Estimator &estimator, VisualizerOptions options = VisualizerOptions(), std::string output_path = "",
+                                BuildFn build = nullptr, HostMode mode = defaultHostMode(), int nice_delta = 10, WindowMode window = WindowMode::OnScreen);
 
         /// Closes the window (if open) and, in WorkerThread mode, joins the thread. Destroy it on the thread that called open().
         ~VisualizerHost() override;
@@ -84,10 +96,19 @@ namespace Spacetime::Visualization::Default
          */
         void open(ClosedCallback on_closed = nullptr);
 
-        /// Interface::Viewer: as open(on_closed); `build` reads the estimator itself.
+        /**
+         * @brief Interface::ViewerBase: as open(on_closed). Built from an estimator, it draws its
+         *        models first; otherwise `build` reads the estimator itself. Either way
+         *        VisualizerOptions::estimator_window is filled in from a sliding-window
+         *        estimator's lag if left at -1.
+         * @throws std::invalid_argument if built from another estimator.
+         */
         void open(Estimator &estimator, ClosedCallback on_closed) override;
 
-        /// Interface::Viewer: VisualizerOptions::online.
+        /// Interface::ViewerBase: sets VisualizerOptions::estimation_period if it is unset (<= 0). Before open().
+        void setEstimationPeriod(double period) override;
+
+        /// Interface::ViewerBase: VisualizerOptions::online.
         bool isOnline() const override;
 
         /**
@@ -125,6 +146,7 @@ namespace Spacetime::Visualization::Default
         };
 
         // Constructor arguments.
+        Estimator *mp_estimator = nullptr; ///< Whose models open() draws, if built from an estimator.
         VisualizerOptions m_options;
         std::string m_output_path;
         BuildFn m_build;

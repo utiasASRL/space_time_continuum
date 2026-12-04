@@ -197,7 +197,7 @@ int main(int argc, char *argv[])
     for (const auto &[t, drop] : pushProfile(kLeadIn, kPushDepth, kPushRamp, kPushHold, kPeriod))
     {
         const Pose measured = vertexPose(ball.vertices[pushed] + Eigen::Vector3d(0.0, 0.0, drop));
-        sensor->addMeasurement(std::make_shared<Spacetime::Types::MeasurementBase>(0.0, t, measured.matrix(), covariance, position_only));
+        sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(0.0, t, measured.matrix(), covariance, position_only));
     }
     estimator.addSensor(sensor);
 

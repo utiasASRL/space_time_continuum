@@ -13,7 +13,7 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include "../TestEstimatorOptions.hpp"
@@ -23,12 +23,12 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using ValuesType = Priors::WNOA::NodeValues<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using ValuesType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
         using ViewType = Visualization::Default::ContinuumRobot<NodeType>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         using MatrixN = Eigen::Matrix<double, 6, 6>;
 
         constexpr unsigned int kSpatialDim = 3;

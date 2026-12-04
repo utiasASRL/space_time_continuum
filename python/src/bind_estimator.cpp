@@ -145,6 +145,7 @@ namespace SpacetimePython
                  "Overrides which covariance blocks are extracted after each solve: `fn(values)` returns the key groups. "
                  "None restores the default (every model's covarianceKeyGroups).")
             .def("getMeasurementQueues", &Estimator::getMeasurementQueues, "The measurement queues of every model added (sensors and actuators), in order.")
+            .def("models", &Estimator::models, "Every model added (priors, sensors, actuators, joints, end effectors, ...), in the order added.")
             .def("isBatch", &Estimator::isBatch, "Whether the estimator is in batch mode (smootherLag == BATCH_LAG).")
             .def("estimate", &Estimator::estimate, py::arg("time"), py::call_guard<py::gil_scoped_release>(),
                  "Adds the states and measurements up to `time` [s] and, in sliding-window mode, runs the smoother update "

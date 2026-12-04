@@ -9,7 +9,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
 #include <spacetime/interface/standalone/EstimatorRunner.hpp>
@@ -21,25 +21,25 @@ namespace Spacetime::Interface::Standalone
     namespace
     {
         using Pose = gtsam::Pose3;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior()
         {
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+            return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         }
 
-        std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time, double x = 0.0)
+        std::shared_ptr<Types::Measurement> makeMeasurement(double time, double x = 0.0)
         {
             Eigen::Matrix4d value = Eigen::Matrix4d::Identity();
             value(0, 3) = x;
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
-            return std::make_shared<Types::MeasurementBase>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
+            return std::make_shared<Types::Measurement>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
         }
 
         /// A sliding-window pose problem with one sensor.
         struct Problem
         {
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior = makePrior();
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior = makePrior();
             Estimator estimator{Testing::estimatorOptions(0.35)};
             std::shared_ptr<Sensors::PoseSensor<ValueType>> sensor;
 

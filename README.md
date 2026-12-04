@@ -86,19 +86,19 @@ The sliding-window modes run GTSAM's fixed-lag smoothers. `EstimatorOptions::smo
 
 | Kind | Models |
 |---|---|
-| Priors (`spacetime/estimator/prior_models/`) | `WNOA` (white-noise-on-acceleration, dynamic), `WNOV` (white-noise-on-velocity), `WNOAQuasiStatic` (quasi-static, no velocity) |
-| Sensors (`spacetime/estimator/sensor_models/`) | `PoseSensor` (full or masked 6-DoF pose, e.g. electromagnetic trackers or motion capture), `GyroSensor` (optional bias), `AccelerometerSensor`, `IMUSensor` (a gyroscope and an accelerometer sharing one frame), `FBGSensor` (strain, e.g. fiber Bragg gratings) |
+| Continuum robots (`spacetime/estimator/continuum_robot_models/`) | `WNOA` (white-noise-on-acceleration, dynamic), `WNOV` (white-noise-on-velocity), `WNOAQuasiStatic` (quasi-static, no velocity); each prior is templated on its node type, which can be extended with variables of its own |
+| Sensors (`spacetime/estimator/sensor_models/`) | `PoseSensor` (full or masked 6-DoF pose, e.g. electromagnetic trackers or motion capture), `GyroSensor` (optional bias), `AccelerometerSensor`, `IMUSensor` (a gyroscope and an accelerometer sharing one frame), `StrainSensor` (strain, e.g. fiber Bragg gratings) |
 | Joints (`spacetime/estimator/joint_models/`) | `Joint` (rigid or spherical joint between two robots), `EndEffector` (a rigid body several robots attach to) |
-| Actuators (`spacetime/estimator/actuation_models/`) | `KinematicTendon` (a single tendon: its measured length is compared with the straight-line path through its routing disks, evenly spaced or at given arclengths), or your own `Types::ActuatorBase` |
+| Actuators (`spacetime/estimator/actuation_models/`) | `KinematicTendon` (a single tendon: its measured length is compared with the straight-line path through its routing disks, evenly spaced or at given arclengths), or your own `Actuators::ActuatorBase` |
 | Other | Estimated biases (`bias_models/Bias.hpp`, e.g. an accelerometer bias or a sensor extrinsic), locked (known) states |
 
 The `WNOA` prior can build three kinds of factors, selected with `WNOA::PriorOptions::factor_type` (or `prior.wnoa.factor_type` in a config file):
 
 | `FactorType` | Config | Factors |
 |---|---|---|
-| `WNOA` (default) | `"wnoa"` | The GP prior defined on the group, as in the TRO paper (space factor of Eq. 20). `prior_models/WNOA/` |
+| `WNOA` (default) | `"wnoa"` | The GP prior defined on the group, as in the TRO paper (space factor of Eq. 20). `continuum_robot_models/WNOA/` |
 | `Legacy` | `"legacy"` | The same group factors with the original code's strain-velocity coupling term in the space factor. This is the form from the paper's original arxiv submission. |
-| `Experimental` | `"experimental"` | A GP prior defined on the Lie algebra, built from GTSAM's `WnoaMotionFactor`, `BetweenFactor` and `PriorFactor`. `prior_models/WNOA/experimental/` |
+| `Experimental` | `"experimental"` | A GP prior defined on the Lie algebra, built from GTSAM's `WnoaMotionFactor`, `BetweenFactor` and `PriorFactor`. `continuum_robot_models/WNOA/experimental/` |
 
 <br>
 
@@ -121,10 +121,14 @@ The package is named `spacetime-continuum` and is imported as `spacetime`:
 
 ```python
 import gtsam                  # the GTSAM module bundled with the wheel
-import spacetime
-from spacetime import Estimator, Session, priors, sensors, visualizer
+from spacetime import *       # Estimator, Session, Visualizer, Renderer, continuum_robots, sensors, ...
 
 estimator = Estimator()
+estimator.addModel(continuum_robots.WNOAModel(0.4, 5))  # a 0.4 m robot with 5 nodes
+session = Session()
+window = Visualizer(estimator)  # draws the estimator's models
+session.start(estimator, window)
+session.join()                  # estimates, then shows the window until it is closed
 ```
 
 - Don't `pip install gtsam` alongside it: that would replace the bundled module. Don't upgrade `vtk` separately either.
@@ -142,7 +146,7 @@ We are open to contributions from third parties!
 
 ### Adding a new sensor or measurement factor
 
-If you have developed a new sensor model that you think others would find useful, feel free to open a pull request with it! A sensor derives from `Spacetime::Types::SensorBase` (`spacetime/estimator/types/SensorBase.hpp`) and implements `getFactor(measurement)`. This returns a GTSAM factor on the interpolated keys of the node type it measures (e.g. `ValuesT::InterpolatedKeys::Pose()`), and the prior handles the interpolation. See `PoseSensor`, `GyroSensor` and `FBGSensor` in `spacetime/estimator/sensor_models/` for reference. Check your factor's Jacobians numerically; `tests/NumericalDifferentiation.hpp` helps with this. In your pull request please include:
+If you have developed a new sensor model that you think others would find useful, feel free to open a pull request with it! A sensor derives from `Spacetime::Sensors::SensorBase` (`spacetime/estimator/sensor_models/SensorBase.hpp`) and implements `getFactor(measurement)`. This returns a GTSAM factor on the interpolated keys of the node type it measures (e.g. `ValuesT::InterpolatedKeys::Pose()`), and the prior handles the interpolation. Take an optional covariance R in the constructor (`SensorBase(stateful, covariance)`) and weight the factor with `noiseModel(measurement, dim)`, which uses R or else the measurement's covariance. See `PoseSensor`, `GyroSensor` and `StrainSensor` in `spacetime/estimator/sensor_models/` for reference. Check your factor's Jacobians numerically; `tests/NumericalDifferentiation.hpp` helps with this. In your pull request please include:
 
 - The sensor, with its factor, in a single `spacetime/estimator/sensor_models/<SensorName>.hpp` file
 - Docstrings, including at the top of the file a description of what the sensor is for, and any requirements on the data format, hardware, etc.
@@ -151,10 +155,10 @@ If you have developed a new sensor model that you think others would find useful
 
 ### Adding a new actuator
 
-An actuator derives from `Spacetime::Types::ActuatorBase` (`spacetime/estimator/types/ActuatorBase.hpp`) and overrides one method, `getFactors(measurement, input_key)`. Each measurement becomes an input variable (`input_key`), and `getFactors` returns its inner factors: each on the prior's interpolated keys at any of the actuator's arclengths, through the point-indexed keys (`Keys::Pose(i)` is the pose at `arclengths()[i]`), and on the input. One factor per point acts at each point independently; one factor on several points acts on all of them at once, as `KinematicTendon`'s tendon length does over its routing disks; the base interpolates them for you. In Python:
+An actuator derives from `Spacetime::Actuators::ActuatorBase` (`spacetime/estimator/actuation_models/ActuatorBase.hpp`) and overrides one method, `getFactors(measurement, input_key)`. Each measurement becomes an input variable (`input_key`), and `getFactors` returns its inner factors: each on the prior's interpolated keys at any of the actuator's arclengths, through the point-indexed keys (`Keys::Pose(i)` is the pose at `arclengths()[i]`), and on the input. One factor per point acts at each point independently; one factor on several points acts on all of them at once, as `KinematicTendon`'s tendon length does over its routing disks; the base interpolates them for you. In Python:
 
 ```python
-class StrainActuator(types.ActuatorBase):
+class StrainActuator(actuators.ActuatorBase):
     def getFactors(self, measurement, input_key):
         noise = gtsam.noiseModel.Isotropic.Sigma(6, 1e-3)
         return [gtsam.CustomFactor(noise, [wnoa.InterpolatedKeys.Strain(i), input_key], strain_minus_input)

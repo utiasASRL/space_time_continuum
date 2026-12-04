@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 
@@ -18,8 +18,8 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         std::shared_ptr<PriorType> makePrior()
         {
@@ -55,7 +55,7 @@ namespace Spacetime
 
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(config));
-        std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
+        std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
         EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior()));
 
         ASSERT_EQ(sensors.size(), 1u);
@@ -85,7 +85,7 @@ namespace Spacetime
 
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(config));
-        std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
+        std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
         EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior()));
 
         ASSERT_EQ(sensors.size(), 2u);

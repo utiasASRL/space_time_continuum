@@ -26,6 +26,7 @@
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/Key.hpp>
+#include <spacetime/visualizer/default/ModelViews.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include <spacetime/visualizer/default/objects/EndEffector.hpp>
@@ -134,8 +135,13 @@ namespace SpacetimePython
         /// Ends registration: adding afterwards raises.
         void lock() { m_locked = true; }
 
-        /// Builds every registered view into `scene`, reading `estimator`'s snapshots (Scene::snapshotSource). Called on the scene's thread, once, before estimation starts.
-        void buildViews(Vis::Default::Scene &scene, Spacetime::Estimator &estimator)
+        /**
+         * @brief Builds every registered view into `scene`, reading `estimator`'s snapshots
+         *        (Scene::snapshotSource); with `draw_models`, then the views of the estimator's
+         *        other models (see Default::ModelViewRegistry), attaching to the registered ones.
+         *        Called on the scene's thread, once, before estimation starts.
+         */
+        void buildViews(Vis::Default::Scene &scene, Spacetime::Estimator &estimator, bool draw_models = false)
         {
             for (const auto &plane : m_ground_planes)
                 scene.addVisualizable(std::make_shared<Vis::Default::GroundPlane>(plane));
@@ -160,9 +166,30 @@ namespace SpacetimePython
                 for (const auto &joint : end_effector->joints())
                     add_joint(point_on(*joint), frame->pointPose(), joint->hasOffset());
             }
+            if (draw_models)
+                drawModels(scene, estimator);
         }
 
     private:
+        /// The estimator's models not registered here (see buildViews), attached to those that are.
+        void drawModels(Vis::Default::Scene &scene, Spacetime::Estimator &estimator)
+        {
+            Vis::Default::ModelViewContext context{scene, estimator, scene.options(), {}, {}, {}};
+            context.point_sources = m_point_sources;
+            for (const auto *model : m_robot_models)
+                context.drawn.insert(model);
+            for (const auto &joint : m_joints)
+                context.drawn.insert(joint.get());
+            for (const auto &end_effector : m_end_effectors)
+                context.drawn.insert(end_effector.get());
+            // The registered robots drew their sensors.
+            for (const auto &model : estimator.models())
+                if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Sensors::SensorBase>(model);
+                    sensor && std::find(m_robot_models.begin(), m_robot_models.end(), sensor->stateful().get()) != m_robot_models.end())
+                    context.drawn.insert(sensor.get());
+            Vis::Default::ModelViewRegistry::build(context);
+        }
+
         std::string m_owner;
         Vis::VisualizerOptions::RobotOptions m_robot_options;
         bool m_locked = false;
@@ -170,6 +197,7 @@ namespace SpacetimePython
         /// Builds each robot's view in the scene.
         std::vector<std::function<void(Vis::Default::Scene &, Spacetime::Estimator &)>> m_robot_builders;
         std::vector<const Spacetime::Types::State *> m_robot_order;
+        std::vector<const Spacetime::Types::Model *> m_robot_models; ///< The registered robots' priors.
         std::vector<std::shared_ptr<JointBase>> m_joints;
         std::vector<std::shared_ptr<EndEffector>> m_end_effectors;
         std::vector<Vis::GroundPlaneOptions> m_ground_planes;
@@ -192,6 +220,7 @@ namespace SpacetimePython
         {
             requireNotLocked();
             m_robot_order.push_back(prior->state().get());
+            m_robot_models.push_back(prior.get());
             m_robot_builders.push_back(
                 [this, prior](Vis::Default::Scene &scene, Spacetime::Estimator &estimator)
                 {
@@ -210,7 +239,7 @@ namespace SpacetimePython
                                 actor->GetProperty()->SetColor(mesh.color->x(), mesh.color->y(), mesh.color->z());
                         }
                     for (const auto &queue : estimator.getMeasurementQueues())
-                        if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Types::SensorBase>(queue); sensor && sensor->stateful() == prior)
+                        if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Sensors::SensorBase>(queue); sensor && sensor->stateful() == prior)
                         {
                             auto sensor_view = Vis::Default::makeSensorView<typename NodeT::ValuesType>(sensor);
                             sensor_view->setToggleKey(Vis::Default::Key::S);

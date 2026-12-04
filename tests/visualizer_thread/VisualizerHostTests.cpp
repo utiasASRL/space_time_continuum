@@ -25,7 +25,7 @@
 #include <vtkRenderer.h>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/interface/Interfaces.hpp>
 #include <spacetime/interface/standalone/ThreadPriority.hpp>
@@ -777,14 +777,14 @@ namespace Spacetime::Visualization::Default
     HOST_TEST(EstimatorThreadStaysAboveTheGuiThread)
     {
         using Pose = gtsam::Pose3;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         Estimator estimator(Testing::estimatorOptions(0.35));
         estimator.addPrior(prior);
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         estimator.addSensor(sensor);
         for (int i = 0; i <= 20; i++)
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, 0.05 * i, Eigen::Matrix4d::Identity().eval(),
+            sensor->addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.05 * i, Eigen::Matrix4d::Identity().eval(),
                                                                             (Eigen::Matrix<double, 6, 6>::Identity() * 0.01).eval(),
                                                                             Eigen::MatrixXi::Ones(6, 1).eval()));
 

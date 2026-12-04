@@ -30,7 +30,7 @@ import numpy as np
 import pytest
 
 import spacetime as st
-from spacetime.priors import wnoa
+from spacetime.continuum_robots import wnoa
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 STRAIGHT = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])  # [rot, trans] strain of a straight backbone
@@ -101,7 +101,7 @@ def run_session(estimator, end_time, period=0.1, start_time=0.0):
 
 
 def pose_measurement(s, time, pose, covariance):
-    return st.types.MeasurementBase(s, time, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32))
+    return st.types.Measurement(s, time, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32))
 
 
 POSE_COVARIANCE = np.diag([1e-4, 1e-4, 1e-4, 1e-6, 1e-6, 1e-6])

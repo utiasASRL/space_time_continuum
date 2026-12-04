@@ -15,13 +15,13 @@ import gtsam
 import numpy as np
 
 import spacetime as st
-from spacetime import types
-from spacetime.priors import wnoa
+from spacetime import sensors, types
+from spacetime.continuum_robots import wnoa
 
 LENGTH, NODES, PERIOD, END_TIME = 0.2, 5, 0.1, 1.0
 
 
-class TipSensor(types.SensorBase):
+class TipSensor(sensors.SensorBase):
     """A pose sensor: each measurement becomes GTSAM's PriorFactorPose3 on the interpolated pose."""
 
     def getFactor(self, measurement):
@@ -56,7 +56,7 @@ def main():
         t = k * PERIOD
         curvature = (math.pi / 2) / LENGTH * t / END_TIME
         tip = gtsam.Pose3.Expmap(LENGTH * np.array([0.0, curvature, 0, 1, 0, 0]))
-        sensor.addMeasurement(types.MeasurementBase(LENGTH, t, tip.matrix(), covariance))
+        sensor.addMeasurement(types.Measurement(LENGTH, t, tip.matrix(), covariance))
     estimator.addSensor(sensor)
 
     session_options = st.SessionOptions()

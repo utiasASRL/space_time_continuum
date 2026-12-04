@@ -14,12 +14,12 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
 #include <spacetime/interface/standalone/EstimatorRunner.hpp>
 #include <spacetime/interface/standalone/FileDataloader.hpp>
-#include <spacetime/interface/standalone/ThreadedDataloader.hpp>
+#include <spacetime/interface/standalone/ThreadedDataloaderBase.hpp>
 #include "../TestEstimatorOptions.hpp"
 
 namespace Spacetime::Interface::Standalone
@@ -27,24 +27,24 @@ namespace Spacetime::Interface::Standalone
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior()
         {
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+            return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         }
 
-        std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time, double arclength = 0.0, double x = 0.0)
+        std::shared_ptr<Types::Measurement> makeMeasurement(double time, double arclength = 0.0, double x = 0.0)
         {
             Eigen::Matrix4d value = Eigen::Matrix4d::Identity();
             value(0, 3) = x;
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
-            return std::make_shared<Types::MeasurementBase>(arclength, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
+            return std::make_shared<Types::Measurement>(arclength, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
         }
 
-        std::shared_ptr<Sensors::PoseSensor<ValueType>> addPoseSensor(Estimator &estimator, const std::shared_ptr<Priors::WNOA::Prior<Pose>> &prior)
+        std::shared_ptr<Sensors::PoseSensor<ValueType>> addPoseSensor(Estimator &estimator, const std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> &prior)
         {
             const Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
             auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
@@ -68,7 +68,7 @@ namespace Spacetime::Interface::Standalone
 
         /// Delivers its withheld measurements in time order, but slowly, so an estimator
         /// that did not wait for it would run ahead of the data.
-        struct SlowDataloader : public ThreadedDataloader
+        struct SlowDataloader : public ThreadedDataloaderBase
         {
             SlowDataloader(const Types::pMeasurementQueueType &queue) : m_queue(queue)
             {
@@ -95,7 +95,7 @@ namespace Spacetime::Interface::Standalone
         };
 
         /// Never delivers anything until stopped, like a live source with no data.
-        struct SilentDataloader : public ThreadedDataloader
+        struct SilentDataloader : public ThreadedDataloaderBase
         {
             void run(std::stop_token stop) override
             {
@@ -104,7 +104,7 @@ namespace Spacetime::Interface::Standalone
             }
         };
 
-        struct ThrowingDataloader : public ThreadedDataloader
+        struct ThrowingDataloader : public ThreadedDataloaderBase
         {
             void run(std::stop_token) override { throw std::runtime_error("dataloader failure"); }
         };
@@ -112,7 +112,7 @@ namespace Spacetime::Interface::Standalone
         /// The pose problem used by the determinism test: two sensors with distinct, noisy-ish data.
         struct TwoSensorProblem
         {
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior = makePrior();
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior = makePrior();
             Estimator estimator{Testing::estimatorOptions(0.35)};
             std::shared_ptr<Sensors::PoseSensor<ValueType>> a, b;
 
@@ -193,7 +193,7 @@ namespace Spacetime::Interface::Standalone
     TEST(EstimatorRunner, OfflineNodesAreSpacedExactlyOnePeriod)
     {
         const double period = 0.1;
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 2);
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         auto state = prior->state();
 
         Estimator estimator(Testing::estimatorOptions(100.0));

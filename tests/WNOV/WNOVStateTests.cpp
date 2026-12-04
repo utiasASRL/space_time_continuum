@@ -7,17 +7,17 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
         using Keys = InterpolatedKeys<Pose>;
         using TangentVector = gtsam::traits<Pose>::TangentVector;
@@ -25,7 +25,7 @@ namespace Spacetime::Priors::WNOV
 
     // The node type must plug into every generic interface the estimator relies on.
     static_assert(Types::ValuesType<ValuesType>);
-    static_assert(Types::NodeType<NodeType>);
+    static_assert(Types::NodeType<TestNode>);
     static_assert(Types::InterpolatedKeyMap<Keys, ValuesType>);
     static_assert(Sensors::PoseSensorValuesType<ValuesType>, "a PoseSensor must accept WNOV values");
     static_assert(!Sensors::GyroSensorValuesType<ValuesType>, "a WNOV node has no velocity, so a GyroSensor must not accept it");
@@ -33,7 +33,7 @@ namespace Spacetime::Priors::WNOV
     TEST(WNOVState, ValuesArePoseOnly)
     {
         EXPECT_EQ(ValuesType::dim, 6u);
-        EXPECT_EQ(NodeType::dim, 6u);
+        EXPECT_EQ(TestNode::dim, 6u);
 
         ValuesType values;
         EXPECT_EQ(values.values.size(), 1u);
@@ -53,15 +53,15 @@ namespace Spacetime::Priors::WNOV
         target = source;
         EXPECT_TRUE(target.pose().equals(source.pose()));
 
-        Types::NodeValuesBase &target_base = target;
+        Types::NodeValues &target_base = target;
         const WNOA::NodeValues<Pose> other_type;
         EXPECT_THROW(target_base = other_type, std::runtime_error);
     }
 
     TEST(WNOVState, NodeRegistersOnlyAPose)
     {
-        KeyManager km;
-        const NodeType node(km, 0.25, 1.5);
+        Spacetime::Types::KeyManager km;
+        const TestNode node(km, 0.25, 1.5);
         EXPECT_DOUBLE_EQ(node.arclength, 0.25);
         EXPECT_DOUBLE_EQ(node.time, 1.5);
         ASSERT_EQ(node.names(), std::vector<std::string>{"pose"});
@@ -77,8 +77,8 @@ namespace Spacetime::Priors::WNOV
 
     TEST(WNOVState, NodeValuesRoundTrip)
     {
-        KeyManager km;
-        const NodeType node(km, 0.0, 0.0);
+        Spacetime::Types::KeyManager km;
+        const TestNode node(km, 0.0, 0.0);
         const Pose pose(gtsam::Rot3::RzRyRx(0.3, 0.2, 0.1), gtsam::Point3(0.1, 0.2, 0.3));
 
         gtsam::Values values;
@@ -110,9 +110,9 @@ namespace Spacetime::Priors::WNOV
 
     TEST(WNOVState, OnlyThePoseCanBeLocked)
     {
-        Types::ContinuumRobotState<NodeType> state(1.0, 3);
+        ContinuumRobots::ContinuumRobotState<TestNode> state(1.0, 3);
         EXPECT_NO_THROW(state.lock("pose", 0.0, Pose(), 0.0));
         EXPECT_THROW(state.lock("strain", -1.0, TangentVector(TangentVector::Zero())), std::invalid_argument);
         EXPECT_THROW(state.lock("velocity", 0.0, TangentVector(TangentVector::Zero())), std::invalid_argument);
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

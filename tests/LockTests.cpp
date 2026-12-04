@@ -8,7 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/LockedFactor.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
@@ -20,9 +20,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
@@ -34,18 +34,18 @@ namespace Spacetime
         struct Fixture
         {
             std::shared_ptr<StateType> state;
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior;
 
             Fixture()
             {
-                Priors::WNOA::Prior<Pose>::Options options;
+                ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
                 options.base_start_point.pose(kBase);
                 options.base_start_point.epsilon(kStrain);
                 options.base_start_point.varpi((Vector6() << 0, 0, 0.5, 0, 0.1, 0).finished());
                 options.Q0 = Eigen::Matrix<double, 18, 18>::Identity() * 1e-2;
                 options.Q1 = options.Q2 = options.Q3 = options.Q4 = Matrix6::Identity();
-                options.factor_type = Priors::WNOA::FactorType::Legacy;
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 4, options);
+                options.factor_type = ContinuumRobots::WNOA::FactorType::Legacy;
+                prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 4, options);
                 state = prior->state();
             }
 
@@ -64,7 +64,7 @@ namespace Spacetime
                 const Matrix6 R = Matrix6::Identity() * 1e-4;
                 auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
                 for (int k = 0; k < rows; k++)
-                    sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
+                    sensor->addMeasurement(std::make_shared<Types::Measurement>(
                         1.0, 0.1 * k, (kBase * Pose(gtsam::Rot3(), gtsam::Point3(0, 0, 1.02))).matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
                 estimator->addSensor(sensor);
                 for (int k = 0; k < rows; k++)
@@ -101,7 +101,7 @@ namespace Spacetime
     {
         Fixture f;
         f.state->lock("strain", -1.0, kStrain); // the tip
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         for (double t : {0.0, 0.1, 0.2})
             f.state->addStateAtTime(km, t);
         EXPECT_EQ(f.state->lockedValues().size(), 3u);
@@ -117,7 +117,7 @@ namespace Spacetime
         Fixture f;
         f.state->lock("pose", 0.0, kBase, 0.1);
         f.state->lock("velocity", 0.0, kZero, 0.15); // between rows: never applied (warns)
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         for (double t : {0.0, 0.1, 0.2})
             f.state->addStateAtTime(km, t);
         ASSERT_EQ(f.state->lockedValues().size(), 1u);
@@ -131,10 +131,10 @@ namespace Spacetime
 
     TEST(Lock, LockedFactorMatchesTheInnerFactorOnItsFreeKeys)
     {
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         auto node0 = std::make_shared<NodeType>(km, 0.0, 0.0);
         auto node1 = std::make_shared<NodeType>(km, 0.3, 0.0);
-        auto inner = Priors::WNOA::BinarySpaceFactor::createFactor<Pose>(node0, node1, Matrix6::Identity(), Matrix6::Identity() * 2.0);
+        auto inner = ContinuumRobots::WNOA::BinarySpaceFactor::createFactor<Pose>(node0, node1, Matrix6::Identity(), Matrix6::Identity() * 2.0);
 
         ValueType v0, v1;
         v0.setRandom();
@@ -222,9 +222,9 @@ namespace Spacetime
     TEST(Lock, LockingEverythingOnAFactorDropsIt)
     {
         // A single-node robot with its whole state locked leaves no variables.
-        Priors::WNOA::Prior<Pose>::Options options;
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
         options.base_start_point.pose(kBase);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(std::vector<double>{0.0}, options);
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(std::vector<double>{0.0}, options);
         auto state = prior->state();
         state->lock("pose", 0.0, kBase);
         state->lock("strain", 0.0, kZero);
@@ -302,7 +302,7 @@ namespace Spacetime
         ASSERT_TRUE(loader.loadConfig(path));
         Fixture f;
         loader.loadLocks(*f.state);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         for (double t : {0.0, 0.1})
             f.state->addStateAtTime(km, t);
         EXPECT_EQ(f.state->lockedValues().size(), 3u); // base pose x2, tip strain at t = 0.1
@@ -343,7 +343,7 @@ namespace Spacetime
     {
         Fixture f;
         f.state->lock("strain", -1.0);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         f.state->addStateAtTime(km, 0.0);
         EXPECT_TRUE(f.state->lockedValues().empty()); // no guess yet
 

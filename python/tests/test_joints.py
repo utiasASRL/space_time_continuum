@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from spacetime import joints, sensors
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import STRAIGHT, batch_estimator, make_wnoa_robot, run_session
 

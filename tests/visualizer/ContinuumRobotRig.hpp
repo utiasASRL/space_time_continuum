@@ -9,7 +9,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 
@@ -17,9 +17,9 @@
 namespace Spacetime::VisualizerTests
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using PriorT = Priors::WNOA::Prior<Pose>;
+    using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+    using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+    using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
     constexpr unsigned int kSpatialDim = 4;
     constexpr double kPeriod = 0.1;
@@ -33,7 +33,7 @@ namespace Spacetime::VisualizerTests
         std::shared_ptr<StateType> state;
         std::shared_ptr<PriorT> prior;
         gtsam::Values values; // every value created so far, i.e. what a fully caught-up snapshot would hold
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
 
         Rig()
         {

@@ -13,9 +13,9 @@
 namespace Spacetime::Types
 {
     /**
-     * @brief Anything the estimator builds factors from: a prior (a Types::StatefulModel,
-     *        which also stores the state it extends), a sensor (Types::SensorBase) or an
-     *        actuator (Types::ActuatorBase). Each
+     * @brief Anything the estimator builds factors from: a prior (a Types::StatefulModelBase,
+     *        which also stores the state it extends), a sensor (Sensors::SensorBase) or an
+     *        actuator (Actuators::ActuatorBase). Each
      *        Estimator::estimate call runs two phases over every model, in the order the
      *        models were added:
      *          1. extendState: add the new variables (with their initial guesses in
@@ -41,7 +41,7 @@ namespace Spacetime::Types
          *        the smoother can marginalize it), and returns the factors that come with them.
          * @param current_values The current estimate, holding every variable added so far.
          */
-        virtual Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values)
+        virtual Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values)
         {
             (void)km, (void)time, (void)current_values, (void)new_values;
             return {};

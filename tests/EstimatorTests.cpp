@@ -11,24 +11,24 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include "TestEstimatorOptions.hpp"
 
 namespace Spacetime
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
+    using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+    using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+    using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
     TEST(Estimator, NonZeroStrainInitialization)
     {
         // 4 spatial node robot (3 spatial factors)
         unsigned int spatial_dim = 4;
-        Priors::WNOA::Prior<Pose>::Options options;
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
         options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished());
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
         std::shared_ptr<StateType> state = prior->state();
 
         Estimator estimator(Testing::estimatorOptions(0.1));
@@ -75,9 +75,9 @@ namespace Spacetime
 
         // 4 spatial node robot (3 spatial factors)
         unsigned int spatial_dim = 4;
-        Priors::WNOA::Prior<Pose>::Options options;
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
         options.base_start_point.varpi((Eigen::Vector<double, 6>() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished());
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
         std::shared_ptr<StateType> state = prior->state();
 
         gtsam::Values current_values, new_values;
@@ -96,8 +96,8 @@ namespace Spacetime
         Eigen::Vector<double, 6> expected_varpi = (Eigen::Vector<double, 6>() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished();
         ValueType node0_values = node0->getValues(values);
         EXPECT_TRUE(node0_values.pose().equals(Pose()));
-        // The default reference strain is straight (see Priors::straightStrain).
-        const Eigen::Vector<double, 6> straight = Priors::straightStrain<Pose>();
+        // The default reference strain is straight (see ContinuumRobots::straightStrain).
+        const Eigen::Vector<double, 6> straight = ContinuumRobots::straightStrain<Pose>();
         EXPECT_TRUE(node0_values.epsilon().isApprox(straight));
         EXPECT_TRUE(node0_values.varpi().isApprox(expected_varpi));
 

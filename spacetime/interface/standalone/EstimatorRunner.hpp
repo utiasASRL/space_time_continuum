@@ -2,7 +2,7 @@
  * @file EstimatorRunner.hpp
  * @brief The standalone interface's threads: one estimator thread and one thread per
  *        dataloader. The estimator thread steps an Interface::EstimatorDriver on the times
- *        of an Interface::EstimationSchedule, read from and paced by a PacingClock:
+ *        of an Interface::EstimationSchedule, read from and paced by a PacingClockBase:
  *        - Offline (e.g. SteppedClock), it runs as fast as possible, and before each
  *          estimate waits until every dataloader has delivered all of its measurements up to
  *          that time (see Interface::Dataloader), so the result does not depend on thread
@@ -37,7 +37,7 @@
 #include <spacetime/interface/EstimatorDriver.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
 #include <spacetime/interface/standalone/ThreadPriority.hpp>
-#include <spacetime/interface/standalone/ThreadedDataloader.hpp>
+#include <spacetime/interface/standalone/ThreadedDataloaderBase.hpp>
 
 namespace Spacetime::Interface::Standalone
 {
@@ -61,7 +61,7 @@ namespace Spacetime::Interface::Standalone
         using TickCallback = Interface::EstimatorDriver::TickCallback;
 
         /// Drives `estimator`, which must outlive the runner, on `clock`.
-        EstimatorRunner(Estimator &estimator, std::shared_ptr<PacingClock> clock, RunnerOptions options = RunnerOptions())
+        EstimatorRunner(Estimator &estimator, std::shared_ptr<PacingClockBase> clock, RunnerOptions options = RunnerOptions())
             : m_estimator(estimator), mp_clock(std::move(clock)), m_options(options) {}
 
         /// Stops and joins any running threads (discarding their errors).
@@ -76,7 +76,7 @@ namespace Spacetime::Interface::Standalone
         EstimatorRunner &operator=(const EstimatorRunner &) = delete;
 
         /// Adds a dataloader to run on its own thread. Call before start().
-        void addDataloader(std::shared_ptr<ThreadedDataloader> dataloader) { mp_dataloaders.push_back(std::move(dataloader)); }
+        void addDataloader(std::shared_ptr<ThreadedDataloaderBase> dataloader) { mp_dataloaders.push_back(std::move(dataloader)); }
 
         /// Sets the per-estimate callback (see TickCallback). Call before start().
         void setTickCallback(TickCallback callback) { m_tick_callback = std::move(callback); }
@@ -103,7 +103,7 @@ namespace Spacetime::Interface::Standalone
             m_started = true;
 
             const bool synchronize = m_options.synchronize.value_or(!real_time);
-            debug() << "Running estimation from time: " << m_options.start_time << " to time: " << m_end_time
+            internal::debug() << "Running estimation from time: " << m_options.start_time << " to time: " << m_end_time
                     << (real_time ? " in real time" : " as fast as possible")
                     << " (period=" << m_options.period << ")";
 
@@ -147,13 +147,13 @@ namespace Spacetime::Interface::Standalone
         double endTime() const { return m_end_time; }
 
         /// The clock the estimator is paced by, e.g. to show live time in a visualizer.
-        const std::shared_ptr<PacingClock> &clock() const { return mp_clock; }
+        const std::shared_ptr<PacingClockBase> &clock() const { return mp_clock; }
 
     private:
         Estimator &m_estimator;
-        std::shared_ptr<PacingClock> mp_clock;
+        std::shared_ptr<PacingClockBase> mp_clock;
         RunnerOptions m_options;
-        std::vector<std::shared_ptr<ThreadedDataloader>> mp_dataloaders;
+        std::vector<std::shared_ptr<ThreadedDataloaderBase>> mp_dataloaders;
         TickCallback m_tick_callback;
         double m_end_time = 0.0;
 
@@ -215,7 +215,7 @@ namespace Spacetime::Interface::Standalone
             for (double time = schedule.firstTime(); !schedule.isDone(time) && !stop.stop_requested();)
             {
                 if (previous_time && schedule.isLate(*previous_time, time))
-                    warning() << "EstimatorRunner: the estimate at t=" << time << " is " << time - *previous_time
+                    internal::warning() << "EstimatorRunner: the estimate at t=" << time << " is " << time - *previous_time
                               << " after the previous one, more than the period of " << schedule.period()
                               << "; estimation is being called too slowly.";
                 previous_time = time;

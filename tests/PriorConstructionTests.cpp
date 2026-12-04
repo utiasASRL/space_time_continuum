@@ -6,10 +6,10 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtest/gtest.h>
 
-#include <spacetime/estimator/prior_models/WNOA/WNOAPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOV/WNOVPrior.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV/WNOVPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 
 // The priors' two constructors, (length, nodes) and (arclengths): the grid state they build,
 // the options they keep, and the grids they reject.
@@ -20,9 +20,9 @@ namespace Spacetime
         using Pose = gtsam::Pose3;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
-        using WnoaPrior = Priors::WNOA::Prior<Pose>;
-        using WnovPrior = Priors::WNOV::Prior<Pose>;
-        using QuasiStaticPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
+        using WnoaPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using WnovPrior = ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>;
+        using QuasiStaticPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
 
         const std::vector<double> kArclengths = {0.0, 0.1, 0.45, 0.8};
 
@@ -81,7 +81,7 @@ namespace Spacetime
         WnoaPrior::Options options;
         options.Q1 = diag(2.0, 3.0);
         options.base_start_point.pose(Pose(gtsam::Rot3::Rz(0.2), gtsam::Point3(0.1, 0.2, 0.3)));
-        options.factor_type = Priors::WNOA::FactorType::Legacy;
+        options.factor_type = ContinuumRobots::WNOA::FactorType::Legacy;
         options.remove_unary = true;
         for (const auto &made : {std::make_shared<WnoaPrior>(1.0, 4, options), std::make_shared<WnoaPrior>(kArclengths, options)})
         {
@@ -89,7 +89,7 @@ namespace Spacetime
             EXPECT_TRUE(prior.options().Q1 == diag(2.0, 3.0));
             EXPECT_TRUE(prior.options().Q2 == WnoaPrior::Options().Q2);
             EXPECT_TRUE(prior.options().base_start_point.pose().equals(options.base_start_point.pose()));
-            EXPECT_EQ(prior.options().factor_type, Priors::WNOA::FactorType::Legacy);
+            EXPECT_EQ(prior.options().factor_type, ContinuumRobots::WNOA::FactorType::Legacy);
             EXPECT_TRUE(prior.options().remove_unary);
             EXPECT_TRUE(prior.covarianceProfiles().Q1.isConstant());
             EXPECT_TRUE(prior.covarianceProfiles().Q1.at(0) == diag(2.0, 3.0));
@@ -214,7 +214,7 @@ namespace Spacetime
 
     TEST(PriorConstruction, ContinuumRobotStateRejectsInvalidGrids)
     {
-        using StateType = Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<ContinuumRobots::WNOA::Node<Pose>>;
         EXPECT_THROW(StateType(1.0, 1), std::invalid_argument);
         EXPECT_THROW(StateType(1.0, 0), std::invalid_argument);
         EXPECT_THROW(StateType(0.0, 3), std::invalid_argument);

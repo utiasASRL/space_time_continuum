@@ -10,9 +10,9 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/utilities/GroundTruthExport.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
@@ -23,9 +23,9 @@ namespace Spacetime::Utilities
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
         std::vector<std::vector<double>> readRows(const std::filesystem::path &path, std::string &header)
         {
@@ -48,7 +48,7 @@ namespace Spacetime::Utilities
         /// with covariances, plus a ground-truth sensor at the given (s, t) samples.
         struct ExportFixture
         {
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior;
             std::shared_ptr<StateType> state;
             std::shared_ptr<Sensors::PoseSensor<ValueType>> ground_truth;
             Estimator estimator;
@@ -65,15 +65,15 @@ namespace Spacetime::Utilities
 
             explicit ExportFixture(const std::vector<std::pair<double, double>> &samples) : estimator(options())
             {
-                Priors::WNOA::Prior<Pose>::Options prior_options;
+                ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options prior_options;
                 prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, 3, prior_options);
+                prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 3, prior_options);
                 state = prior->state();
                 estimator.addPrior(prior);
                 const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
                 ground_truth = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
                 for (const auto &[s, t] : samples)
-                    ground_truth->addMeasurement(std::make_shared<Types::MeasurementBase>(s, t, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+                    ground_truth->addMeasurement(std::make_shared<Types::Measurement>(s, t, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
                 for (double t : {0.0, 0.1, 0.2})
                     estimator.estimate(t);
                 estimator.finalize();
@@ -179,15 +179,15 @@ namespace Spacetime::Utilities
     TEST(GroundTruthExport, PoseOnlyPriorKeepsTheFormatWithNanRates)
     {
         // WNOV holds no strain or velocity: same 20 / 326 columns, with nan in their place.
-        using WNOVValues = Priors::WNOV::NodeValues<Pose>;
-        Priors::WNOV::Prior<Pose>::Options prior_options;
+        using WNOVValues = ContinuumRobots::WNOV::NodeValues<Pose>;
+        ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>::Options prior_options;
         prior_options.epsilon0 = (Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished();
-        auto prior = std::make_shared<Priors::WNOV::Prior<Pose>>(1.0, 3, prior_options);
+        auto prior = std::make_shared<ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>>(1.0, 3, prior_options);
         Estimator estimator(ExportFixture::options());
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         auto ground_truth = std::make_shared<Sensors::PoseSensor<WNOVValues>>(prior);
-        ground_truth->addMeasurement(std::make_shared<Types::MeasurementBase>(0.5, 0.15, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+        ground_truth->addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.15, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);
         estimator.finalize();
@@ -226,16 +226,16 @@ namespace Spacetime::Utilities
     {
         // The quasi-static prior holds a pose and a strain: velocity columns are nan, and
         // the covariance holds the 12 x 12 pose/strain block with nan elsewhere.
-        using QSValues = Priors::WNOAQuasiStatic::NodeValues<Pose>;
+        using QSValues = ContinuumRobots::WNOAQuasiStatic::NodeValues<Pose>;
         const Eigen::Vector<double, 6> strain = (Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished();
-        Priors::WNOAQuasiStatic::Prior<Pose>::Options prior_options;
+        ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>::Options prior_options;
         prior_options.base_start_point = QSValues(Pose(), strain);
-        auto prior = std::make_shared<Priors::WNOAQuasiStatic::Prior<Pose>>(1.0, 3, prior_options);
+        auto prior = std::make_shared<ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>>(1.0, 3, prior_options);
         Estimator estimator(ExportFixture::options());
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         auto ground_truth = std::make_shared<Sensors::PoseSensor<QSValues>>(prior);
-        ground_truth->addMeasurement(std::make_shared<Types::MeasurementBase>(0.5, 0.12, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+        ground_truth->addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.12, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);
         estimator.finalize();

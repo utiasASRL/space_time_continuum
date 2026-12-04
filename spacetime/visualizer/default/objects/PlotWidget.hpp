@@ -25,7 +25,7 @@
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/visualizer/MeasurementHistory.hpp>
 #include <spacetime/visualizer/PlotData.hpp>
 #include <spacetime/visualizer/default/PlotRendering.hpp>
@@ -67,7 +67,7 @@ namespace Spacetime::Visualization::Default
     {
     public:
         /// The plotted state type.
-        using StateType = Types::ContinuumRobotState<NodeT>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeT>;
         /// The snapshot to plot for an estimate time (see ContinuumRobot::bindSnapshotSource).
         using SnapshotSource = std::function<std::shared_ptr<const EstimatorSnapshot>(double)>;
 
@@ -86,7 +86,7 @@ namespace Spacetime::Visualization::Default
          * @throws std::invalid_argument if `robot_view` is null.
          */
         explicit PlotWidget(std::shared_ptr<const ContinuumRobot<NodeT>> robot_view,
-                            const std::vector<std::shared_ptr<Types::SensorBase>> &ground_truth_sensors = {})
+                            const std::vector<std::shared_ptr<Sensors::SensorBase>> &ground_truth_sensors = {})
             : m_selection(requireView(robot_view)->state()->spatial_dim)
         {
             m_sources.push_back(Source{"", robot_view->state(), {}});

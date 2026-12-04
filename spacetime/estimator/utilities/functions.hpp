@@ -1,8 +1,8 @@
 /**
  * @file functions.hpp
- * @brief Small global-namespace helpers: matrix checks and inverses, CSV and JSON
- *        reading/writing (used by Utilities::ConfigLoader and the dataloaders), and
- *        debugging printouts.
+ * @brief Small helpers: CSV and JSON reading/writing (Spacetime::Utilities, used by
+ *        Utilities::ConfigLoader and the dataloaders), and matrix checks, inverses and
+ *        debugging printouts (Spacetime::internal, not public API).
  */
 
 #ifndef UTILITY_FUNCTIONS_H
@@ -24,10 +24,16 @@
 
 #include <spacetime/estimator/utilities/logger.hpp>
 
+namespace Spacetime
+{
+    /// Library-wide tolerance on time and arclength offsets: two times (or arclengths) closer than this are the same.
+    inline constexpr double TOLERANCE = 1e-8;
+} // namespace Spacetime
+
+namespace Spacetime::internal
+{
 /// Millidegrees to radians (pi / 180000).
-#define MDEG2RAD 0.0000174532925
-/// Library-wide tolerance on time and arclength offsets: two times (or arclengths) closer than this are the same.
-#define TOLERANCE 1e-8
+inline constexpr double MDEG2RAD = 0.0000174532925;
 
 /// A rows x rows zero matrix.
 inline Eigen::MatrixXd ZERO(int rows) { return Eigen::MatrixXd::Zero(rows, rows); }
@@ -125,6 +131,10 @@ Eigen::MatrixX<typename Derived::Scalar> invertDiagonal(const Eigen::MatrixBase<
     return matrix_inv;
 }
 
+} // namespace Spacetime::internal
+
+namespace Spacetime::Utilities
+{
 /**
  * @brief Read a comma-separated numeric file into a matrix of type M, one non-blank file line per row.
  * @tparam M An Eigen matrix type. If it has a fixed size, the file must match it.
@@ -200,7 +210,7 @@ bool loadArrayData(Json::Value &root, const std::string &key, Derived &out)
 {
     if (!root.isMember(key))
     {
-        warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
+        internal::warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
         return false;
     }
     std::vector<typename Derived::Scalar> data = readNumericArray<typename Derived::Scalar>(root[key], key);
@@ -223,7 +233,7 @@ bool loadArrayData(Json::Value &root, const std::string &key, Derived &out)
 
     out.resize(rows, cols);
     out = Eigen::Map<Derived>(data.data(), rows, cols);
-    info() << "Loaded array data with key: " << key;
+    internal::info() << "Loaded array data with key: " << key;
     return true;
 }
 
@@ -239,14 +249,14 @@ bool loadMatrix4Data(Json::Value &root, const std::string &key, Derived &out)
     static_assert(Derived::RowsAtCompileTime == 4 && Derived::ColsAtCompileTime == 4, "loadMatrix4Data reads a fixed-size 4x4 matrix.");
     if (!root.isMember(key))
     {
-        warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
+        internal::warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
         return false;
     }
     std::vector<typename Derived::Scalar> data = readNumericArray<typename Derived::Scalar>(root[key], key);
     if (data.size() != 16)
         throw std::invalid_argument("Key '" + key + "' must hold 16 numbers (a row-major 4x4 matrix), not " + std::to_string(data.size()) + ".");
     out = Eigen::Map<Derived>(data.data()).transpose();
-    info() << "Loaded 4x4 array data with key: " << key;
+    internal::info() << "Loaded 4x4 array data with key: " << key;
     return true;
 }
 
@@ -371,6 +381,10 @@ public:
 private:
     std::ifstream m_stream;
 };
+} // namespace Spacetime::Utilities
+
+namespace Spacetime::internal
+{
 
 /// Print A's block sparsity pattern to stdout ('X' nonzero, '-' zero, 'N' any NaN), in row_size x col_size blocks; trailing partial blocks are not printed.
 template <typename Derived>
@@ -418,6 +432,10 @@ void printSparsity(const Eigen::MatrixBase<Derived> &A, std::string label = "-",
 Eigen::SparseMatrix<double> getFullRankProjection(const Eigen::MatrixX<double> &A);
 
 
+} // namespace Spacetime::internal
+
+namespace Spacetime::Utilities
+{
 /**
  * @brief Read `root[key]` into `out` (a sub-object if T is Json::Value), logging the result.
  * @tparam T Json::Value, or any type Json::Value::as<T>() supports that can be streamed.
@@ -432,7 +450,7 @@ bool safeRead(const Json::Value &root, const std::string &key, T &out)
         if constexpr (std::is_same_v<T, Json::Value>)
         {
             out = root[key];
-            info() << "Loaded sub-root with key: " << key;
+            internal::info() << "Loaded sub-root with key: " << key;
             return true;
         }
         else
@@ -452,15 +470,17 @@ bool safeRead(const Json::Value &root, const std::string &key, T &out)
             }
             else
                 out = root[key].as<T>();
-            info() << "Loaded values from key: " << key << " with value: " << out;
+            internal::info() << "Loaded values from key: " << key << " with value: " << out;
             return true;
         }
     }
     else
     {
-        warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
+        internal::warning() << "Key '" << key << "' not found in JSON. Using default value: " << out;
         return false;
     }
 }
+
+} // namespace Spacetime::Utilities
 
 #endif // UTILITY_FUNCTIONS_H

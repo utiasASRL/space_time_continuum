@@ -7,7 +7,7 @@ import pytest
 
 import spacetime as st
 from spacetime import sensors
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import POSE_COVARIANCE, STRAIGHT, batch_estimator, bent_tip, make_wnoa_robot, pose_measurement, run_session
 

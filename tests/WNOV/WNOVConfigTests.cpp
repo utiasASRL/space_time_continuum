@@ -11,17 +11,17 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
-        using PriorType = Prior<Pose>;
+        using TestNode = Node<Pose>;
+        using PriorType = Prior<Node<Pose>>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
 
@@ -195,7 +195,7 @@ namespace Spacetime::Priors::WNOV
         PriorType::Options options;
         options.epsilon0 = Vector6::Zero();
         auto prior = std::make_shared<PriorType>(1.0, 3, options);
-        std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
+        std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
         loader.loadDemoData(sensors, gt_sensors, prior);
 
         ASSERT_EQ(sensors.size(), 1u); // the aurora only
@@ -204,4 +204,4 @@ namespace Spacetime::Priors::WNOV
         EXPECT_TRUE(gt_sensors.empty());
         std::filesystem::remove_all(dir);
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

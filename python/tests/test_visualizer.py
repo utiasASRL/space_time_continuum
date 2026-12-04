@@ -153,7 +153,7 @@ def test_stl_arguments_are_checked(kind, tmp_path):
 @pytest.mark.parametrize("kind", SCENES)
 def test_quasi_static_robot_and_stl_registration(kind, tmp_path):
     import gtsam
-    from spacetime.priors import wnoa_quasi_static
+    from spacetime.continuum_robots import wnoa_quasi_static
     mesh = tmp_path / "box.stl"
     mesh.write_text(BOX_STL)
     options = wnoa_quasi_static.PriorOptions()  # base at the identity, straight strain
@@ -171,7 +171,7 @@ def test_quasi_static_robot_and_stl_registration(kind, tmp_path):
 def test_joints_and_end_effectors_of_any_robot_prior_register(kind):
     import gtsam
     from spacetime import joints
-    from spacetime.priors import wnoa_quasi_static
+    from spacetime.continuum_robots import wnoa_quasi_static
     quasi_static = wnoa_quasi_static.Prior(0.2, 3)  # base at the identity, straight strain
     _, wnoa_prior = make_wnoa_robot()
     ee = joints.EndEffector(gtsam.Pose3())
@@ -214,7 +214,7 @@ session = st.Session(options)
 window = visualizer.Visualizer(visualizer.VisualizerOptions(), host_mode=getattr(visualizer.HostMode, sys.argv[1]),
                               window_mode=visualizer.WindowMode.Offscreen)
 window.addPrior(prior)
-assert isinstance(window, st.interface.Viewer)
+assert isinstance(window, st.interface.ViewerBase)
 session.start(estimator, window)
 try:
     window.addPrior(prior)
@@ -266,7 +266,7 @@ def test_video_renderer_options_are_checked(tmp_path):
         visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"))
     options.online = False
     video = visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"), width=161, height=91)
-    assert isinstance(video, st.interface.Viewer)
+    assert isinstance(video, st.interface.ViewerBase)
     assert not video.isOnline()
     assert (video.width, video.height) == (160, 90)
     assert video.path == str(tmp_path / "a.mp4")
@@ -378,3 +378,41 @@ def test_the_viewer_keeps_its_estimator_alive():
     del video
     gc.collect()
     assert alive() is None
+
+
+def test_visualizer_from_an_estimator_must_be_opened_on_it():
+    import spacetime as st
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    estimator.addModel(prior)
+    assert estimator.models() == [prior]
+    window = visualizer.Visualizer(estimator, window_mode=visualizer.WindowMode.Offscreen)
+    window.addGroundPlane()  # drawn with the estimator's models
+    with pytest.raises(ValueError):
+        st.Session().start(batch_estimator(), window)
+
+
+def test_renderer_from_an_estimator_takes_the_session_period(tmp_path):
+    import shutil
+    import spacetime as st
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not on PATH")
+    _, prior = make_wnoa_robot()
+    estimator = batch_estimator()
+    sensor = st.sensors.PoseSensor(prior, covariance=np.eye(6) * 1e-4)
+    estimator.addModel(prior)
+    estimator.addModel(sensor)
+    options = st.SessionOptions()
+    options.end_time = 0.5
+    options.period = 0.25
+    session = st.Session(options)
+    path = tmp_path / "run.mp4"
+    video = st.Renderer(estimator, str(path), width=320, height=240)  # no estimation period: the session's
+    try:
+        session.start(estimator, video)
+    except RuntimeError as error:
+        skip_if_cannot_render(error)
+        raise
+    session.join()
+    assert video.framesWritten() == 3
+    assert probe_frames(path) == (3, 320, 240, pytest.approx(4.0))

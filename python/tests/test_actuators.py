@@ -8,7 +8,7 @@ import pytest
 
 import spacetime as st
 from spacetime import actuators, joints, types
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import REPO_ROOT, STRAIGHT, batch_estimator, make_wnoa_robot, run_session
 
@@ -17,7 +17,7 @@ def test_kinematic_tendon_routing():
     _, prior = make_wnoa_robot(length=1.0, nodes=5)
     tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
     assert isinstance(tendon, actuators.KinematicTendonWNOA)
-    assert isinstance(tendon, types.ActuatorBase)
+    assert isinstance(tendon, actuators.ActuatorBase)
     np.testing.assert_allclose(tendon.arclengths(), [0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
     assert tendon.inputDim() == 1
     assert tendon.radius == 0.01 and tendon.angle == 0.0
@@ -91,7 +91,7 @@ def test_tendon_length_factor_error():
 def test_estimator_fits_the_robot_to_the_tendon_length():
     state, prior = make_wnoa_robot(length=1.0, nodes=5)
     tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
-    tendon.addMeasurement(types.MeasurementBase(time=0.0, value=0.97, covariance=1e-8))
+    tendon.addMeasurement(types.Measurement(time=0.0, value=0.97, covariance=1e-8))
     estimator = batch_estimator()
     estimator.addPrior(prior)
     estimator.addActuator(tendon)
@@ -114,3 +114,23 @@ def test_guiding_example_runs():
     poses = [prior.query(0.0, s, values).pose() for s in actuator.arclengths()]
     # The tendon length variable agrees with the path the estimate traces.
     assert actuator.predictedLength(poses) == pytest.approx(values.atVector(key)[0], abs=1e-5)
+
+
+def test_actuator_covariance_overrides_the_measurements():
+    _, prior = make_wnoa_robot()
+    tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=0.2, discretization=0.1, covariance=1e-3)
+    np.testing.assert_allclose(tendon.covariance(), [[1e-3]])
+    measurement = types.Measurement(time=0.0, value=0.2)  # no covariance: the tendon's
+    np.testing.assert_allclose(tendon.measurementCovariance(measurement), [[1e-3]])
+    assert actuators.KinematicTendon(prior, radius=0.01, angle=0.0, arclengths=[0.0, 0.2]).covariance() is None
+    with pytest.raises(ValueError):
+        actuators.KinematicTendon(prior, radius=0.01, angle=0.0, arclengths=[0.0, 0.2]).measurementCovariance(measurement)
+    with pytest.raises(ValueError):
+        actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=0.2, discretization=0.1, covariance=np.eye(2))
+
+    class MyActuator(actuators.ActuatorBase):
+        def getFactors(self, measurement, input_key):
+            return []
+
+    custom = MyActuator(prior, [0.1], 2, covariance=np.eye(2))
+    np.testing.assert_allclose(custom.covariance(), np.eye(2))

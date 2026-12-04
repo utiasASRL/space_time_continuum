@@ -10,17 +10,17 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 
-namespace Spacetime::Priors::WNOAQuasiStatic
+namespace Spacetime::ContinuumRobots::WNOAQuasiStatic
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
-        using PriorType = Prior<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using PriorType = Prior<Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Matrix12 = Eigen::Matrix<double, 12, 12>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
@@ -45,7 +45,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         /// A 3-node, unit-length robot (ds = 0.5) under the quasi-static prior.
         struct Fixture
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(1.0, 3, priorOptions());
             std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
@@ -58,7 +58,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
                 return factors;
             }
 
-            std::shared_ptr<NodeType> node(unsigned int row, unsigned int n) const { return state->estimation_nodes.at(row * 3 + n); }
+            std::shared_ptr<TestNode> node(unsigned int row, unsigned int n) const { return state->estimation_nodes.at(row * 3 + n); }
         };
 
         gtsam::Matrix covarianceOf(const std::shared_ptr<gtsam::NonlinearFactor> &factor)
@@ -167,4 +167,4 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         EXPECT_EQ(f.state->estimation_nodes.size(), 3u);
     }
 
-} // namespace Spacetime::Priors::WNOAQuasiStatic
+} // namespace Spacetime::ContinuumRobots::WNOAQuasiStatic

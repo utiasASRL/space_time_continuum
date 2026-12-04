@@ -13,7 +13,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
@@ -25,28 +25,28 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
         using Sensor = Sensors::GyroSensor<ValueType>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(std::shared_ptr<StateType> &state, unsigned int spatial_dim = 4)
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior(std::shared_ptr<StateType> &state, unsigned int spatial_dim = 4)
         {
-            Priors::WNOA::Prior<Pose>::Options options;
+            ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
             options.base_start_point.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
             // Identity weights, not the tuned defaults.
             options.Q0 = Eigen::Matrix<double, 18, 18>::Identity();
             options.Q1 = options.Q2 = options.Q3 = options.Q4 = Eigen::Matrix<double, 6, 6>::Identity();
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, spatial_dim, options);
+            auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
             state = prior->state();
             return prior;
         }
 
-        std::shared_ptr<Types::MeasurementBase> makeGyroMeasurement(double arclength, double time, const Eigen::Vector3d &omega,
+        std::shared_ptr<Types::Measurement> makeGyroMeasurement(double arclength, double time, const Eigen::Vector3d &omega,
                                                                     const Eigen::MatrixXi &mask = Eigen::MatrixXi::Ones(3, 1))
         {
-            return std::make_shared<Types::MeasurementBase>(arclength, time, omega, Eigen::Matrix3d::Identity() * 1e-2, mask);
+            return std::make_shared<Types::Measurement>(arclength, time, omega, Eigen::Matrix3d::Identity() * 1e-2, mask);
         }
 
         Sensor::Factor makeFactor(const Eigen::Vector3d &omega, const Eigen::MatrixXi &mask = Eigen::MatrixXi::Ones(3, 1))
@@ -111,7 +111,7 @@ namespace Spacetime
         auto prior = makePrior(state);
         auto sensor = std::make_shared<Sensor>(prior);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         for (double t : {0.0, 0.1})
         {
@@ -134,7 +134,7 @@ namespace Spacetime
 
         // Rebuild with a fixed noise model: see WNOAInterpolationTests'
         // InterpolationFactorTimeOnlyJacobians for why testFactorJacobians needs it.
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         std::shared_ptr<NodeType> node00, node01, node10, node11;
         node00 = state->getClosestShiftedNode(0.5, 0.05, -1, -1);
         ASSERT_NE(node00, nullptr);
@@ -144,7 +144,7 @@ namespace Spacetime
         ASSERT_TRUE(node00 && node01 && node10 && node11);
         auto interpolator = InterpolatorType(Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity(),
                                              Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity());
-        Priors::InterpolationFactor<InterpolatorType> fixed_factor(
+        ContinuumRobots::InterpolationFactor<InterpolatorType> fixed_factor(
             sensor->getFactor(makeGyroMeasurement(0.5, 0.05, Eigen::Vector3d(0.3, -0.2, 0.1))),
             interpolator, 0.05, 0.5, node00, node01, node10, node11, true);
         // Tolerance: the gyro factor's own Jacobian is exact (see JacobianMatchesNumerical);
@@ -219,7 +219,7 @@ namespace Spacetime
             EXPECT_TRUE(loader.loadConfig(config));
             std::shared_ptr<StateType> state;
             auto prior = makePrior(state);
-            std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
+            std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
             loader.loadDemoData(sensors, gt_sensors, prior);
             return sensors;
         };
@@ -263,7 +263,7 @@ namespace Spacetime
         EXPECT_FALSE(sensor->options().estimate_bias);
         EXPECT_EQ(sensor->biasModel(), nullptr);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         EXPECT_TRUE(sensor->extendState(km, 0.0, values, new_values).empty());
         EXPECT_TRUE(new_values.empty());
@@ -321,7 +321,7 @@ namespace Spacetime
         ASSERT_NE(sensor->biasModel(), nullptr);
         EXPECT_EQ(sensor->getFactor(makeGyroMeasurement(0.5, 0.0, Eigen::Vector3d::Zero())), nullptr);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         EXPECT_EQ(sensor->extendState(km, 0.0, values, new_values).size(), 1u); // the bias prior
         EXPECT_EQ(new_values.size(), 1u);
@@ -365,7 +365,7 @@ namespace Spacetime
             const double time = 0.1 * k;
             for (double s : arclengths)
             {
-                pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
+                pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
                     s, time, Pose(gtsam::Rot3(), gtsam::Point3(0, 0, s)).matrix(), Eigen::MatrixXd(Eigen::Matrix<double, 6, 6>::Identity() * 1e-6)));
                 gyro->addMeasurement(makeGyroMeasurement(s, time, bias));
             }

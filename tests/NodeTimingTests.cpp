@@ -10,7 +10,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "TestEstimatorOptions.hpp"
@@ -18,10 +18,10 @@
 namespace Spacetime
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
-    using PriorT = Priors::WNOA::Prior<Pose>;
+    using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+    using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+    using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+    using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
     namespace
     {
@@ -35,7 +35,7 @@ namespace Spacetime
             std::shared_ptr<StateType> state;
             std::shared_ptr<PriorT> prior;
             gtsam::Values values;
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
 
             Rig()
             {
@@ -63,7 +63,7 @@ namespace Spacetime
         gtsam::NoiseModelFactor::shared_ptr posePrior()
         {
             return std::make_shared<gtsam::PriorFactor<Pose>>(
-                Priors::WNOA::Interpolator<Pose>::InterpolatedKeys::Pose(), Pose(),
+                ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>::InterpolatedKeys::Pose(), Pose(),
                 gtsam::noiseModel::Gaussian::Covariance(Eigen::Matrix<double, 6, 6>::Identity()));
         }
 
@@ -169,8 +169,8 @@ namespace Spacetime
         estimator.addSensor(sensor);
 
         estimator.estimate(0.0);
-        // NOTE: MeasurementBase takes (arclength, time, ...).
-        sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
+        // NOTE: Measurement takes (arclength, time, ...).
+        sensor->addMeasurement(std::make_shared<Types::Measurement>(
             1.5, 0.1, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-4,
             Eigen::MatrixXi::Ones(6, 1)));
 
@@ -181,7 +181,7 @@ namespace Spacetime
         // The one measurement factor in the graph (everything else is a prior factor).
         const gtsam::NonlinearFactor *extrapolated = nullptr;
         for (const auto &factor : estimator.getFactors())
-            if (factor && dynamic_cast<const Priors::InterpolationFactor<Priors::WNOA::Interpolator<Pose>> *>(factor.get()))
+            if (factor && dynamic_cast<const ContinuumRobots::InterpolationFactor<ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>> *>(factor.get()))
                 extrapolated = factor.get();
         ASSERT_NE(extrapolated, nullptr);
         EXPECT_EQ(extrapolated->keys().size(), 3u);
@@ -255,10 +255,10 @@ namespace Spacetime
         const char *const kMarginalizedWarning = "already marginalized";
 
         /// A pose measurement at (arclength, time).
-        std::shared_ptr<Types::MeasurementBase> poseMeasurement(double arclength, double time)
+        std::shared_ptr<Types::Measurement> poseMeasurement(double arclength, double time)
         {
-            // NOTE: MeasurementBase takes (arclength, time, ...).
-            return std::make_shared<Types::MeasurementBase>(
+            // NOTE: Measurement takes (arclength, time, ...).
+            return std::make_shared<Types::Measurement>(
                 arclength, time, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-4,
                 Eigen::MatrixXi::Ones(6, 1));
         }
@@ -268,7 +268,7 @@ namespace Spacetime
         {
             std::size_t count = 0;
             for (const auto &factor : graph)
-                if (factor && dynamic_cast<const Priors::InterpolationFactor<Priors::WNOA::Interpolator<Pose>> *>(factor.get()))
+                if (factor && dynamic_cast<const ContinuumRobots::InterpolationFactor<ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>> *>(factor.get()))
                     ++count;
             return count;
         }

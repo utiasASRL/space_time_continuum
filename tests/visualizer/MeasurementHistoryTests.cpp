@@ -6,7 +6,7 @@
 #include <vtkActor.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/visualizer/MeasurementHistory.hpp>
@@ -19,16 +19,16 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
-        std::shared_ptr<Types::MeasurementBase> makePoseMeasurement(double time, double z = 0.0)
+        std::shared_ptr<Types::Measurement> makePoseMeasurement(double time, double z = 0.0)
         {
             Eigen::Matrix4d value = Eigen::Matrix4d::Identity();
             value(2, 3) = z;
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
-            return std::make_shared<Types::MeasurementBase>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
+            return std::make_shared<Types::Measurement>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
         }
 
         struct SensorRig

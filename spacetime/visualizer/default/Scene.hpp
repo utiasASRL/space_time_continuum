@@ -59,6 +59,14 @@ namespace Spacetime::Visualization::Default
         { a.toggleVisibility() } -> std::same_as<void>;
     };
 
+    /// `options`, with VisualizerOptions::estimator_window set to `estimator`'s lag if it is left at -1 and the estimator is a sliding window.
+    inline VisualizerOptions withEstimatorWindow(VisualizerOptions options, const Estimator &estimator)
+    {
+        if (options.estimator_window == -1.0 && !estimator.isBatch())
+            options.estimator_window = estimator.smootherLag();
+        return options;
+    }
+
     /**
      * @brief The 3D scene every default-backend view is drawn into (see the file comment). A
      *        derived class gives it a render window (attachRenderWindow), then calls initScene().
@@ -72,7 +80,7 @@ namespace Spacetime::Visualization::Default
     {
     public:
         /// @param options Display options; `options.online` fixes the playback mode.
-        explicit Scene(VisualizerOptions options);
+        explicit Scene(VisualizerOptions options = VisualizerOptions());
         virtual ~Scene() = default;
 
         Scene(const Scene &) = delete;
@@ -126,6 +134,13 @@ namespace Spacetime::Visualization::Default
          *        first). One estimator per scene (std::logic_error for another).
          */
         SnapshotSource snapshotSource(Estimator &estimator);
+
+        /**
+         * @brief Adds the views of every model of `estimator` that has one (robots, end
+         *        effectors, joints, pose sensors, and whatever else is registered; see
+         *        ModelViewRegistry), reading its snapshots. Call it once the models are added.
+         */
+        void addModelViews(Estimator &estimator);
 
         /// Whether the scene tracks live estimator state (true) or replays a finished run (false).
         bool isOnline() const { return m_options.online; }

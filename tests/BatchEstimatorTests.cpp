@@ -8,7 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
 #include <spacetime/interface/standalone/EstimatorRunner.hpp>
@@ -20,9 +20,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
         constexpr unsigned int kSpatialDim = 3;
         constexpr double kPeriod = 0.1;
@@ -31,14 +31,14 @@ namespace Spacetime
         struct Problem
         {
             std::shared_ptr<StateType> state;
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior;
             std::shared_ptr<Sensors::PoseSensor<ValueType>> sensor;
 
             explicit Problem(Estimator &estimator, int num_measurements = 4)
             {
-                Priors::WNOA::Prior<Pose>::Options prior_options;
+                ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options prior_options;
                 prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(1.0, kSpatialDim, prior_options);
+                prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, kSpatialDim, prior_options);
                 state = prior->state();
                 estimator.addPrior(prior);
 
@@ -48,7 +48,7 @@ namespace Spacetime
                 {
                     Eigen::Matrix4d tip = Eigen::Matrix4d::Identity();
                     tip(2, 3) = 1.05;
-                    sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(1.0, k * kPeriod, tip, covariance, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, k * kPeriod, tip, covariance, Eigen::MatrixXi::Ones(6, 1)));
                 }
                 estimator.addSensor(sensor);
             }
@@ -69,7 +69,7 @@ namespace Spacetime
             return params;
         }
 
-        /// A pose sensor recording every Types::SensorBase::onMarginalization call it receives.
+        /// A pose sensor recording every Sensors::SensorBase::onMarginalization call it receives.
         struct MarginalizationSpy : public Sensors::PoseSensor<ValueType>
         {
             using Sensors::PoseSensor<ValueType>::PoseSensor;

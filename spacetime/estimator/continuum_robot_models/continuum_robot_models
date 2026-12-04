@@ -1,0 +1,28 @@
+// -*- C++ -*-
+/**
+ * @file continuum_robot_models
+ * @brief Aggregation header of spacetime/estimator/continuum_robot_models/: the Gaussian-process priors, and the prior-agnostic grid and interpolation building blocks.
+ *        It only includes this folder's headers and its subfolders' aggregation headers, so
+ *        adding a header to the folder means adding one line here. For downstream code only:
+ *        library headers include the specific headers they need.
+ */
+
+#ifndef SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_CONTINUUM_ROBOT_MODELS
+#define SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_CONTINUUM_ROBOT_MODELS
+
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotModels.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
+#include <spacetime/estimator/continuum_robot_models/CovarianceProfile.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridInterpolator.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/InterpolatedNode.hpp>
+#include <spacetime/estimator/continuum_robot_models/InterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/MultiInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/StraightStrain.hpp>
+#include <spacetime/estimator/continuum_robot_models/TwoSidedInterpolationFactor.hpp>
+
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOA>
+#include <spacetime/estimator/continuum_robot_models/WNOV/WNOV>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic/WNOAQuasiStatic>
+
+#endif // SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_CONTINUUM_ROBOT_MODELS

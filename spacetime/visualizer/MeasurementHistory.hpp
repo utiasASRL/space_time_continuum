@@ -13,14 +13,14 @@
 #include <mutex>
 #include <vector>
 
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 
 namespace Spacetime::Visualization
 {
     /**
      * @brief Bounded record of every measurement added to a sensor, for a sensor's
      *        visualization to draw its last-received value at any playback time.
-     *        Fed by Types::SensorBase::addMeasurementCallback rather than the sensor's
+     *        Fed by Sensors::SensorBase::addMeasurementCallback rather than the sensor's
      *        live measurement queue, which is drained/consumed by getNewFactors and
      *        holds no history -- so this works for both live playback (recent
      *        entries) and offline scrubbing/rewind across the whole recorded range,
@@ -35,10 +35,10 @@ namespace Spacetime::Visualization
     class MeasurementHistory
     {
     public:
-        using pMeasurementType = Types::SensorBase::pMeasurementType; ///< A shared measurement.
+        using pMeasurementType = Sensors::SensorBase::pMeasurementType; ///< A shared measurement.
 
         /// Subscribes to `sensor`, replaying the measurements it still has queued. Keeps at most `capacity` entries, dropping the oldest.
-        explicit MeasurementHistory(Types::SensorBase &sensor, std::size_t capacity = 10000)
+        explicit MeasurementHistory(Sensors::SensorBase &sensor, std::size_t capacity = 10000)
             : m_state(std::make_shared<State>())
         {
             m_state->capacity = capacity;

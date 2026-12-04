@@ -4,18 +4,18 @@
 
 #include <gtest/gtest.h>
 
-#include <spacetime/interface/standalone/ThreadedDataloader.hpp>
+#include <spacetime/interface/standalone/ThreadedDataloaderBase.hpp>
 
 namespace Spacetime::Interface::Standalone
 {
     namespace
     {
         /// Exposes the protected watermark setters, so the tests can drive them directly.
-        struct ManualDataloader : public ThreadedDataloader
+        struct ManualDataloader : public ThreadedDataloaderBase
         {
             void run(std::stop_token) override {}
-            using ThreadedDataloader::finish;
-            using ThreadedDataloader::setNextTime;
+            using ThreadedDataloaderBase::finish;
+            using ThreadedDataloaderBase::setNextTime;
         };
 
         double secondsSince(std::chrono::steady_clock::time_point start)
@@ -24,7 +24,7 @@ namespace Spacetime::Interface::Standalone
         }
     } // namespace
 
-    TEST(ThreadedDataloader, WaitReturnsImmediatelyWhenAlreadyDelivered)
+    TEST(ThreadedDataloaderBase, WaitReturnsImmediatelyWhenAlreadyDelivered)
     {
         ManualDataloader loader;
         loader.setNextTime(1.0);
@@ -33,7 +33,7 @@ namespace Spacetime::Interface::Standalone
         EXPECT_LT(secondsSince(start), 0.01);
     }
 
-    TEST(ThreadedDataloader, WaitWakesWhenTheWatermarkPassesTheTime)
+    TEST(ThreadedDataloaderBase, WaitWakesWhenTheWatermarkPassesTheTime)
     {
         ManualDataloader loader;
         std::thread producer([&loader]()
@@ -48,7 +48,7 @@ namespace Spacetime::Interface::Standalone
         producer.join();
     }
 
-    TEST(ThreadedDataloader, WaitWakesOnFinish)
+    TEST(ThreadedDataloaderBase, WaitWakesOnFinish)
     {
         ManualDataloader loader;
         std::thread producer([&loader]()
@@ -59,7 +59,7 @@ namespace Spacetime::Interface::Standalone
         producer.join();
     }
 
-    TEST(ThreadedDataloader, WaitReturnsFalseOnStopRequest)
+    TEST(ThreadedDataloaderBase, WaitReturnsFalseOnStopRequest)
     {
         ManualDataloader loader;
         std::stop_source stop;

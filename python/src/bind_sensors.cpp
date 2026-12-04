@@ -6,7 +6,7 @@
 
 #include <spacetime/estimator/bias_models/Bias.hpp>
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
-#include <spacetime/estimator/sensor_models/FBGSensor.hpp>
+#include <spacetime/estimator/sensor_models/StrainSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/estimator/sensor_models/IMUSensor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
@@ -17,13 +17,13 @@ namespace SpacetimePython
 {
     namespace
     {
-        using Spacetime::Types::SensorBase;
+        using Spacetime::Sensors::SensorBase;
         using pPrior = pStateful;
 
         template <typename ValuesT>
         using PoseSensor = Spacetime::Sensors::PoseSensor<ValuesT>;
         template <typename ValuesT>
-        using FBGSensor = Spacetime::Sensors::FBGSensor<ValuesT>;
+        using StrainSensor = Spacetime::Sensors::StrainSensor<ValuesT>;
         template <typename ValuesT>
         using GyroSensor = Spacetime::Sensors::GyroSensor<ValuesT>;
         template <typename PriorT>
@@ -33,6 +33,7 @@ namespace SpacetimePython
         using Spacetime::Sensors::AccelerometerOptions;
         using Spacetime::Sensors::GyroOptions;
         using Spacetime::Sensors::IMUOptions;
+        using Covariance = std::optional<Eigen::MatrixXd>; ///< A sensor's covariance R; None uses each measurement's own.
         using BiasOptions3 = Spacetime::Biases::BiasOptions<gtsam::Vector3>;
         using BiasModel3 = Spacetime::Biases::BiasModel<gtsam::Vector3>;
         using BiasNodeValues3 = Spacetime::Biases::BiasNodeValues<gtsam::Vector3>;
@@ -96,8 +97,8 @@ namespace SpacetimePython
                              m, ("AccelerometerSensor" + suffix).c_str(),
                              ("A 3-axis accelerometer at a fixed arclength of " + on + ": 3x1 specific-force samples [m/s^2] in its frame, "
                                                                                      "preintegrated between consecutive node rows.").c_str())
-                             .def(py::init<std::shared_ptr<PriorT>, double, const AccelerometerOptions &>(), py::arg("prior_model"), py::arg("arclength"),
-                                  py::arg("options") = AccelerometerOptions())
+                             .def(py::init<std::shared_ptr<PriorT>, double, const AccelerometerOptions &, Covariance>(), py::arg("prior_model"), py::arg("arclength"),
+                                  py::arg("options") = AccelerometerOptions(), py::arg("covariance") = py::none())
                              .def("arclength", &Accel::arclength, "The sensor's arclength [m].")
                              .def("options", &Accel::options, "The sensor's AccelerometerOptions.");
             defBiasModel(accel);
@@ -105,7 +106,8 @@ namespace SpacetimePython
                 m, ("IMUSensor" + suffix).c_str(),
                 ("A 6-axis IMU at a fixed arclength of " + on + ": a gyroscope and an accelerometer sharing one frame. Measurements are "
                                                                "6x1 [angular velocity; specific force] with a 6x6 covariance (its diagonal 3x3 blocks are used).").c_str())
-                .def(py::init<std::shared_ptr<PriorT>, double, const IMUOptions &>(), py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions())
+                .def(py::init<std::shared_ptr<PriorT>, double, const IMUOptions &, Covariance>(), py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions(),
+                     py::arg("covariance") = py::none())
                 .def("arclength", &Imu::arclength, "The sensor's arclength [m].")
                 .def("options", &Imu::options, "The sensor's IMUOptions.")
                 .def("gyro", &Imu::gyro, "The wrapped gyroscope sensor (e.g. for its biasModel()).")
@@ -120,12 +122,12 @@ namespace SpacetimePython
                 .def_readwrite("initial_covariance", &BiasOptions3::initial_covariance, "3x3 prior covariance of the first bias node.")
                 .def_readwrite("random_walk_psd", &BiasOptions3::random_walk_psd, "3x3 power spectral density Q_c of the random walk: nodes dt apart differ by N(0, Q_c dt).");
 
-            py::classh<BiasNodeValues3, Spacetime::Types::NodeValuesBase>(m, "BiasNodeValues3", "A 3-vector bias node's value.")
+            py::classh<BiasNodeValues3, Spacetime::Types::NodeValues>(m, "BiasNodeValues3", "A 3-vector bias node's value.")
                 .def(py::init<>())
                 .def(py::init<const gtsam::Vector3 &>(), py::arg("bias"))
                 .def("bias", py::overload_cast<>(&BiasNodeValues3::bias, py::const_), "The bias.");
 
-            py::classh<BiasModel3, StatefulModel>(m, "BiasModel3",
+            py::classh<BiasModel3, StatefulModelBase>(m, "BiasModel3",
                                                   "A sensor's slowly varying 3-vector bias (e.g. a gyroscope's or an accelerometer's), estimated as a random walk "
                                                   "in time: one bias node per estimation time. query(time, arclength, values) returns its BiasNodeValues3, "
                                                   "interpolated linearly between nodes. Owned by its sensor: do not add it to the estimator.")
@@ -159,20 +161,20 @@ namespace SpacetimePython
             .def_readwrite("gyro", &IMUOptions::gyro, "The gyroscope's GyroOptions (estimates a bias by default).")
             .def_readwrite("accelerometer", &IMUOptions::accelerometer, "The accelerometer's AccelerometerOptions (estimates a bias by default).");
 
-        bindSensor<PoseSensor<WnoaValues>, pPrior>(m, "PoseSensorWNOA", "A 6-DoF pose sensor (T_ib) on a WNOA robot (each measurement carries its covariance).", py::arg("prior_model"));
-        bindSensor<PoseSensor<WnovValues>, pPrior>(m, "PoseSensorWNOV", "A 6-DoF pose sensor (T_ib) on a WNOV robot (each measurement carries its covariance).", py::arg("prior_model"));
-        bindSensor<PoseSensor<QuasiStaticValues>, pPrior>(m, "PoseSensorQuasiStatic", "A 6-DoF pose sensor (T_ib) on a quasi-static robot (each measurement carries its covariance).", py::arg("prior_model"));
-        bindSensor<PoseSensor<EndEffectorNodeValues>, pPrior>(m, "PoseSensorEndEffector", "A 6-DoF pose sensor (T_ib) on an end effector (each measurement carries its covariance).", py::arg("prior_model"));
-        bindSensor<FBGSensor<WnoaValues>, pPrior>(m, "FBGSensorWNOA", "A strain sensor (e.g. FBGs) on a WNOA robot.", py::arg("prior_model"));
-        bindSensor<FBGSensor<QuasiStaticValues>, pPrior>(m, "FBGSensorQuasiStatic", "A strain sensor (e.g. FBGs) on a quasi-static robot.", py::arg("prior_model"));
+        bindSensor<PoseSensor<WnoaValues>, pPrior, Covariance>(m, "PoseSensorWNOA", "A 6-DoF pose sensor (T_ib) on a WNOA robot.", py::arg("prior_model"), py::arg("covariance") = py::none());
+        bindSensor<PoseSensor<WnovValues>, pPrior, Covariance>(m, "PoseSensorWNOV", "A 6-DoF pose sensor (T_ib) on a WNOV robot.", py::arg("prior_model"), py::arg("covariance") = py::none());
+        bindSensor<PoseSensor<QuasiStaticValues>, pPrior, Covariance>(m, "PoseSensorQuasiStatic", "A 6-DoF pose sensor (T_ib) on a quasi-static robot.", py::arg("prior_model"), py::arg("covariance") = py::none());
+        bindSensor<PoseSensor<EndEffectorNodeValues>, pPrior, Covariance>(m, "PoseSensorEndEffector", "A 6-DoF pose sensor (T_ib) on an end effector.", py::arg("prior_model"), py::arg("covariance") = py::none());
+        bindSensor<StrainSensor<WnoaValues>, pPrior, Covariance>(m, "StrainSensorWNOA", "A strain sensor (e.g. FBGs) on a WNOA robot.", py::arg("prior_model"), py::arg("covariance") = py::none());
+        bindSensor<StrainSensor<QuasiStaticValues>, pPrior, Covariance>(m, "StrainSensorQuasiStatic", "A strain sensor (e.g. FBGs) on a quasi-static robot.", py::arg("prior_model"), py::arg("covariance") = py::none());
         {
             auto wnoa = py::classh<GyroSensor<WnoaValues>, PySensor<GyroSensor<WnoaValues>>, SensorBase>(m, "GyroSensorWNOA", "An angular velocity sensor on a WNOA robot.")
-                            .def(py::init<pPrior, const GyroOptions &>(), py::arg("prior_model"), py::arg("options") = GyroOptions())
+                            .def(py::init<pPrior, const GyroOptions &, Covariance>(), py::arg("prior_model"), py::arg("options") = GyroOptions(), py::arg("covariance") = py::none())
                             .def("options", &GyroSensor<WnoaValues>::options, "The sensor's GyroOptions.");
             defBiasModel(wnoa);
             auto ee = py::classh<GyroSensor<EndEffectorNodeValues>, PySensor<GyroSensor<EndEffectorNodeValues>>, SensorBase>(m, "GyroSensorEndEffector",
                                                                                                                              "An angular velocity sensor on an end effector.")
-                          .def(py::init<pPrior, const GyroOptions &>(), py::arg("prior_model"), py::arg("options") = GyroOptions())
+                          .def(py::init<pPrior, const GyroOptions &, Covariance>(), py::arg("prior_model"), py::arg("options") = GyroOptions(), py::arg("covariance") = py::none())
                           .def("options", &GyroSensor<EndEffectorNodeValues>::options, "The sensor's GyroOptions.");
             defBiasModel(ee);
         }
@@ -181,7 +183,7 @@ namespace SpacetimePython
 
         // The factors, on the interpolated keys (shared by WNOA, WNOV and end effectors for the pose).
         bindFactor<PoseSensor<WnoaValues>::Factor, Pose>(m, "PoseFactor", "The masked error Log(T^-1 T_meas) on the interpolated pose; `measured` is T_ib, `mask` 6 x 1 (0 ignores a component).");
-        bindFactor<FBGSensor<WnoaValues>::Factor, Vector6>(m, "StrainFactor", "The masked error epsilon - epsilon_meas on a WNOA interpolated strain ([rot, trans]); `mask` 6 x 1.");
+        bindFactor<StrainSensor<WnoaValues>::Factor, Vector6>(m, "StrainFactor", "The masked error epsilon - epsilon_meas on a WNOA interpolated strain ([rot, trans]); `mask` 6 x 1.");
         py::class_<GyroSensor<WnoaValues>::Factor, gtsam::NoiseModelFactor, std::shared_ptr<GyroSensor<WnoaValues>::Factor>>(
             m, "GyroFactor", "The masked error w_meas - R_bs^T varpi[:3] on a WNOA interpolated velocity; `measured` is the sensor-frame angular velocity [rad/s], `mask` 3 x 1.")
             .def(py::init<const gtsam::SharedNoiseModel &, const Eigen::Vector3d &, const Eigen::MatrixXi &, const gtsam::Rot3 &>(), py::arg("noise_model"),
@@ -197,53 +199,55 @@ namespace SpacetimePython
         // The factories: the sensor class for the prior's node values.
         m.def(
             "PoseSensor",
-            [](const pPrior &prior)
+            [](const pPrior &prior, const Covariance &covariance)
             {
                 return dispatchOnPrior<WnoaPrior, WnovPrior, QuasiStaticPrior, EndEffectorPrior>(prior, "PoseSensor", [&](auto *tag)
-                                                                               { return py::cast(std::make_shared<PoseSensor<std::remove_pointer_t<decltype(tag)>>>(prior)); });
+                                                                               { return py::cast(std::make_shared<PoseSensor<std::remove_pointer_t<decltype(tag)>>>(prior, covariance)); });
             },
-            py::arg("prior_model"), "A pose sensor on the robot (WNOA, WNOV, quasi-static) or end effector of `prior_model`; TypeError for another prior.");
+            py::arg("prior_model"), py::arg("covariance") = py::none(),
+            "A pose sensor (6x6 covariance R in GTSAM [rot, trans] order weighting every measurement, or None for each measurement's own) on the robot (WNOA, WNOV, quasi-static) or end effector of `prior_model`; TypeError for another prior.");
         m.def(
-            "FBGSensor",
-            [](const pPrior &prior)
+            "StrainSensor",
+            [](const pPrior &prior, const Covariance &covariance)
             {
-                return dispatchOnPrior<WnoaPrior, QuasiStaticPrior>(prior, "FBGSensor", [&](auto *tag)
-                                                  { return py::cast(std::make_shared<FBGSensor<std::remove_pointer_t<decltype(tag)>>>(prior)); });
+                return dispatchOnPrior<WnoaPrior, QuasiStaticPrior>(prior, "StrainSensor", [&](auto *tag)
+                                                  { return py::cast(std::make_shared<StrainSensor<std::remove_pointer_t<decltype(tag)>>>(prior, covariance)); });
             },
-            py::arg("prior_model"), "A strain sensor on the WNOA or quasi-static robot of `prior_model`; TypeError for another prior.");
+            py::arg("prior_model"), py::arg("covariance") = py::none(),
+            "A strain sensor (6x6 covariance R weighting every measurement, or None for each measurement's own) on the WNOA or quasi-static robot of `prior_model`; TypeError for another prior.");
         m.def(
             "GyroSensor",
-            [](const pPrior &prior, const GyroOptions &options)
+            [](const pPrior &prior, const GyroOptions &options, const Covariance &covariance)
             {
                 return dispatchOnPrior<WnoaPrior, EndEffectorPrior>(prior, "GyroSensor", [&](auto *tag)
-                                                                    { return py::cast(std::make_shared<GyroSensor<std::remove_pointer_t<decltype(tag)>>>(prior, options)); });
+                                                                    { return py::cast(std::make_shared<GyroSensor<std::remove_pointer_t<decltype(tag)>>>(prior, options, covariance)); });
             },
-            py::arg("prior_model"), py::arg("options") = GyroOptions(),
-            "An angular velocity sensor (3x1 measurements [rad/s], sensor frame) on the WNOA robot or end effector of `prior_model`, estimating a bias "
+            py::arg("prior_model"), py::arg("options") = GyroOptions(), py::arg("covariance") = py::none(),
+            "An angular velocity sensor (3x1 measurements [rad/s], sensor frame; 3x3 covariance R, or None for each measurement's own) on the WNOA robot or end effector of `prior_model`, estimating a bias "
             "if options.estimate_bias; TypeError for another prior.");
         m.def(
             "AccelerometerSensor",
-            [](const pPrior &prior, double arclength, const AccelerometerOptions &options)
+            [](const pPrior &prior, double arclength, const AccelerometerOptions &options, const Covariance &covariance)
             {
                 return dispatchOnPriorType<WnoaPrior, EndEffectorPrior>(prior, "AccelerometerSensor", [&](auto typed)
                                                                         {
                     using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<AccelerometerSensor<PriorT>>(typed, arclength, options)); });
+                    return py::cast(std::make_shared<AccelerometerSensor<PriorT>>(typed, arclength, options, covariance)); });
             },
-            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = AccelerometerOptions(),
-            "An accelerometer (3x1 specific-force samples [m/s^2], sensor frame) at `arclength` on the WNOA robot or end effector of `prior_model`; "
+            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = AccelerometerOptions(), py::arg("covariance") = py::none(),
+            "An accelerometer (3x1 specific-force samples [m/s^2], sensor frame; 3x3 covariance R, or None for each sample's own) at `arclength` on the WNOA robot or end effector of `prior_model`; "
             "TypeError for another prior, ValueError for an arclength outside the robot.");
         m.def(
             "IMUSensor",
-            [](const pPrior &prior, double arclength, const IMUOptions &options)
+            [](const pPrior &prior, double arclength, const IMUOptions &options, const Covariance &covariance)
             {
                 return dispatchOnPriorType<WnoaPrior, EndEffectorPrior>(prior, "IMUSensor", [&](auto typed)
                                                                         {
                     using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<IMUSensor<PriorT>>(typed, arclength, options)); });
+                    return py::cast(std::make_shared<IMUSensor<PriorT>>(typed, arclength, options, covariance)); });
             },
-            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions(),
-            "An IMU (6x1 [angular velocity; specific force] measurements, sensor frame) at `arclength` on the WNOA robot or end effector of "
+            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions(), py::arg("covariance") = py::none(),
+            "An IMU (6x1 [angular velocity; specific force] measurements, sensor frame; 6x6 covariance R, or None for each measurement's own) at `arclength` on the WNOA robot or end effector of "
             "`prior_model`, wrapping a gyroscope and an accelerometer (both estimating a bias by default); TypeError for another prior, "
             "ValueError for an arclength outside the robot.");
     }

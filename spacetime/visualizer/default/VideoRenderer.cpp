@@ -47,10 +47,31 @@ namespace Spacetime::Visualization::Default
         m_playback.pause(); // run() seeks to each tick itself
     }
 
+    VideoRenderer::VideoRenderer(Estimator &estimator, VisualizerOptions options, VideoOptions video, BuildFn build)
+        : Scene(withEstimatorWindow(std::move(options), estimator)), mp_estimator(&estimator), m_video(std::move(video)), m_build(std::move(build))
+    {
+        if (m_options.online)
+            throw std::invalid_argument("VideoRenderer: a video replays a finished run; options.online must be false.");
+        m_video.width &= ~1;
+        m_video.height &= ~1;
+        if (m_video.width <= 0 || m_video.height <= 0)
+            throw std::invalid_argument("VideoRenderer: the frame size must be at least 2 x 2 pixels.");
+        m_playback.pause(); // run() seeks to each tick itself
+    }
+
+    void VideoRenderer::setEstimationPeriod(double period)
+    {
+        if (!m_opened && !(m_options.estimation_period > 0.0))
+            m_options.estimation_period = period;
+    }
+
     void VideoRenderer::open(ClosedCallback on_closed)
     {
         if (m_opened)
             throw std::logic_error("VideoRenderer::open: already opened.");
+        if (!(m_options.estimation_period > 0.0))
+            throw std::invalid_argument("VideoRenderer: options.estimation_period (the estimator's tick period) must be positive; "
+                                        "a session sets it from its period.");
         m_opened = true;
         m_on_closed = std::move(on_closed);
         try
@@ -62,6 +83,8 @@ namespace Spacetime::Visualization::Default
             window->SetWindowName("spacetime video");
             attachRenderWindow(window);
             initScene();
+            if (mp_estimator)
+                addModelViews(*mp_estimator);
             if (m_build)
                 m_build(*this);
             renderScene(); // surfaces an OpenGL failure now, in Session.start
@@ -73,8 +96,12 @@ namespace Spacetime::Visualization::Default
         }
     }
 
-    void VideoRenderer::open(Estimator &, ClosedCallback on_closed)
+    void VideoRenderer::open(Estimator &estimator, ClosedCallback on_closed)
     {
+        if (mp_estimator && mp_estimator != &estimator)
+            throw std::invalid_argument("VideoRenderer::open: opened on another estimator than the one it was built from.");
+        if (!m_opened && m_options.estimator_window == -1.0 && !estimator.isBatch())
+            m_options.estimator_window = estimator.smootherLag();
         open(std::move(on_closed));
     }
 
@@ -127,7 +154,7 @@ namespace Spacetime::Visualization::Default
                 m_frames_written++;
             }
             writer.finish();
-            info() << "Video saved: " << m_video.path << " (" << m_frames_written << " frames)";
+            internal::info() << "Video saved: " << m_video.path << " (" << m_frames_written << " frames)";
         }
         catch (...)
         {

@@ -6,6 +6,7 @@
 
 #include "VisualizerHost.hpp"
 #include "Visualizer.hpp"
+#include <spacetime/visualizer/default/ModelViews.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/interface/standalone/ThreadPriority.hpp>
 
@@ -24,6 +25,13 @@ namespace Spacetime::Visualization::Default
                                    WindowMode window)
         : m_options(std::move(options)), m_output_path(std::move(output_path)), m_build(std::move(build)),
           m_mode(mode), m_nice_delta(nice_delta), m_window(window) {}
+
+    VisualizerHost::VisualizerHost(Estimator &estimator, VisualizerOptions options, std::string output_path, BuildFn build, HostMode mode,
+                                   int nice_delta, WindowMode window)
+        : VisualizerHost(std::move(options), std::move(output_path), std::move(build), mode, nice_delta, window)
+    {
+        mp_estimator = &estimator;
+    }
 
     VisualizerHost::~VisualizerHost()
     {
@@ -84,9 +92,20 @@ namespace Spacetime::Visualization::Default
         }
     }
 
-    void VisualizerHost::open(Estimator &, ClosedCallback on_closed)
+    void VisualizerHost::open(Estimator &estimator, ClosedCallback on_closed)
     {
+        if (mp_estimator && mp_estimator != &estimator)
+            throw std::invalid_argument("VisualizerHost::open: opened on another estimator than the one it was built from.");
+        if (!m_opened)
+            m_options = withEstimatorWindow(std::move(m_options), estimator);
         open(std::move(on_closed));
+    }
+
+    void VisualizerHost::setEstimationPeriod(double period)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_opened && !(m_options.estimation_period > 0.0))
+            m_options.estimation_period = period;
     }
 
     bool VisualizerHost::isOnline() const
@@ -145,7 +164,7 @@ namespace Spacetime::Visualization::Default
             Interface::Standalone::ScopedLowerThreadPriority lowered(m_nice_delta);
             exit_code = runEventLoop(std::move(*playback));
             if (!lowered.restore())
-                warning() << "VisualizerHost: could not restore this thread's priority after the window closed (on Linux that "
+                internal::warning() << "VisualizerHost: could not restore this thread's priority after the window closed (on Linux that "
                              "needs CAP_SYS_NICE or RLIMIT_NICE), so threads it creates from now on (e.g. a later session's "
                              "estimator) start lowered too. HostMode::WorkerThread, Linux's default, avoids this.";
         }
@@ -172,6 +191,8 @@ namespace Spacetime::Visualization::Default
                 }
                 if (quit)
                     mp_visualizer->quit(); });
+            if (mp_estimator)
+                mp_visualizer->addModelViews(*mp_estimator);
             if (m_build)
                 m_build(*mp_visualizer);
 

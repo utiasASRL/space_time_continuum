@@ -8,7 +8,7 @@
 
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/joint_models/EndEffectorPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOA/WNOAPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAPrior.hpp>
 #include <spacetime/estimator/sensor_models/IMUSensor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
@@ -21,10 +21,10 @@ namespace Spacetime
         using Pose = gtsam::Pose3;
         using Vector3 = gtsam::Vector3;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
-        using WNOAPrior = Priors::WNOA::Prior<Pose>;
+        using WNOAPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using WNOAIMU = Sensors::IMUSensor<WNOAPrior>;
-        using EEPrior = Joints::EndEffectorPrior<Pose>;
-        using EEState = Types::ContinuumRobotState<EEPrior::NodeType>;
+        using EEPrior = Joints::EndEffectorPrior<Joints::EndEffectorNode<Pose>>;
+        using EEState = ContinuumRobots::ContinuumRobotState<EEPrior::NodeType>;
         using EEIMU = Sensors::IMUSensor<EEPrior>;
 
         std::shared_ptr<WNOAPrior> makeWNOAPrior()
@@ -34,7 +34,7 @@ namespace Spacetime
             return std::make_shared<WNOAPrior>(1.0, 4, options);
         }
 
-        std::shared_ptr<Types::MeasurementBase> imuReading(double s, double t, const Vector3 &omega, const Vector3 &accel,
+        std::shared_ptr<Types::Measurement> imuReading(double s, double t, const Vector3 &omega, const Vector3 &accel,
                                                            const Eigen::MatrixXi &mask = Eigen::MatrixXi::Ones(6, 1))
         {
             Eigen::Matrix<double, 6, 1> value;
@@ -42,11 +42,11 @@ namespace Spacetime
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Zero();
             covariance.topLeftCorner<3, 3>() = 1e-4 * Eigen::Matrix3d::Identity();
             covariance.bottomRightCorner<3, 3>() = 1e-2 * Eigen::Matrix3d::Identity();
-            return std::make_shared<Types::MeasurementBase>(s, t, Eigen::MatrixXd(value), Eigen::MatrixXd(covariance), mask);
+            return std::make_shared<Types::Measurement>(s, t, Eigen::MatrixXd(value), Eigen::MatrixXd(covariance), mask);
         }
 
         /// One estimation step's phases at `time`, by hand (see AccelerometerSensorTests' step).
-        Types::Model::Factors step(Types::Model &prior, Types::Model &sensor, KeyManager &km, gtsam::Values &values, double time)
+        Types::Model::Factors step(Types::Model &prior, Types::Model &sensor, Spacetime::Types::KeyManager &km, gtsam::Values &values, double time)
         {
             gtsam::Values new_values;
             prior.extendState(km, time, values, new_values);
@@ -84,7 +84,7 @@ namespace Spacetime
         for (int i = 0; i <= 20; i++)
             imu.addMeasurement(imuReading(1.0 / 3.0, 0.01 * i, Vector3(0.1, 0.2, 0.3), Vector3(0.0, 0.0, 9.81)));
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         // At t = 0: one gyro factor (the first accelerometer interval ends at the next row).
         EXPECT_EQ(step(*prior, imu, km, values, 0.0).size(), 1u);
@@ -107,8 +107,8 @@ namespace Spacetime
     {
         auto prior = makeWNOAPrior();
         WNOAIMU imu(prior, 0.5);
-        imu.addMeasurement(std::make_shared<Types::MeasurementBase>(0.5, 0.0, Eigen::MatrixXd::Zero(3, 1), Eigen::MatrixXd::Identity(3, 3)));
-        KeyManager km;
+        imu.addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.0, Eigen::MatrixXd::Zero(3, 1), Eigen::MatrixXd::Identity(3, 3)));
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         EXPECT_TRUE(step(*prior, imu, km, values, 0.0).empty());
         EXPECT_TRUE(imu.gyro()->empty());
@@ -138,7 +138,7 @@ namespace Spacetime
         estimator.addSensor(imu);
         estimator.addSensor(pose_sensor);
         for (int k = 0; k <= 10; k++)
-            pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
+            pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
                 0.0, 0.1 * k, Pose().matrix(), Eigen::MatrixXd(Eigen::Matrix<double, 6, 6>::Identity() * 1e-6)));
 
         // At rest the accelerometer reads -g (specific force), the gyro zero.

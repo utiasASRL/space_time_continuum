@@ -63,7 +63,15 @@ namespace Spacetime::Visualization::Default
          * @param output_path Root folder for recorded screenshots and videos (written under `<output_path>/screenshots/` and `<output_path>/videos/`); empty means the working directory.
          * @param window      Whether the window is on the screen (shown by show()) or offscreen.
          */
-        Visualizer(VisualizerOptions options, std::string output_path = "", WindowMode window = WindowMode::OnScreen);
+        Visualizer(VisualizerOptions options = VisualizerOptions(), std::string output_path = "", WindowMode window = WindowMode::OnScreen);
+
+        /**
+         * @brief As Visualizer(options, output_path, window), drawing `estimator`'s models (see
+         *        Scene::addModelViews): those added before this call. Its estimator_window is
+         *        filled in from a sliding-window estimator's lag when left at -1.
+         */
+        explicit Visualizer(Estimator &estimator, VisualizerOptions options = VisualizerOptions(), std::string output_path = "",
+                            WindowMode window = WindowMode::OnScreen);
         ~Visualizer() override;
 
         /// Shows `message` in the top-centre label until replaced or hideMessage() is called.

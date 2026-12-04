@@ -15,12 +15,12 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/types/NearestNodeFactor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "TestEstimatorOptions.hpp"
 
-// Tests of Types::StatefulModel's default outer factor: snapping an off-node query to the nearest
+// Tests of Types::StatefulModelBase's default outer factor: snapping an off-node query to the nearest
 // node (nearest arclength, then nearest time), for stateful models that do not override
 // getOuterFactor/query.
 namespace Spacetime
@@ -29,20 +29,20 @@ namespace Spacetime
     {
         using Pose = gtsam::Pose3;
         using Vector6 = gtsam::Vector6;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using ValuesType = Priors::WNOA::NodeValues<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using Keys = Priors::WNOA::InterpolatedKeys<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using ValuesType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using Keys = ContinuumRobots::WNOA::InterpolatedKeys<Pose>;
 
-        /// A prior relying entirely on Types::StatefulModel's default outer factors and queries. Each node gets loose
+        /// A prior relying entirely on Types::StatefulModelBase's default outer factors and queries. Each node gets loose
         /// unary priors (so a graph of them is well-posed) and a distinct initial value.
-        class SnappingPrior : public Types::StatefulModel<StateType>
+        class SnappingPrior : public Types::StatefulModelBase<StateType>
         {
         public:
-            explicit SnappingPrior(std::shared_ptr<StateType> state) : Types::StatefulModel<StateType>(std::move(state)) {}
+            explicit SnappingPrior(std::shared_ptr<StateType> state) : Types::StatefulModelBase<StateType>(std::move(state)) {}
 
             std::vector<std::shared_ptr<gtsam::NonlinearFactor>> extendState(
-                KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+                Spacetime::Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
             {
                 (void)current_values;
                 auto state = this->state();
@@ -68,23 +68,23 @@ namespace Spacetime
             }
         };
 
-        /// A node type that does not define interpolated keys (NodeBase's default).
-        struct PlainNode : public Types::NodeBase
+        /// A node type that does not define interpolated keys (Node's default).
+        struct PlainNode : public Types::Node
         {
-            PlainNode(KeyManager &km, double arclength, double time) : Types::NodeBase(km, arclength, time)
+            PlainNode(Spacetime::Types::KeyManager &km, double arclength, double time) : Types::Node(km, arclength, time)
             {
                 this->registerVariable<Vector6>(km, "x", 'x');
             }
         };
 
-        class PlainPrior : public Types::StatefulModel<Types::ContinuumRobotState<PlainNode>>
+        class PlainPrior : public Types::StatefulModelBase<ContinuumRobots::ContinuumRobotState<PlainNode>>
         {
         public:
-            explicit PlainPrior(std::shared_ptr<Types::ContinuumRobotState<PlainNode>> state)
-                : Types::StatefulModel<Types::ContinuumRobotState<PlainNode>>(std::move(state)) {}
+            explicit PlainPrior(std::shared_ptr<ContinuumRobots::ContinuumRobotState<PlainNode>> state)
+                : Types::StatefulModelBase<ContinuumRobots::ContinuumRobotState<PlainNode>>(std::move(state)) {}
 
             std::vector<std::shared_ptr<gtsam::NonlinearFactor>> extendState(
-                KeyManager &km, double time, const gtsam::Values &, gtsam::Values &) override
+                Spacetime::Types::KeyManager &km, double time, const gtsam::Values &, gtsam::Values &) override
             {
                 this->state()->addStateAtTime(km, time);
                 return {};
@@ -124,7 +124,7 @@ namespace Spacetime
         {
             std::shared_ptr<StateType> state = std::make_shared<StateType>(std::vector<double>{0.0, 0.2, 1.0});
             std::shared_ptr<SnappingPrior> prior = std::make_shared<SnappingPrior>(state);
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             gtsam::Values values;
 
             Grid()
@@ -205,9 +205,9 @@ namespace Spacetime
 
     TEST(StatefulModelDefaultOuterFactor, NodeTypeWithoutInterpolatedKeysIsNull)
     {
-        auto state = std::make_shared<Types::ContinuumRobotState<PlainNode>>(std::vector<double>{0.0, 1.0});
+        auto state = std::make_shared<ContinuumRobots::ContinuumRobotState<PlainNode>>(std::vector<double>{0.0, 1.0});
         PlainPrior prior(state);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values current, new_values;
         prior.extendState(km, 0.0, current, new_values);
 
@@ -351,7 +351,7 @@ namespace Spacetime
         const Pose measured(gtsam::Rot3::RzRyRx(0.2, 0.1, -0.3), gtsam::Point3(0.1, 0.2, 0.9));
         const Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         // (s = 0.9, t = 0.12) snaps to the node at (1.0, 0.1).
-        sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.9, 0.12, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+        sensor->addMeasurement(std::make_shared<Types::Measurement>(0.9, 0.12, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
 
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);

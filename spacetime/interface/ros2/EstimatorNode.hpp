@@ -59,6 +59,8 @@ namespace Spacetime::Interface::Ros2
 
         /// The time of the first estimate (SessionOptions::start_time), in seconds.
         double startTime() const { return m_options.start_time; }
+        /// The time between estimates (SessionOptions::period), in seconds.
+        double period() const { return m_options.period; }
         /// The end time, in seconds: +inf if negative in the options.
         double endTime() const;
 

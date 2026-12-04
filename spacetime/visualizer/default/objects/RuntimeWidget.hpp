@@ -15,7 +15,7 @@
 #include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
 
-namespace Spacetime::Visualization::Default
+namespace Spacetime::internal
 {
     namespace RuntimeFormatting
     {
@@ -68,6 +68,10 @@ namespace Spacetime::Visualization::Default
             return "Total: " + value(sum(stats.last()), sum(stats.average()), sum(stats.total()), mode);
         }
     } // namespace RuntimeFormatting
+} // namespace Spacetime::internal
+
+namespace Spacetime::Visualization::Default
+{
 
     /**
      * @brief The runtime bar's text for `snapshot`'s phase timings (see RuntimeStatistics),
@@ -79,8 +83,8 @@ namespace Spacetime::Visualization::Default
      */
     inline std::string formatRuntime(const EstimatorSnapshot *snapshot, bool online)
     {
-        using RuntimeFormatting::field;
-        using RuntimeFormatting::Mode;
+        using internal::RuntimeFormatting::field;
+        using internal::RuntimeFormatting::Mode;
         if (!snapshot)
             return "Graph Construction: --   |   Solve: --   |   Covariance Extraction: --   |   Total: --";
         const Mode mode = snapshot->batch ? Mode::Batch : (online ? Mode::Online : Mode::Offline);
@@ -89,7 +93,7 @@ namespace Spacetime::Visualization::Default
                field("Solve", stats, RuntimePhase::Solve, &PhaseTimings::solve, mode) + "   |   " +
                (snapshot->covariance_enabled ? field("Covariance Extraction", stats, RuntimePhase::Covariance, &PhaseTimings::covariance, mode)
                                              : std::string("Covariance Extraction: off")) + "   |   " +
-               RuntimeFormatting::total(stats, mode);
+               internal::RuntimeFormatting::total(stats, mode);
     }
 
     /**

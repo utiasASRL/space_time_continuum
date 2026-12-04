@@ -213,7 +213,7 @@ namespace Spacetime::Visualization::Default
         {
             m_y_padding = (height() - _slider_height - _font_px_size - _tick_height - 2 * _element_padding) / 2;
             if (m_y_padding < 0)
-                warning() << "TimelineWidget: Not enough height to display timeline properly. Minimum: "
+                internal::warning() << "TimelineWidget: Not enough height to display timeline properly. Minimum: "
                           << (_slider_height + _font_px_size + _tick_height + 2 * _element_padding) << "px required.";
         }
     };

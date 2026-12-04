@@ -60,7 +60,7 @@ namespace Spacetime::Interface::Ros2
             return;
 
         const double length = m_options.scale * message.position[index] + m_options.length_offset;
-        queueMeasurement(std::make_shared<Types::MeasurementBase>(
+        queueMeasurement(std::make_shared<Types::Measurement>(
             0.0, *time, Eigen::MatrixXd::Constant(1, 1, length), Eigen::MatrixXd::Constant(1, 1, m_options.variance)));
     }
 } // namespace Spacetime::Interface::Ros2

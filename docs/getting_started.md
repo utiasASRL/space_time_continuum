@@ -4,10 +4,10 @@ This page introduces the library's concepts and shows minimal examples in C++ an
 
 ## Core concepts
 
-- **State and prior.** A robot is a *prior*, for example `Priors::WNOA::Prior<Pose>(length, nodes, options)`, and the grid *state* it builds and owns (`prior->state()`). The state has a fixed number of nodes along its arclength: `nodes` evenly spaced over `length`, or chosen ones with `Prior(arclengths, options)`. It also holds *locks*, which fix a variable to a known value (e.g. a fixed base pose, `prior->state()->lock("pose", 0.0, Pose())`), or, without a value, to the initial guess the prior gives it when the node is first added (`prior->state()->lock("strain", 1.0)`). Add locks before the first estimate. The prior adds a new row of nodes at every estimation step and the factors that link them. Everything else about the prior is in its `PriorOptions` (`Prior::Options`): the base node's reference values, the covariances Q0..Q4, per-arclength covariance overrides and the factor options. The covariances default to tuned values (for WNOA, the experiment tuning of [1]). Keep a reference to the prior while it is in use.
-- **Node values.** Each node type's values derive from `Types::NodeValuesBase`; a prior's own are `<Prior>::NodeValues` (e.g. `Priors::WNOA::NodeValues<Pose>`, also `Prior::ValuesType`). The backbone runs along each node's body x axis: a straight robot has strain `[0, 0, 0, 1, 0, 0]` (`Priors::straightStrain<Pose>()`), which is the default strain of the node values, and a prior warns when its nominal strain has another tangent axis.
+- **State and prior.** A robot is a *prior* (a continuum robot model), for example `ContinuumRobots::WNOA::Prior<>(length, nodes, options)` (also `ContinuumRobots::WNOAModel<>`; `WNOVModel` and `WNOAQuasiStaticModel` name the other two), and the grid *state* it builds and owns (`prior->state()`). The state has a fixed number of nodes along its arclength: `nodes` evenly spaced over `length`, or chosen ones with `Prior(arclengths, options)`. It also holds *locks*, which fix a variable to a known value (e.g. a fixed base pose, `prior->state()->lock("pose", 0.0, Pose())`), or, without a value, to the initial guess the prior gives it when the node is first added (`prior->state()->lock("strain", 1.0)`). Add locks before the first estimate. The prior adds a new row of nodes at every estimation step and the factors that link them. Everything else about the prior is in its `PriorOptions` (`Prior::Options`): the base node's reference values, the covariances Q0..Q4, per-arclength covariance overrides and the factor options. The covariances default to tuned values (for WNOA, the experiment tuning of [1]). Keep a reference to the prior while it is in use.
+- **Node values.** Each node type's values derive from `Types::NodeValues`; a prior's own are `<Prior>::NodeValues` (e.g. `ContinuumRobots::WNOA::NodeValues<Pose>`, also `Prior::ValuesType`). The backbone runs along each node's body x axis: a straight robot has strain `[0, 0, 0, 1, 0, 0]` (`ContinuumRobots::straightStrain<Pose>()`), which is the default strain of the node values, and a prior warns when its nominal strain has another tangent axis.
 - **Models.** Everything the estimator builds factors from is a `Types::Model`: priors, sensors, actuators, joints and end effectors. Each `Estimator::estimate(time)` call runs two phases over the models, in the order they were added. First, `extendState` adds new variables (and optionally, prior factors). Then `getNewFactors` adds factors on variables that now exist. See `spacetime/estimator/types/Model.hpp`.
-- **Measurements.** A sensor measures a prior's state at any (time, arclength), and is given measurements through its measurement queue (`addMeasurement`). It returns an *inner factor* on the interpolated state, and the prior wraps that in the interpolation between its neighbouring nodes. 6-vectors use GTSAM's [rotational, translational] ordering.
+- **Measurements.** A sensor measures a prior's state at any (time, arclength), and is given measurements through its measurement queue (`addMeasurement`). It returns an *inner factor* on the interpolated state, and the prior wraps that in the interpolation between its neighbouring nodes. 6-vectors use GTSAM's [rotational, translational] ordering. Each factor is weighted by R⁻¹: R is the covariance the sensor was built with (every sensor and actuator constructor takes an optional `covariance`), or else the measurement's own `covariance`, which is optional when the sensor or actuator has one.
 - **Results.** `Estimator::getCurrentValues()` returns the latest estimate. `getSnapshot()` and `waitForSnapshotNewerThan()` give thread-safe access to published results, including covariances when `compute_covariance` is set. A prior's interpolator queries its state at any (time, arclength).
 
 ## A minimal example in C++
@@ -15,10 +15,10 @@ This page introduces the library's concepts and shows minimal examples in C++ an
 This example estimates one robot with a fixed base, a WNOA prior, and a pose sensor at its tip, in batch mode, through the standalone interface. The demos in `examples/` are complete versions of it (start with `examples/JointDemo.hpp`).
 
 ```cpp
-#include <spacetime> // the whole library: the estimator, priors, sensors, joints and Spacetime::Session
+#include <spacetime> // the whole library: the estimator, priors, sensors, joints, Spacetime::Session and Spacetime::Visualizer
 
 using Pose = gtsam::Pose3;
-using Prior = Spacetime::Priors::WNOA::Prior<Pose>;
+using Prior = Spacetime::ContinuumRobots::WNOAModel<>; // WNOA::Prior<>: the white-noise-on-acceleration robot
 
 // The robot: 0.4 m long with 5 nodes, its base fixed at the origin.
 Prior::Options prior_options;                                      // the prior mean: identity pose, straight strain, at rest; the tuned weights
@@ -26,12 +26,12 @@ Prior::Options prior_options;                                      // the prior 
 auto prior = std::make_shared<Prior>(0.4, 5, prior_options);       // the prior builds and owns the robot's grid state
 prior->state()->lock("pose", 0.0, Pose());
 
-// A pose sensor at the tip.
-Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 1e-6;
-auto sensor = std::make_shared<Spacetime::Sensors::PoseSensor<Prior::ValuesType>>(prior);
+// A pose sensor at the tip, its covariance R (GTSAM's [rotational, translational] order) weighting every measurement.
+Eigen::MatrixXd R = Eigen::MatrixXd::Identity(6, 6) * 1e-6;
+auto sensor = std::make_shared<Spacetime::Sensors::PoseSensor<Prior::ValuesType>>(prior, R);
 const Pose measured_tip = /* e.g. from your tracker */ Pose();
-sensor->addMeasurement(std::make_shared<Spacetime::Types::MeasurementBase>(
-    /*arclength*/ 0.4, /*time*/ 0.5, measured_tip.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(
+    /*arclength*/ 0.4, /*time*/ 0.5, measured_tip.matrix())); // or with a covariance of its own (sensor built without R)
 
 Spacetime::EstimatorOptions options;
 options.smootherLag = Spacetime::Estimator::BATCH_LAG;               // batch; see "When to Use Each Solver" in the README
@@ -49,23 +49,54 @@ session.join();                                                       // batch m
 const gtsam::Values &estimate = estimator.getCurrentValues();
 ```
 
+To watch the run, give the session a visualizer built from the estimator. It draws every model it has a view for: robots, end effectors, joints and pose sensors.
+
+```cpp
+Spacetime::Visualizer visualizer(estimator); // or (estimator, options); Spacetime::Renderer renders a video instead
+session.start(estimator, visualizer);
+session.join();                              // estimates, then shows the window until it is closed
+```
+
+### Custom node types
+
+Each prior is templated on its node type, constrained by a concept nested in its namespace (`WNOA::NodeType`, `WNOV::NodeType`, `WNOAQuasiStatic::NodeType`). A node derived from a prior's own can register more variables. The prior and its interpolator use only the prior's variables (`interpolatedKeys()`), and the node gives the others their initial guesses in `initializeVariables`:
+
+```cpp
+namespace WNOA = Spacetime::ContinuumRobots::WNOA;
+struct CustomNode : WNOA::Node<gtsam::Pose3>
+{
+    CustomNode(Spacetime::Types::KeyManager &km, double arclength, double time) : WNOA::Node<gtsam::Pose3>(km, arclength, time)
+    {
+        temperature_key = registerVariable<gtsam::Vector1>(km, "temperature", 'k'); // not one of p s v q r u b
+    }
+    void initializeVariables(gtsam::Values &new_values, const gtsam::Values &) const override
+    {
+        new_values.insert(temperature_key, gtsam::Vector1(20.0));
+    }
+    gtsam::Key temperature_key;
+};
+auto prior = std::make_shared<WNOA::Prior<CustomNode>>(0.4, 5); // also ContinuumRobots::WNOAModel<CustomNode>
+```
+
+Add the factors on the extra variables with a model of your own, or with a prior derived from `WNOA::Prior<CustomNode>` that overrides `extendState`. With METIS ordering (the batch solve's default), link them to the node's own variables: GTSAM's METIS crashes on variables no factor links to the rest of the graph. Otherwise order with COLAMD. `tests/CustomNodeTests.cpp` is a complete example. The visualizer draws such a robot after `Spacetime::Visualization::Default::ModelViewRegistry::addRobot<WNOA::Prior<CustomNode>>()`. Custom node types are C++ only: Python binds the stock nodes.
+
 Priors, estimator options and sensor data can also be loaded from JSON configuration files with `Utilities::ConfigLoader` (`spacetime/estimator/utilities/ConfigLoader.hpp`) and replayed from CSV files with `Interface::Standalone::FileDataloader`. The [paper reproduction](../papers/a-stochastic-framework-for-continuous-time-estimation-of-continuum-robots/README.md) is set up this way.
 
 ## Threading and interfaces
 
-The interface layer (`spacetime/interface/`) defines what every interface builds on, and starts no threads itself: an `Interface::Clock`, `Interface::Dataloader` with a delivery watermark, an `Interface::EstimationSchedule` (when to estimate) and an `Interface::EstimatorDriver` (one `step(time)` per estimate). Each interface decides how threads are handled. The standalone interface runs these threads:
+The interface layer (`spacetime/interface/`) defines what every interface builds on, and starts no threads itself: an `Interface::ClockBase`, `Interface::Dataloader` with a delivery watermark, an `Interface::EstimationSchedule` (when to estimate) and an `Interface::EstimatorDriver` (one `step(time)` per estimate). Each interface decides how threads are handled. The standalone interface runs these threads:
 
 | Thread | Priority | Role |
 |---|---|---|
 | Control (`main()`) | default | Owns the lifecycle: builds the models, starts, stops and joins the other threads. |
-| Estimator | highest: raised on macOS and Windows, default on Linux | `Standalone::EstimatorRunner`: steps the estimator once per period, paced by a `Standalone::PacingClock`. |
-| Dataloader(s) | default | One `Standalone::ThreadedDataloader` each (e.g. `Standalone::FileDataloader`), filling the models' measurement queues. |
+| Estimator | highest: raised on macOS and Windows, default on Linux | `Standalone::EstimatorRunner`: steps the estimator once per period, paced by a `Standalone::PacingClockBase`. |
+| Dataloader(s) | default | One `Standalone::ThreadedDataloaderBase` each (e.g. `Standalone::FileDataloader`), filling the models' measurement queues. |
 | Visualizer GUI (optional, not with `--headless`) | lowered | `Visualization::Default::VisualizerHost`: owns the window's VTK objects and reads the estimator's published snapshots. It runs on its own thread on Linux, and on the control thread on macOS and Windows (see below). |
 | Queries (optional) | lowered | Read results through `Estimator::getSnapshot()` / `waitForSnapshotNewerThan()`, or an `Interface::SnapshotHistory`. |
 
 The estimator is always the highest-priority spacetime thread. It raises itself where the OS allows that without privileges (`prioritizeEstimatorThread`, on macOS and Windows), and every other spacetime thread lowers itself (`lowerCurrentThreadPriority`).
 
-**Running a visualizer.** A session runs a viewer (any `Interface::Viewer`, e.g. the default visualizer's `VisualizerHost`) with `session.start(estimator, viewer)` and `session.join()`. `join()` shows the viewer until it is closed, and closing it stops the session. An online viewer runs while the estimator does. An offline one replays the run once estimation has ended. Call `session.joinEstimation()` first to report results before the replay. The viewer is opened before estimation starts and runs on the thread that calls `start()` and `join()`. Where its GUI thread runs depends on `Visualization::Default::HostMode`:
+**Running a visualizer.** A session runs a viewer (any `Interface::ViewerBase`, e.g. the default visualizer's `VisualizerHost`) with `session.start(estimator, viewer)` and `session.join()`. `join()` shows the viewer until it is closed, and closing it stops the session. An online viewer runs while the estimator does. An offline one replays the run once estimation has ended. Call `session.joinEstimation()` first to report results before the replay. The viewer is opened before estimation starts and runs on the thread that calls `start()` and `join()`. Where its GUI thread runs depends on `Visualization::Default::HostMode`:
 
 - `WorkerThread` (the default on Linux): a thread of the host's own, lowered for good.
 - `CallingThread` (the default on macOS and Windows): the control thread. It is lowered only while the window is shown, when the estimator thread already exists, and restored afterwards. macOS only allows a GUI on the process's main thread, so there `start()` and `join()` must be called from the main thread. On Linux an unprivileged thread cannot raise its priority back, which is why Linux uses `WorkerThread`.
@@ -117,6 +148,8 @@ What runs:
 
 The default visualizer is a VTK 3D view running on its own low-priority thread. It draws the robot backbones, node frames, covariance ellipsoids, STL meshes, joints, end effectors and pose sensors. Around the view are a diagnostics overlay, a timeline (highlighting the sliding window, if any), a runtime bar (solve, graph construction and covariance timings), and an optional plot panel of the state with ±3σ bounds and ground truth, against time or arclength.
 
+`Spacetime::Visualizer` (`Visualization::Default::VisualizerHost`, Python: `spacetime.Visualizer`) is the window a session runs. Built from an estimator (`Visualizer(estimator)`), it draws the estimator's models when the session opens it: the robots (WNOA, WNOV and quasi-static priors), end effectors, joints and pose sensors. `Visualization::Default::ModelViewRegistry` decides what each model is drawn as. Register a builder for a model type of your own with `ModelViewRegistry::add<ModelT>(pass, fn)`, or a robot view for another prior with `addRobot<PriorT>()`. In C++, a `VisualizerHost` built without an estimator draws what its `build` function adds. A Python `Visualizer(options)` draws what is added to it (`addPrior`, `addJoint`, `addEndEffector`). Both draw anything added on top of the estimator's models, e.g. an STL mesh (`addPrior` then `addSTL`). `VisualizerOptions` default to the values below, and the session fills in `estimation_period` (its period) and `estimator_window` (a sliding-window estimator's lag) when they are left unset.
+
 Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualization::Default::GroundPlane(normal, position, size)` (position is the plane's centre, size the side of the square), call `Visualizer.addGroundPlane(visualizer.GroundPlaneOptions(...))` in Python, or set `visualizer.ground_plane` in a config and read it with `ConfigLoader::loadGroundPlaneOptions()`.
 
 | Keys | Action |
@@ -141,16 +174,15 @@ Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualiza
 `Spacetime::Visualization::Default::VideoRenderer` (Python: `spacetime.visualizer.VideoRenderer`) draws the same views into an offscreen render window and writes one frame per estimation tick of a finished run to an mp4, played in real time. It needs no display, so it works in a notebook (e.g. Google Colab) or on a server: VTK renders through EGL or, failing that, OSMesa (`apt-get install libosmesa6` on a machine with neither a display nor a GPU). It needs ffmpeg on `PATH`. It is a viewer like the window, so a session runs it:
 
 ```python
-from spacetime import visualizer
+from spacetime import Renderer
 
-options = visualizer.VisualizerOptions()
-options.estimation_period = session_options.period   # one frame per estimation tick
-video = visualizer.VideoRenderer(options, "run.mp4", width=1280, height=720)
-video.addPrior(prior)                                 # the same registration as visualizer.Visualizer
-video.addGroundPlane()
+video = Renderer(estimator, "run.mp4", width=1280, height=720)  # one frame per tick of the session's period
+video.addGroundPlane()                                          # the same registration as Visualizer
 session.start(estimator, video)
-session.join()                                        # estimates, then writes run.mp4
+session.join()                                                  # estimates, then writes run.mp4
 ```
+
+`visualizer.VideoRenderer(options, path)` draws only what is added to it, and needs `options.estimation_period`.
 
 Without a configured camera (`options.cameras`), the camera looks at the scene from the front and slightly above, and is fitted to everything the run shows. Each frame draws the estimate as it was at that tick, so a fixed-lag run is drawn throughout, not only within its last window. In C++, views you build yourself get this by binding `scene.snapshotSource(estimator)` (e.g. `ContinuumRobot::bindSnapshotSource`) instead of `estimator.getSnapshot()`. The demos take `--video <file>` to do the same. `ci/colab_test.ipynb` shows a video inline in a notebook with `IPython.display.Video(path, embed=True)`.
 
@@ -167,14 +199,26 @@ estimator.addModel(joint);
 Several robots can also attach to one `Spacetime::Joints::EndEffector` (`spacetime/estimator/joint_models/EndEffector.hpp`). This is a rigid body with no length, holding only a pose and a velocity, linked over time by GTSAM's WNOA motion factors. It has no anchor of its own: the robots attached to it position it, and estimating it with none attached throws. It owns its prior and its joints, so a single `addModel` registers all of them:
 
 ```cpp
-auto platform = std::make_shared<Spacetime::Joints::EndEffector<gtsam::Pose3>>(initial_pose);
+auto platform = std::make_shared<Spacetime::Joints::EndEffector<Spacetime::Joints::EndEffectorNode<gtsam::Pose3>>>(initial_pose);
 platform->attach(robot_prior, s, offset_covariance, options); // options.offset = T_point_ee; returns the Joint
 estimator.addModel(platform);
 ```
 
 ## Python
 
-The `spacetime` Python package exposes the library: the priors (`priors.wnoa`, `priors.wnov`, `priors.wnoa_quasi_static`, each with its `NodeValues`, grid state, `PriorOptions` and `Prior`), sensors, actuators (`actuators.KinematicTendon`), joints and end effectors, the estimator, the standalone session and the visualizer, with all of their options. GTSAM objects (`gtsam.Pose3`, `gtsam.Values`, factors, noise models) are GTSAM's own Python types. To install it, see [Quick Start](../README.md#quick-start) (prebuilt wheels) or [Python bindings](../INSTALL.md#python-bindings) (from source).
+The smallest program shows an empty estimator in a window:
+
+```python
+from spacetime import *
+
+estimator = Estimator()
+session = Session()
+window = Visualizer(estimator)
+session.start(estimator, window)
+session.join()
+```
+
+The `spacetime` Python package exposes the library: the priors (`continuum_robots.wnoa`, `continuum_robots.wnov`, `continuum_robots.wnoa_quasi_static`, each with its `NodeValues`, grid state, `PriorOptions` and `Prior`; `continuum_robots.WNOAModel`, `WNOVModel` and `WNOAQuasiStaticModel` name the priors), sensors, actuators (`actuators.KinematicTendon`), joints and end effectors, the estimator, the standalone session and the visualizer, with all of their options. GTSAM objects (`gtsam.Pose3`, `gtsam.Values`, factors, noise models) are GTSAM's own Python types. To install it, see [Quick Start](../README.md#quick-start) (prebuilt wheels) or [Python bindings](../INSTALL.md#python-bindings) (from source).
 
 As in C++, a robot is its prior (e.g. `wnoa.Prior(length, nodes, options)`), which builds and owns its grid state (`prior.state()`, which holds its locks), and sensors, actuators and joints are built on the prior. Keep a reference to each prior while it is in use. A `PriorOptions` field that is a matrix reads as a read-only array, so assign a whole matrix (`options.Q1 = ...`). `python/examples/kinematic_tendon.py` puts these together:
 
@@ -183,13 +227,14 @@ import numpy as np
 from spacetime import *
 
 estimator = Estimator()
-prior = priors.wnoa.Prior(length=1.0, nodes=5, options=priors.wnoa.PriorOptions())  # identity base, straight, the tuned covariances
+prior = continuum_robots.wnoa.Prior(length=1.0, nodes=5, options=continuum_robots.wnoa.PriorOptions())  # identity base, straight, the tuned covariances
 prior.state().lock("pose", 0.0)    # without a value: held at its initial guess
 estimator.addPrior(prior)
 
 tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
 # or through disks at chosen arclengths: actuators.KinematicTendon(prior, radius=0.01, angle=0.0, arclengths=[0.0, 0.3, 0.8, 1.0])
-tendon.addMeasurement(types.MeasurementBase(time=0.0, value=1.1, covariance=1.0))  # a tendon length
+tendon.addMeasurement(types.Measurement(time=0.0, value=1.1, covariance=1.0))  # a tendon length
+# or give the tendon its variance once: actuators.KinematicTendon(prior, ..., covariance=1.0), then Measurement(time=0.0, value=1.1)
 estimator.addActuator(tendon)
 
 session = Session()
@@ -197,8 +242,7 @@ session.start(estimator)
 session.join()
 
 # To watch it, give the session a window (on macOS, from the main thread):
-window = visualizer.Visualizer(visualizer.VisualizerOptions())
-window.addPrior(prior)
+window = Visualizer(estimator)  # draws the estimator's models
 session = Session()
 session.start(estimator, window)
 session.join()  # shows the window until it is closed; Ctrl-C closes it too
@@ -209,10 +253,10 @@ session.join()  # shows the window until it is closed; Ctrl-C closes it too
 Every C++ base class can be subclassed in Python:
 
 - `types.Model`
-- `types.SensorBase` (override `getFactor`)
-- `types.ActuatorBase`
-- `types.StatefulModel` (e.g. a prior: override `extendState`)
-- `types.State`, `types.NodeBase` and `types.NodeValuesBase`
+- `sensors.SensorBase` (override `getFactor`)
+- `actuators.ActuatorBase`
+- `types.StatefulModelBase` (e.g. a prior: override `extendState`)
+- `types.State`, `types.Node` and `types.NodeValues`
 - the built-in priors and sensors
 
 `types.Robot` is a plain list of models, for `Estimator.addRobot`. Python models build their factors from existing C++ factors, either GTSAM's (e.g. `gtsam.PriorFactorPose3`) or the library's (`sensors.PoseFactor`, `sensors.StrainFactor`, `sensors.GyroFactor`), so factor evaluation stays in C++:
@@ -221,10 +265,12 @@ Every C++ base class can be subclassed in Python:
 import gtsam
 from spacetime import sensors, types
 
-class MyPoseSensor(types.SensorBase):
+class MyPoseSensor(sensors.SensorBase):
     def getFactor(self, measurement):
-        noise = gtsam.noiseModel.Gaussian.Covariance(measurement.covariance)
+        noise = self.noiseModel(measurement, 6)  # from the sensor's covariance R, else the measurement's
         return sensors.PoseFactor(noise, gtsam.Pose3(measurement.value), measurement.mask)
+
+sensor = MyPoseSensor(prior, covariance=np.eye(6) * 1e-4)  # or MyPoseSensor(prior): each measurement's own
 ```
 
 ## Demos

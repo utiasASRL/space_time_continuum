@@ -94,7 +94,7 @@ def main():
     k = 0
     while k * PERIOD <= END_TIME + 1e-9:
         t = k * PERIOD
-        sensor.addMeasurement(types.MeasurementBase(0.0, t, platform(t).matrix(), covariance, np.ones((6, 1), dtype=np.int32)))
+        sensor.addMeasurement(types.Measurement(0.0, t, platform(t).matrix(), covariance, np.ones((6, 1), dtype=np.int32)))
         k += 1
     estimator.addSensor(sensor)
 

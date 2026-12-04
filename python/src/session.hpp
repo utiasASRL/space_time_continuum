@@ -13,7 +13,7 @@
 #include <utility>
 
 #include <spacetime/interface/Interfaces.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 
 #include "common.hpp"
 
@@ -67,9 +67,9 @@ namespace SpacetimePython
     void bindSessionRun(py::class_<PySession<I>> &cls, const std::string &start_doc)
     {
         using Session = PySession<I>;
-        using Spacetime::Interface::Viewer;
+        using Spacetime::Interface::ViewerBase;
         cls.def(
-               "start", [](Session &self, Spacetime::Estimator &estimator, Viewer *viewer)
+               "start", [](Session &self, Spacetime::Estimator &estimator, ViewerBase *viewer)
                {
                    if (viewer)
                        self->start(estimator, *viewer);
@@ -100,6 +100,8 @@ namespace SpacetimePython
                  { return self->finished(); }, "Whether the run has ended (False if never started).")
             .def("startTime", [](Session &self)
                  { return self->startTime(); }, "The time of the first estimate [s] (SessionOptions.start_time).")
+            .def("period", [](Session &self)
+                 { return self->period(); }, "The time between estimates [s] (SessionOptions.period).")
             .def("endTime", [](Session &self)
                  { return self->endTime(); }, "The end time actually used [s] (possibly inf); valid after start().")
             .def("now", [](Session &self)

@@ -18,11 +18,11 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/slam/BetweenFactor.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
@@ -35,11 +35,11 @@ namespace Spacetime::Biases
     /**
      * @brief Values of a bias node: the bias, of any gtsam manifold type T (e.g. a
      *        gtsam::Vector3 accelerometer bias, or a gtsam::Pose3 sensor extrinsic). Stored
-     *        in Types::NodeValuesBase::values as its matrix.
+     *        in Types::NodeValues::values as its matrix.
      * @tparam T The bias type.
      */
     template <typename T>
-    struct BiasNodeValues : public Types::NodeValuesBase
+    struct BiasNodeValues : public Types::NodeValues
     {
         using BiasType = T;                                              ///< The bias type.
         using InterpolatedKeys = BiasKeys<T>;                            ///< The bias's interpolated key map.
@@ -92,18 +92,18 @@ namespace Spacetime::Biases
 
     /**
      * @brief A bias node at one (arclength, time): a single "bias" variable, keyed with the
-     *        'b' character (KeyManager numbers keys per character, so several bias models
+     *        'b' character (Types::KeyManager numbers keys per character, so several bias models
      *        share it without collisions).
      * @tparam T The bias type.
      */
     template <typename T>
-    struct BiasNode : public Types::NodeBase
+    struct BiasNode : public Types::Node
     {
         using ValuesType = BiasNodeValues<T>;                                ///< The node-values type.
         static constexpr unsigned int dim = gtsam::traits<T>::dimension; ///< Tangent dimension of T.
 
         /// Registers the bias variable with `km`, timestamped at `time`.
-        BiasNode(KeyManager &km, double arclength, double time) : Types::NodeBase(km, arclength, time)
+        BiasNode(Types::KeyManager &km, double arclength, double time) : Types::Node(km, arclength, time)
         {
             m_bias_key = this->registerVariable<T>(km, "bias", 'b');
         }
@@ -115,7 +115,7 @@ namespace Spacetime::Biases
         std::vector<std::pair<gtsam::Key, gtsam::Key>> interpolatedKeys() const override { return {{BiasKeys<T>::Bias(), m_bias_key}}; }
 
         /// The bias read from `values` (gtsam's error if absent).
-        std::shared_ptr<Types::NodeValuesBase> getValuesBase(const gtsam::Values &values) const override
+        std::shared_ptr<Types::NodeValues> getValuesBase(const gtsam::Values &values) const override
         {
             return std::make_shared<ValuesType>(values.at<T>(m_bias_key));
         }
@@ -126,7 +126,7 @@ namespace Spacetime::Biases
 
     /// The state of a bias: one node per row, at a single arclength. @tparam T The bias type.
     template <typename T>
-    using BiasState = Types::ContinuumRobotState<BiasNode<T>>;
+    using BiasState = ContinuumRobots::ContinuumRobotState<BiasNode<T>>;
 
     /**
      * @brief Linear interpolation of a bias in time between two bias nodes: the geodesic
@@ -178,12 +178,12 @@ namespace Spacetime::Biases
      *        through bracket / weights.
      *
      * A sensor that measures the bias at a single time can use the default
-     * StatefulModel::getOuterFactor on BiasKeys::Bias(), which snaps to the nearest node.
+     * StatefulModelBase::getOuterFactor on BiasKeys::Bias(), which snaps to the nearest node.
      *
      * @tparam T The bias type: any gtsam manifold with gtsam::traits (e.g. gtsam::Vector3, gtsam::Pose3).
      */
     template <typename T>
-    class BiasModel : public Types::StatefulModel<BiasState<T>>
+    class BiasModel : public Types::StatefulModelBase<BiasState<T>>
     {
     public:
         using BiasType = T;                                     ///< The bias type.
@@ -211,7 +211,7 @@ namespace Spacetime::Biases
          *        default getOuterFactor resolves queries.
          */
         explicit BiasModel(const Options &options = Options(), double arclength = 0.0)
-            : Types::StatefulModel<StateType>(std::make_shared<StateType>(std::vector<double>{arclength})), m_options(options) {}
+            : Types::StatefulModelBase<StateType>(std::make_shared<StateType>(std::vector<double>{arclength})), m_options(options) {}
 
         /// The options the model was built with.
         const Options &options() const { return m_options; }
@@ -221,7 +221,7 @@ namespace Spacetime::Biases
          *        (the first node, initialized at BiasOptions::initial) or random-walk
          *        BetweenFactor (initialized at the previous node's current estimate).
          */
-        Types::Model::Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Types::Model::Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
             Types::Model::Factors factors;
             const auto state = this->state();
@@ -280,10 +280,10 @@ namespace Spacetime::Biases
 
         /**
          * @brief The bias at `time` (`arclength` is unused), linearly interpolated between its
-         *        bordering nodes (see StatefulModel::query). The conditional covariance is the
+         *        bordering nodes (see StatefulModelBase::query). The conditional covariance is the
          *        random walk's, conditioned on both nodes: tau (1 - tau) dt Q_c.
          */
-        std::shared_ptr<Types::NodeValuesBase> query(
+        std::shared_ptr<Types::NodeValues> query(
             double time,
             double arclength,
             const gtsam::Values &values,

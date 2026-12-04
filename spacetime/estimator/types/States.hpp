@@ -23,9 +23,9 @@
 namespace Spacetime::Types
 {
     /// Type-erased values of one node; derived types give `values` its layout.
-    struct NodeValuesBase
+    struct NodeValues
     {
-        virtual ~NodeValuesBase() = default;
+        virtual ~NodeValues() = default;
         std::vector<Eigen::MatrixXd> values; ///< One matrix per node component.
         /// Fills every component with random entries.
         virtual void setRandom()
@@ -34,19 +34,19 @@ namespace Spacetime::Types
                 value.setRandom();
         };
         /// Copies `other`'s values.
-        virtual NodeValuesBase &operator=(const NodeValuesBase &other)
+        virtual NodeValues &operator=(const NodeValues &other)
         {
-            const auto *typed_other = dynamic_cast<const NodeValuesBase *>(&other);
+            const auto *typed_other = dynamic_cast<const NodeValues *>(&other);
             if (!typed_other)
-                throw std::runtime_error("NodeValuesBase::operator= received incompatible node values type.");
+                throw std::runtime_error("NodeValues::operator= received incompatible node values type.");
 
             this->values = typed_other->values;
             return *this;
         }
     };
-    /// NodeValuesBase types that declare a static `dim` (the node's tangent dimension). @tparam T The candidate values type.
+    /// NodeValues types that declare a static `dim` (the node's tangent dimension). @tparam T The candidate values type.
     template <typename T>
-    concept ValuesType = std::derived_from<T, NodeValuesBase> && requires(T n) { T::dim; };
+    concept ValuesType = std::derived_from<T, NodeValues> && requires(T n) { T::dim; };
 
     /// A registered variable: its key and C++ type.
     struct VariableInfo
@@ -74,12 +74,12 @@ namespace Spacetime::Types
      *        registerVariable) and, to support sensors and queries, override
      *        interpolatedKeys and getValuesBase.
      */
-    struct NodeBase
+    struct Node
     {
         /// Derived types register their variables with `km` (see registerVariable); unused here.
-        NodeBase(KeyManager &km, double arclength, double time)
+        Node(Types::KeyManager &km, double arclength, double time)
             : arclength(arclength), time(time) {}
-        virtual ~NodeBase() = default;
+        virtual ~Node() = default;
 
         /// Keys of this node's variables, ordered by variable name.
         gtsam::KeyVector keys() const
@@ -103,7 +103,7 @@ namespace Spacetime::Types
         {
             auto it = variables_.find(name);
             if (it == variables_.end())
-                throw std::runtime_error("NodeBase::key: variable name not found.");
+                throw std::runtime_error("Node::key: variable name not found.");
             return it->second.key;
         }
         /// C++ type of the variable `name`. @throws std::runtime_error if there is none.
@@ -111,7 +111,7 @@ namespace Spacetime::Types
         {
             auto it = variables_.find(name);
             if (it == variables_.end())
-                throw std::runtime_error("NodeBase::type: variable name not found.");
+                throw std::runtime_error("Node::type: variable name not found.");
             return it->second.type;
         }
 
@@ -134,13 +134,32 @@ namespace Spacetime::Types
          *        node's components appear in its tangent vector (see Types::InterpolatedKeyMap).
          *
          * Lets a prior map a sensor's inner factor straight onto this node without knowing the
-         * node type (see Types::StatefulModel's default nearest-node getOuterFactor). Empty by
+         * node type (see Types::StatefulModelBase's default nearest-node getOuterFactor). Empty by
          * default, meaning the node type does not support that.
          */
         virtual std::vector<std::pair<gtsam::Key, gtsam::Key>> interpolatedKeys() const { return {}; }
 
+        /**
+         * @brief Inserts initial guesses for the variables a node type registers beyond the ones
+         *        its prior estimates, e.g. those of a node derived from WNOA::Node. The grid priors
+         *        call it once per new node in their extendState, after inserting the node's own
+         *        values into `new_values`. Nothing by default. The prior adds no factors on such
+         *        variables: add them with another model, or a prior derived from the node's own
+         *        that overrides extendState or getNewFactors. With METIS ordering (the batch solve's
+         *        default), a variable that no factor links to the rest of the graph (e.g. one with
+         *        only a prior on it) makes GTSAM's METIS crash: link it to the node's variables, or
+         *        order with COLAMD (EstimatorOptions::lm_params.orderingType).
+         * @param new_values The new variables' initial guesses (already holding this node's own); add to it.
+         * @param current_values The current estimate, e.g. to start from an earlier node's value.
+         */
+        virtual void initializeVariables(gtsam::Values &new_values, const gtsam::Values &current_values) const
+        {
+            (void)new_values;
+            (void)current_values;
+        }
+
         /// This node's values read from `values`, type-erased. nullptr if the node type does not support it.
-        virtual std::shared_ptr<NodeValuesBase> getValuesBase(const gtsam::Values &values) const
+        virtual std::shared_ptr<NodeValues> getValuesBase(const gtsam::Values &values) const
         {
             (void)values;
             return nullptr;
@@ -167,7 +186,7 @@ namespace Spacetime::Types
         }
 
         /// Strict-weak ordering: by time, then arclength, then variables.
-        bool operator<(const NodeBase &other) const
+        bool operator<(const Node &other) const
         {
             if (this->time < other.time)
                 return true;
@@ -189,7 +208,7 @@ namespace Spacetime::Types
          *
          * Mirror of `operator<` with all comparisons reversed.
          */
-        bool operator>(const NodeBase &other) const
+        bool operator>(const Node &other) const
         {
             if (this->time > other.time)
                 return true;
@@ -213,7 +232,7 @@ namespace Spacetime::Types
         bool operator>(double time) const { return this->time > time; }
 
         /// Same arclength, time and variables.
-        bool operator==(const NodeBase &other) const
+        bool operator==(const Node &other) const
         {
             return (this->arclength == other.arclength) && (this->time == other.time) && (this->variables_ == other.variables_);
         }
@@ -221,11 +240,14 @@ namespace Spacetime::Types
     protected:
         /**
          * @brief Adds (or replaces) the variable `name` of type T, with a new `chr` key from
-         *        `km` timestamped at this node's time, and returns that key.
+         *        `km` timestamped at this node's time, and returns that key. The library's own
+         *        variables use the characters 'p', 's', 'v' (node variables), 'q', 'r' (the
+         *        interpolation placeholders) and 'u' (actuator inputs), and the bias models 'b':
+         *        a variable a derived node adds needs a character of its own.
          * @tparam T The variable's value type (e.g. gtsam::Pose3, gtsam::Vector).
          */
         template <typename T>
-        gtsam::Key registerVariable(KeyManager &km, const std::string &name, unsigned char chr)
+        gtsam::Key registerVariable(Types::KeyManager &km, const std::string &name, unsigned char chr)
         {
             gtsam::Key key = km.nextKey(chr, time);
             variables_.insert_or_assign(name, VariableInfo{key, std::type_index(typeid(T))});
@@ -239,9 +261,9 @@ namespace Spacetime::Types
     private:
         std::map<std::string, VariableInfo> variables_;
     };
-    /// Types derived from NodeBase. @tparam T The candidate node type.
+    /// Types derived from Node. @tparam T The candidate node type.
     template <typename T>
-    concept NodeType = std::derived_from<T, NodeBase>;
+    concept NodeType = std::derived_from<T, Node>;
 
     /**
      * @brief The estimated state: plain data, extended by the one model that owns it (e.g.
@@ -252,14 +274,14 @@ namespace Spacetime::Types
         virtual ~State() = default;
 
         /// Adds the state's nodes at `time` (e.g. a node row), registering their keys with `km`. Does nothing by default.
-        virtual void addStateAtTime(KeyManager &km, double time) {};
+        virtual void addStateAtTime(Types::KeyManager &km, double time) {};
 
         /**
          * @brief The node nearest to (arclength, time), for priors that snap off-node queries
-         *        to a node (see Types::StatefulModel's default getOuterFactor). nullptr if the state
+         *        to a node (see Types::StatefulModelBase's default getOuterFactor). nullptr if the state
          *        has no such node, e.g. it is not node-based or the query is outside its extent.
          */
-        virtual std::shared_ptr<NodeBase> getNearestNode(double arclength, double time) const
+        virtual std::shared_ptr<Node> getNearestNode(double arclength, double time) const
         {
             (void)arclength;
             (void)time;
@@ -313,14 +335,14 @@ namespace Spacetime::Types
 namespace std
 {
     /**
-     * @brief Hash `NodeBase` by its variable keys (consistent with operator==, since equal
+     * @brief Hash `Node` by its variable keys (consistent with operator==, since equal
      *        nodes have the same variables).
      */
     template <>
-    struct hash<Spacetime::Types::NodeBase>
+    struct hash<Spacetime::Types::Node>
     {
         /// Boost-style combination of the hashes of `p`'s keys.
-        std::size_t operator()(const Spacetime::Types::NodeBase &p) const noexcept
+        std::size_t operator()(const Spacetime::Types::Node &p) const noexcept
         {
             std::size_t seed = p.keys().size();
             for (const auto &key : p.keys())

@@ -99,6 +99,6 @@ namespace Spacetime::Interface::Ros2
             mask = m_options.mask;
             break;
         }
-        queueMeasurement(std::make_shared<Types::MeasurementBase>(m_options.arclength, *time, value, covariance, mask));
+        queueMeasurement(std::make_shared<Types::Measurement>(m_options.arclength, *time, value, covariance, mask));
     }
 } // namespace Spacetime::Interface::Ros2

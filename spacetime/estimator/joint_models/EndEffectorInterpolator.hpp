@@ -11,7 +11,7 @@
 #include <gtsam/nonlinear/WnoaInterpolator.h>
 
 #include <spacetime/estimator/joint_models/EndEffectorState.hpp>
-#include <spacetime/estimator/prior_models/GridInterpolator.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridInterpolator.hpp>
 
 namespace Spacetime::Joints
 {
@@ -31,16 +31,20 @@ namespace Spacetime::Joints
      *        the WNOA process covariance. An end effector has no length, so its arclength
      *        axis never interpolates.
      *
-     * @tparam Pose Pose type (e.g. gtsam::Pose3).
+     * @tparam NodeT The node type (see EndEffectorNodeType; EndEffectorNode<gtsam::Pose3> by default).
      */
-    template <typename Pose>
+    template <EndEffectorNodeType NodeT = EndEffectorNode<gtsam::Pose3>>
     class EndEffectorInterpolator
-        : public Priors::GridInterpolator<EndEffectorInterpolator<Pose>, EndEffectorNode<Pose>, EndEffectorKeys<Pose>, EndEffectorAxisPlan>
+        : public ContinuumRobots::GridInterpolator<EndEffectorInterpolator<NodeT>, NodeT, EndEffectorKeys<EndEffectorPoseOf<NodeT>>, EndEffectorAxisPlan>
     {
-        using Base = Priors::GridInterpolator<EndEffectorInterpolator<Pose>, EndEffectorNode<Pose>, EndEffectorKeys<Pose>, EndEffectorAxisPlan>;
+    public:
+        using Pose = EndEffectorPoseOf<NodeT>; ///< The pose type (e.g. gtsam::Pose3).
+
+    private:
+        using Base = ContinuumRobots::GridInterpolator<EndEffectorInterpolator<NodeT>, NodeT, EndEffectorKeys<Pose>, EndEffectorAxisPlan>;
 
     public:
-        using NodeType = EndEffectorNode<Pose>;                            ///< The interpolated node.
+        using NodeType = NodeT;                                            ///< The interpolated node.
         using ValuesType = typename NodeType::ValuesType;                  ///< The node's values.
         using TangentVector = typename gtsam::traits<Pose>::TangentVector; ///< Tangent vector of Pose ([rot, trans]).
         using InterpolatedKeys = EndEffectorKeys<Pose>;                    ///< Placeholder keys of an interpolated node.

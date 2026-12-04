@@ -73,7 +73,7 @@ namespace Spacetime::Interface::Ros2
         std::optional<double> acceptStamp(const builtin_interfaces::msg::Time &stamp, const std::string &what);
 
         /// Queues `measurement` and counts it.
-        void queueMeasurement(const std::shared_ptr<Types::MeasurementBase> &measurement);
+        void queueMeasurement(const std::shared_ptr<Types::Measurement> &measurement);
         /// Counts a received message.
         void countReceived() { m_received++; }
         /// Counts a dropped measurement.
