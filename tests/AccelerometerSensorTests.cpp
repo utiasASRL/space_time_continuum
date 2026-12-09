@@ -684,7 +684,7 @@ namespace Spacetime
             {
                 const double t = 0.1 * k;
                 if (k % pose_every == 0)
-                    pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(0.0, t, trajectory.T(t).matrix(), pose_covariance));
+                    pose_sensor->addMeasurement(0.0, t, trajectory.T(t).matrix(), pose_covariance);
                 if (accelerometer)
                     for (int i = 0; i < 10 && k < rows; i++)
                     {

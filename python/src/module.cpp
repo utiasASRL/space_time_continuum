@@ -23,6 +23,9 @@ PYBIND11_MODULE(_spacetime, m)
     auto interface_module = m.def_submodule("interface", "Running the estimator: the standalone session, its options, and the snapshot history.");
     auto utilities = m.def_submodule("utilities", "Configuration loading and result export.");
 
+    // Each class is bound before the functions that take or return it, whose signatures (and so
+    // help() and the stubs, python/generate_stubs.py) would otherwise show its C++ name.
+    SpacetimePython::bindPosteriorCovariance(m);
     SpacetimePython::bindTypes(types);
     SpacetimePython::bindSensorBase(sensors);
     SpacetimePython::bindActuatorBase(actuators);
@@ -32,7 +35,6 @@ PYBIND11_MODULE(_spacetime, m)
     SpacetimePython::bindActuators(actuators);
     SpacetimePython::bindEstimator(m);
     SpacetimePython::bindInterface(interface_module);
-    SpacetimePython::bindUtilities(utilities);
 #ifdef SPACETIME_PYTHON_ROS2
     auto ros2 = interface_module.def_submodule("ros2", "Live (or rosbag) estimation on ROS2 nodes.");
     SpacetimePython::bindRos2(ros2);
@@ -44,4 +46,5 @@ PYBIND11_MODULE(_spacetime, m)
     auto rviz = visualizer.def_submodule("rviz", "Publishing the estimator's snapshots for rviz2.");
     SpacetimePython::bindRviz(rviz);
 #endif
+    SpacetimePython::bindUtilities(utilities); // after the visualizer: ConfigLoader returns its options
 }

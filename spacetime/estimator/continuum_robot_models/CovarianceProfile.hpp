@@ -33,14 +33,14 @@ namespace Spacetime::ContinuumRobots
 
     /**
      * @brief A grid state's node arclengths, for resolving a prior's covariance overrides
-     *        before its base StatefulModelBase is constructed.
-     * @throws std::invalid_argument for a null state, as StatefulModelBase does.
+     *        before its base StatefulBase is constructed.
+     * @throws std::invalid_argument for a null state, as StatefulBase does.
      */
     template <typename StateT>
     const std::vector<double> &stateArclengths(const std::shared_ptr<StateT> &state)
     {
         if (!state)
-            throw std::invalid_argument("StatefulModelBase requires a non-null state.");
+            throw std::invalid_argument("StatefulBase requires a non-null state.");
         return state->arclengths;
     }
 

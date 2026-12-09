@@ -56,7 +56,7 @@ def main():
         t = k * PERIOD
         curvature = (math.pi / 2) / LENGTH * t / END_TIME
         tip = gtsam.Pose3.Expmap(LENGTH * np.array([0.0, curvature, 0, 1, 0, 0]))
-        sensor.addMeasurement(types.Measurement(LENGTH, t, tip.matrix(), covariance))
+        sensor.addMeasurement(LENGTH, t, tip.matrix(), covariance)
     estimator.addSensor(sensor)
 
     session_options = st.SessionOptions()

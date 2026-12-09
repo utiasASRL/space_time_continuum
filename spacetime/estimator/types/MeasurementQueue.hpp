@@ -39,6 +39,34 @@ namespace Spacetime::Types
         }
 
         /**
+         * @brief Queues a Measurement built from the arguments, with every component of
+         *        `value` marked valid (see the matching Measurement constructor and
+         *        addMeasurement(std::shared_ptr<T>)).
+         * @param arclength Arclength of the measurement [m].
+         * @param time Time of the measurement [s].
+         * @param value The measured value; its layout depends on the consuming model.
+         * @param covariance Its covariance, or empty when the model was built with its own.
+         */
+        void addMeasurement(double arclength, double time, const Eigen::MatrixXd &value, const Eigen::MatrixXd &covariance = Eigen::MatrixXd())
+        {
+            addMeasurement(std::make_shared<Measurement>(arclength, time, value, covariance));
+        }
+
+        /**
+         * @brief Queues a Measurement built from the arguments, with an explicit validity
+         *        `mask` (see the matching Measurement constructor).
+         * @param arclength Arclength of the measurement [m].
+         * @param time Time of the measurement [s].
+         * @param value The measured value; its layout depends on the consuming model.
+         * @param covariance Its covariance, or empty when the model was built with its own.
+         * @param mask Validity of each component (1 = valid, 0 = ignored).
+         */
+        void addMeasurement(double arclength, double time, const Eigen::MatrixXd &value, const Eigen::MatrixXd &covariance, const Eigen::MatrixXi &mask)
+        {
+            addMeasurement(std::make_shared<Measurement>(arclength, time, value, covariance, mask));
+        }
+
+        /**
          * @brief A measurement taken out by withholdAll, with the number of callbacks that
          *        had already seen it (the callbacks registered by then, which every queued
          *        measurement has been passed to).

@@ -51,8 +51,10 @@ endif()
 # $<1:...> stops multi-config generators (Visual Studio, Xcode) from adding a per-config subfolder.
 set_target_properties(_spacetime PROPERTIES LIBRARY_OUTPUT_DIRECTORY $<1:${SPACETIME_PYTHON_PACKAGE}>)
 
-# Copy the pure-Python sources next to the extension (re-copied whenever one changes).
-file(GLOB_RECURSE SPACETIME_PYTHON_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/spacetime/*.py)
+# Copy the pure-Python sources, the type stubs (.pyi, see generate_stubs.py) and the py.typed marker
+# next to the extension (re-copied whenever one changes).
+file(GLOB_RECURSE SPACETIME_PYTHON_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/spacetime/*.py
+     ${CMAKE_CURRENT_SOURCE_DIR}/spacetime/*.pyi ${CMAKE_CURRENT_SOURCE_DIR}/spacetime/py.typed)
 set(SPACETIME_PYTHON_COPIES)
 foreach(source ${SPACETIME_PYTHON_SOURCES})
     file(RELATIVE_PATH relative ${CMAKE_CURRENT_SOURCE_DIR}/spacetime ${source})
@@ -89,6 +91,13 @@ endif()
 set(SPACETIME_PY_VTK_VERSION ${VTK_VERSION})
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/_build.py.in ${SPACETIME_PYTHON_PACKAGE}/_build.py @ONLY)
 
+# Regenerates the checked-in type stubs from this build's extension (needs pybind11-stubgen; see
+# generate_stubs.py). Not part of the build, as it writes into the source tree.
+add_custom_target(python-stubs
+    COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR} ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generate_stubs.py
+    DEPENDS _spacetime
+    COMMENT "Regenerating the type stubs in ${CMAKE_CURRENT_SOURCE_DIR}/spacetime")
+
 add_custom_target(python-install
     COMMAND ${Python_EXECUTABLE} -m pip install --no-deps --no-build-isolation ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS _spacetime
@@ -99,7 +108,7 @@ add_custom_target(python-install
 # and the pure-Python sources, as the `spacetime` package at the wheel's root.
 install(TARGETS _spacetime LIBRARY DESTINATION spacetime COMPONENT python)
 install(DIRECTORY spacetime/ DESTINATION spacetime COMPONENT python
-        FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
+        FILES_MATCHING PATTERN "*.py" PATTERN "*.pyi" PATTERN "py.typed" PATTERN "__pycache__" EXCLUDE)
 install(FILES ${SPACETIME_PYTHON_PACKAGE}/_build.py DESTINATION spacetime COMPONENT python)
 # Prebuilt wheels also ship GTSAM's Python module, built from the same libgtsam as _spacetime
 # (see ci/build_deps.py): SPACETIME_BUNDLE_GTSAM_PY is the gtsam package directory of

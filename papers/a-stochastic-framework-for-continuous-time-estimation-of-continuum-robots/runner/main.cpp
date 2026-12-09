@@ -105,8 +105,7 @@ void exportAt(const std::shared_ptr<PriorT> &prior, const Spacetime::Estimator &
     const Eigen::Matrix<double, 6, 6> unused_noise = Eigen::Matrix<double, 6, 6>::Identity();
     auto points_sensor = std::make_shared<Spacetime::Sensors::PoseSensor<typename PriorT::ValuesType>>(prior);
     for (const auto &[time, arclength] : points)
-        points_sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(
-            arclength, time, Eigen::Matrix4d::Identity(), unused_noise, Eigen::MatrixXi::Ones(6, 1)));
+        points_sensor->addMeasurement(arclength, time, Eigen::Matrix4d::Identity(), unused_noise, Eigen::MatrixXi::Ones(6, 1));
     Spacetime::Utilities::exportGroundTruthPredictions(*prior, estimator.getCurrentValues(), estimator.getCurrentCovariance().get(),
                                                        {points_sensor}, directory);
 }

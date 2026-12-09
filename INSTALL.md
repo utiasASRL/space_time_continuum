@@ -89,7 +89,13 @@ python -m pytest python/tests       # the Python tests
 
 `pip install .` from a checkout builds the bindings from source with scikit-build-core instead. For that, GTSAM (with its Python module installed in the same environment), Eigen 3.4 and jsoncpp must be findable by CMake.
 
-The Python bindings have docstrings, so `help()` works on them, e.g. `python -c "import spacetime; help(spacetime.Estimator)"`.
+The Python bindings have docstrings, so `help()` works on them, e.g. `python -c "import spacetime; help(spacetime.Estimator)"`. The package also ships type stubs (`.pyi` files and a `py.typed` marker), so editors and type checkers (Pylance, pyright, mypy) complete its names and show the same docstrings. The stubs are generated from the built extension and checked in under `python/spacetime/`. After changing the bindings, regenerate them from a build with `InterfaceROS2=ON` (as `build_release.sh` configures it), with `pybind11-stubgen` from `python/requirements.txt` installed:
+
+```bash
+cmake --build build --target python-stubs   # or: python python/generate_stubs.py, with spacetime importable
+```
+
+`python/tests/test_stubs.py` fails while the checked-in stubs differ from what the build generates.
 
 ## Prebuilt wheels
 

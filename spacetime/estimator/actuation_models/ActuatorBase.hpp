@@ -42,7 +42,7 @@ namespace Spacetime::Actuators
      *        factor on several points models an input acting on all of them at once (e.g.
      *        Actuators::KinematicTendon's length over its routing disks); a factor on no
      *        point constrains u_k alone. The base resolves every factor on the state (see
-     *        StatefulModelBase::getMultiPointOuterFactor) and drops, with a warning, any that
+     *        StatefulBase::getMultiPointOuterFactor) and drops, with a warning, any that
      *        cannot be (e.g. outside the estimated state's extent).
      *
      *        In extendState (phase 1 of Types::Model), every queued measurement up to the
@@ -184,7 +184,7 @@ namespace Spacetime::Actuators
     private:
         /**
          * @brief `inner_factor` resolved on the stateful model's state at `measurement`'s
-         *        time (see StatefulModelBase::getMultiPointOuterFactor); nullptr, with a
+         *        time (see StatefulBase::getMultiPointOuterFactor); nullptr, with a
          *        warning, if it cannot be. A factor on no point is returned unchanged.
          * @throws std::out_of_range for a point index past arclengths().
          */

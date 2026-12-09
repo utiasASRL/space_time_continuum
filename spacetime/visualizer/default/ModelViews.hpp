@@ -46,7 +46,7 @@ namespace Spacetime::Visualization::Default
         /// Per drawn state (a robot's or an end effector's): the source of its drawn pose at an arclength, for joint views.
         std::map<const Types::State *, std::function<Joint::PointPoseFn(double)>> point_sources;
         /// Per drawn stateful model (e.g. a prior): makes the view of a sensor measuring it (see makeSensorView).
-        std::map<const Types::StatefulModelBase<> *, std::function<std::shared_ptr<Visualizable>(const std::shared_ptr<Sensors::SensorBase> &)>> sensor_views;
+        std::map<const Types::StatefulBase *, std::function<std::shared_ptr<Visualizable>(const std::shared_ptr<Sensors::SensorBase> &)>> sensor_views;
     };
 
     /**

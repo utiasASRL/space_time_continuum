@@ -52,7 +52,7 @@ namespace SpacetimePython
     using Pose = gtsam::Pose3;
     using Vector6 = Eigen::Matrix<double, 6, 1>;
     using Factors = Spacetime::Types::Model::Factors;
-    using StatefulModelBase = Spacetime::Types::StatefulModelBase<>;
+    using StatefulModelBase = Spacetime::Types::StatefulBase; // bound as types.StatefulModelBase
     using pStateful = std::shared_ptr<StatefulModelBase>;
 
     using WnoaPrior = Spacetime::ContinuumRobots::WNOA::Prior<Spacetime::ContinuumRobots::WNOA::Node<Pose>>;
@@ -102,6 +102,42 @@ namespace SpacetimePython
             return false;
         };
         return (try_one.template operator()<Priors>() || ...);
+    }
+
+    /// The argument types of a factory bound with defPriorFactory, after its prior.
+    template <typename... Args>
+    struct FactoryArgs
+    {
+    };
+
+    /**
+     * Binds the factory `name` (e.g. sensors.PoseSensor) as one overload per prior of `Priors`,
+     * each taking that prior and `Args...` and returning `make(prior, args...)`, so that the stubs
+     * (python/generate_stubs.py), and through them editors, know the class it returns. A last
+     * overload takes any stateful model and raises TypeError(`name`: `unsupported`), returning a
+     * `Base` in the stubs. `names` are the py::arg of the prior and every argument.
+     */
+    template <typename Base, typename... Priors, typename... Args, typename Make, typename... Names>
+    void defPriorFactory(py::module_ &m, const char *name, PriorList<Priors...>, FactoryArgs<Args...>, Make make, const char *doc, const char *unsupported,
+                         const Names &...names)
+    {
+        const auto overload = [&]<typename P>()
+        {
+            m.def(
+                name,
+                [make, name](const std::shared_ptr<P> &prior, Args... args)
+                {
+                    if (!prior)
+                        throw py::type_error(std::string(name) + ": the prior is None.");
+                    return make(prior, args...);
+                },
+                names..., doc);
+        };
+        (overload.template operator()<Priors>(), ...);
+        m.def(
+            name, [name, unsupported](const pStateful &, Args...) -> std::shared_ptr<Base>
+            { throw py::type_error(std::string(name) + ": " + unsupported); },
+            names..., "Raises TypeError: no built-in class for this prior.");
     }
 
     /// A Python reference to `value`, not a copy: overrides see (and may modify) the caller's object.
@@ -334,6 +370,7 @@ namespace SpacetimePython
     }
 
     // Binding entry points, one per source file.
+    void bindPosteriorCovariance(py::module_ &m);
     void bindTypes(py::module_ &m);
     void bindSensorBase(py::module_ &m);
     void bindActuatorBase(py::module_ &m);

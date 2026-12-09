@@ -104,7 +104,7 @@ def main():
         while k * PERIOD <= END_TIME + 1e-9:
             t = k * PERIOD
             measured = np.array([0.0, 0, 0, elongation(i, t), 0, 0]).reshape(6, 1)
-            sensor.addMeasurement(types.Measurement(0.0, t, measured, covariance, elongation_only))
+            sensor.addMeasurement(0.0, t, measured, covariance, elongation_only)
             k += 1
         estimator.addSensor(sensor)
 

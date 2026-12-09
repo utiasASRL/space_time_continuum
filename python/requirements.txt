@@ -6,3 +6,4 @@
 pybind11==3.0.4
 numpy
 pytest
+pybind11-stubgen==3.0.0  # python/generate_stubs.py (and the test that the checked-in stubs are current)

@@ -286,7 +286,7 @@ namespace Spacetime
 
         const Vector3 bias(0.2, -0.1, 0.05);
         for (int k = 0; k <= 10; k++)
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.1 * k, bias, 1e-4 * Eigen::Matrix3d::Identity()));
+            sensor->addMeasurement(0.0, 0.1 * k, bias, 1e-4 * Eigen::Matrix3d::Identity());
         for (int k = 0; k <= 10; k++)
             estimator.estimate(0.1 * k);
 

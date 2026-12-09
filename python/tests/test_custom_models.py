@@ -154,7 +154,7 @@ def test_python_actuator_sets_strain():
     actuator = StrainActuator(prior, [LENGTH], 6)
     assert actuator.inputDim() == 6 and list(actuator.arclengths()) == [LENGTH]
     for k in range(6):
-        actuator.addMeasurement(types.Measurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
+        actuator.addMeasurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6)
     estimator = batch_estimator()
     estimator.addModel(prior)
     estimator.addModel(actuator)
@@ -198,7 +198,7 @@ def test_python_actuator_spanning_several_points():
     state, prior = make_wnoa_robot(length=LENGTH)
     actuator = MeanStrainActuator(prior, [LENGTH / 2, LENGTH], 6)
     for k in range(6):
-        actuator.addMeasurement(types.Measurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6))
+        actuator.addMeasurement(0.0, 0.1 * k, commanded.reshape(6, 1), np.eye(6) * 1e-6)
     estimator = batch_estimator()
     estimator.addModel(prior)
     estimator.addModel(actuator)

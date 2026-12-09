@@ -130,11 +130,11 @@ namespace JointDemo
     /// Adds a 6-DoF pose measurement of `robot` at arclength `s` and `time`, with covariance `covariance` ([rot, trans]).
     inline void measure(PoseSensor &sensor, double s, double time, const Pose &pose, const Matrix6 &covariance)
     {
-        sensor.addMeasurement(std::make_shared<Spacetime::Types::Measurement>(s, time, pose.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+        sensor.addMeasurement(s, time, pose.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
     }
 
     /// The estimated pose at arclength `s` and `time` of the robot (a WNOA robot or an end effector) extended by `prior`.
-    inline Pose poseOf(const Spacetime::Types::StatefulModelBase<> &prior, double s, double time, const gtsam::Values &values)
+    inline Pose poseOf(const Spacetime::Types::StatefulBase &prior, double s, double time, const gtsam::Values &values)
     {
         const auto node = prior.query(time, s, values);
         if (const auto wnoa = std::dynamic_pointer_cast<Values>(node))
@@ -151,7 +151,7 @@ namespace JointDemo
     }
 
     /// Furthest the point at arclength `s` of the robot extended by `prior` moves from its start_time position, sampled every `period`.
-    inline double travel(const Spacetime::Types::StatefulModelBase<> &prior, double s, double start_time, double end_time, double period, const gtsam::Values &values)
+    inline double travel(const Spacetime::Types::StatefulBase &prior, double s, double start_time, double end_time, double period, const gtsam::Values &values)
     {
         const auto position = [&](double time)
         { return poseOf(prior, s, time, values).translation(); };

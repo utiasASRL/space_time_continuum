@@ -81,7 +81,7 @@ def rotation_with_x_axis(x):
 
 def measure(sensor, s, t, pose, covariance):
     """Adds a 6-DoF pose measurement at arclength `s` and time `t`, with covariance `covariance` ([rot, trans])."""
-    sensor.addMeasurement(types.Measurement(s, t, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32)))
+    sensor.addMeasurement(s, t, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32))
 
 
 def pose_of(prior, s, t, values):

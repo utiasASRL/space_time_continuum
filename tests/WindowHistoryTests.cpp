@@ -81,11 +81,11 @@ namespace Spacetime::Utilities
                 {
                     Eigen::Matrix4d tip = Eigen::Matrix4d::Identity();
                     tip(2, 3) = 1.0 + 0.02 * k;
-                    sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, k * kPeriod, tip, R, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(1.0, k * kPeriod, tip, R, Eigen::MatrixXi::Ones(6, 1));
                     for (double s : {0.0, 0.5, 1.0})
                         for (double dt : {0.0, 0.05})
                             if (k * kPeriod + dt <= (kTicks - 1) * kPeriod)
-                                ground_truth->addMeasurement(std::make_shared<Types::Measurement>(s, k * kPeriod + dt, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+                                ground_truth->addMeasurement(s, k * kPeriod + dt, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1));
                 }
                 estimator.addSensor(sensor);
             }

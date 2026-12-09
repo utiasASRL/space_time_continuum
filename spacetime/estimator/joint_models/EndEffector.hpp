@@ -113,21 +113,21 @@ namespace Spacetime::Joints
         /// Its prior's covariance key groups (the joints add none).
         std::vector<gtsam::KeyVector> covarianceKeyGroups(const gtsam::Values &values) const override { return m_prior->covarianceKeyGroups(values); }
 
-        /// Its prior's outer factor (see StatefulModelBase::getOuterFactor).
+        /// Its prior's outer factor (see StatefulBase::getOuterFactor).
         std::shared_ptr<gtsam::NonlinearFactor> getOuterFactor(double time, double arclength,
                                                                const gtsam::NoiseModelFactor::shared_ptr &inner_factor) const override
         {
             return m_prior->getOuterFactor(time, arclength, inner_factor);
         }
 
-        /// Its prior's multi-point outer factor (see StatefulModelBase::getMultiPointOuterFactor).
+        /// Its prior's multi-point outer factor (see StatefulBase::getMultiPointOuterFactor).
         std::shared_ptr<gtsam::NonlinearFactor> getMultiPointOuterFactor(double time, const std::vector<double> &arclengths,
                                                                          const gtsam::NoiseModelFactor::shared_ptr &inner_factor) const override
         {
             return m_prior->getMultiPointOuterFactor(time, arclengths, inner_factor);
         }
 
-        /// Its prior's query (see StatefulModelBase::query).
+        /// Its prior's query (see StatefulBase::query).
         std::shared_ptr<Types::NodeValues> query(double time, double arclength, const gtsam::Values &values,
                                                  Eigen::MatrixXd *conditionalCovariance = nullptr,
                                                  const PosteriorCovariance *posterior = nullptr,

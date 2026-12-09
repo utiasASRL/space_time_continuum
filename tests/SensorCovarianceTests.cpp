@@ -130,7 +130,7 @@ namespace Spacetime
         Eigen::Matrix4d tip = Eigen::Matrix4d::Identity();
         tip(0, 3) = 1.2;
         for (const double time : {0.0, 0.1})
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, time, tip)); // no covariance
+            sensor->addMeasurement(1.0, time, tip); // no covariance
 
         Estimator estimator(Testing::estimatorOptions(Estimator::BATCH_LAG));
         estimator.addPrior(prior);

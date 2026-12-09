@@ -91,7 +91,7 @@ def test_tendon_length_factor_error():
 def test_estimator_fits_the_robot_to_the_tendon_length():
     state, prior = make_wnoa_robot(length=1.0, nodes=5)
     tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
-    tendon.addMeasurement(types.Measurement(time=0.0, value=0.97, covariance=1e-8))
+    tendon.addMeasurement(time=0.0, value=0.97, covariance=1e-8)
     estimator = batch_estimator()
     estimator.addPrior(prior)
     estimator.addActuator(tendon)

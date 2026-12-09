@@ -195,12 +195,8 @@ namespace Spacetime::Sensors
             }
             const Eigen::VectorXd value = Eigen::Map<const Eigen::VectorXd>(measurement->value.data(), 6);
             const Eigen::VectorXi mask = Eigen::Map<const Eigen::VectorXi>(measurement->mask.data(), 6);
-            m_gyro->addMeasurement(std::make_shared<Types::Measurement>(
-                measurement->arclength, measurement->time, Eigen::MatrixXd(value.head<3>()),
-                Eigen::MatrixXd(covariance.topLeftCorner<3, 3>()), Eigen::MatrixXi(mask.head<3>())));
-            m_accelerometer->addMeasurement(std::make_shared<Types::Measurement>(
-                measurement->arclength, measurement->time, Eigen::MatrixXd(value.tail<3>()),
-                Eigen::MatrixXd(covariance.bottomRightCorner<3, 3>()), Eigen::MatrixXi(mask.tail<3>())));
+            m_gyro->addMeasurement(measurement->arclength, measurement->time, value.head<3>(), covariance.topLeftCorner<3, 3>(), mask.head<3>());
+            m_accelerometer->addMeasurement(measurement->arclength, measurement->time, value.tail<3>(), covariance.bottomRightCorner<3, 3>(), mask.tail<3>());
         }
 
         double m_arclength;

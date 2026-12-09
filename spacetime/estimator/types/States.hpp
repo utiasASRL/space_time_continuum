@@ -134,7 +134,7 @@ namespace Spacetime::Types
          *        node's components appear in its tangent vector (see Types::InterpolatedKeyMap).
          *
          * Lets a prior map a sensor's inner factor straight onto this node without knowing the
-         * node type (see Types::StatefulModelBase's default nearest-node getOuterFactor). Empty by
+         * node type (see Types::StatefulBase's default nearest-node getOuterFactor). Empty by
          * default, meaning the node type does not support that.
          */
         virtual std::vector<std::pair<gtsam::Key, gtsam::Key>> interpolatedKeys() const { return {}; }
@@ -278,7 +278,7 @@ namespace Spacetime::Types
 
         /**
          * @brief The node nearest to (arclength, time), for priors that snap off-node queries
-         *        to a node (see Types::StatefulModelBase's default getOuterFactor). nullptr if the state
+         *        to a node (see Types::StatefulBase's default getOuterFactor). nullptr if the state
          *        has no such node, e.g. it is not node-based or the query is outside its extent.
          */
         virtual std::shared_ptr<Node> getNearestNode(double arclength, double time) const

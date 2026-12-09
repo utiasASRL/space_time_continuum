@@ -132,8 +132,7 @@ namespace Spacetime
         // and the arclength axis does not participate.
         // NOTE: Measurement takes (arclength, time, ...), in that order.
         Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
-        pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
-            /*arclength=*/0.0, /*time=*/0.05, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+        pose_sensor->addMeasurement(/*arclength=*/0.0, /*time=*/0.05, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
 
         auto factors = pose_sensor->getNewFactors(0.05, new_values);
         ASSERT_EQ(factors.size(), 1u);
@@ -164,8 +163,7 @@ namespace Spacetime
 
         // NOTE: Measurement takes (arclength, time, ...), in that order.
         Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
-        pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
-            /*arclength=*/0.0, /*time=*/0.5, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+        pose_sensor->addMeasurement(/*arclength=*/0.0, /*time=*/0.5, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
 
         auto factors = pose_sensor->getNewFactors(1.0, new_values);
         EXPECT_TRUE(factors.empty());
@@ -210,8 +208,7 @@ namespace Spacetime
                 // NOTE: Measurement takes (arclength, time, ...), in that order.
                 Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
                 measurement_value(0, 3) = 0.25; // a clear lateral offset at the robot tip
-                pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
-                    /*arclength=*/1.0, /*time=*/0.12, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+                pose_sensor->addMeasurement(/*arclength=*/1.0, /*time=*/0.12, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
             }
 
             estimator.estimate(0.2);

@@ -73,7 +73,7 @@ namespace Spacetime::Utilities
                 const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
                 ground_truth = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
                 for (const auto &[s, t] : samples)
-                    ground_truth->addMeasurement(std::make_shared<Types::Measurement>(s, t, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+                    ground_truth->addMeasurement(s, t, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1));
                 for (double t : {0.0, 0.1, 0.2})
                     estimator.estimate(t);
                 estimator.finalize();
@@ -187,7 +187,7 @@ namespace Spacetime::Utilities
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         auto ground_truth = std::make_shared<Sensors::PoseSensor<WNOVValues>>(prior);
-        ground_truth->addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.15, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+        ground_truth->addMeasurement(0.5, 0.15, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1));
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);
         estimator.finalize();
@@ -235,7 +235,7 @@ namespace Spacetime::Utilities
         estimator.addPrior(prior);
         const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         auto ground_truth = std::make_shared<Sensors::PoseSensor<QSValues>>(prior);
-        ground_truth->addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.12, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+        ground_truth->addMeasurement(0.5, 0.12, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1));
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);
         estimator.finalize();

@@ -99,7 +99,7 @@ namespace Spacetime::ContinuumRobots
 
         /**
          * @brief Wrap `inner_factor` in an InterpolationFactor on the bordering nodes of
-         *        (time, arclength) (see StatefulModelBase::getOuterFactor).
+         *        (time, arclength) (see StatefulBase::getOuterFactor).
          * @return nullptr, with a warning, if the query precedes the earliest node or its
          *         bordering nodes were already marginalized (see onMarginalization).
          */
@@ -145,7 +145,7 @@ namespace Spacetime::ContinuumRobots
 
         /**
          * @brief Wrap an inner factor on point-indexed interpolated keys (see
-         *        StatefulModelBase::getMultiPointOuterFactor). A single point is resolved exactly
+         *        StatefulBase::getMultiPointOuterFactor). A single point is resolved exactly
          *        as getOuterFactor does; several are interpolated jointly by one
          *        MultiInterpolationFactor on the nodes bordering each (time, arclengths[i]).
          * @return nullptr, with a warning, if the bordering nodes were already marginalized
@@ -188,7 +188,7 @@ namespace Spacetime::ContinuumRobots
 
         /**
          * @brief Interpolate (or extrapolate) the node state at (time, arclength) from
-         *        `values` (see StatefulModelBase::query for the outputs).
+         *        `values` (see StatefulBase::query for the outputs).
          * @return nullptr if the query precedes the earliest node or a bordering node's
          *         variables are absent from `values` (e.g. marginalized).
          */

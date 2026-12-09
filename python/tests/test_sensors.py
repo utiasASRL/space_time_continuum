@@ -135,7 +135,7 @@ def test_imu_estimates_a_robot_at_rest():
     covariance = np.diag([1e-4] * 3 + [1e-2] * 3)
     for i in range(51):
         value = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 9.81]).reshape(6, 1)
-        imu.addMeasurement(types.Measurement(0.2, 0.01 * i, value, covariance, np.ones((6, 1), dtype=np.int32)))
+        imu.addMeasurement(0.2, 0.01 * i, value, covariance, np.ones((6, 1), dtype=np.int32))
     for k in range(6):
         estimator.estimate(0.1 * k)
     bias = imu.gyro().biasModel().query(0.5, 0.0, estimator.getCurrentValues())

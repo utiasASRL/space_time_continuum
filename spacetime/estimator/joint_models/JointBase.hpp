@@ -42,9 +42,9 @@ namespace Spacetime::Joints
     {
     public:
         /// The prior of robot A (Joint::priorA, untyped).
-        virtual std::shared_ptr<Types::StatefulModelBase<>> priorModelA() const = 0;
+        virtual std::shared_ptr<Types::StatefulBase> priorModelA() const = 0;
         /// The prior of robot B (Joint::priorB, untyped).
-        virtual std::shared_ptr<Types::StatefulModelBase<>> priorModelB() const = 0;
+        virtual std::shared_ptr<Types::StatefulBase> priorModelB() const = 0;
         /// Robot A's state, identifying the robot (e.g. to find its view).
         virtual std::shared_ptr<const Types::State> stateA() const = 0;
         /// Robot B's state.

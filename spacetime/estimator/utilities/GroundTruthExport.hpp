@@ -58,7 +58,7 @@ namespace Spacetime::Utilities
      *           it is available.
      *        With T_ib and a right perturbation, the pose error Log(T_est^-1 T_gt) and its
      *        covariance equal the legacy T_bi left-perturbation ones up to this reordering.
-     *        Samples outside the estimate's extent (see StatefulModelBase::query) are skipped.
+     *        Samples outside the estimate's extent (see StatefulBase::query) are skipped.
      *
      *        For a prior whose node holds no velocity (e.g. WNOAQuasiStatic, pose and
      *        strain) or neither strain nor velocity (e.g. WNOV, pose only), the format is

@@ -22,9 +22,6 @@
 
 namespace Spacetime::Types
 {
-    template <StateType StateT = State>
-    class StatefulModelBase;
-
     /**
      * @brief A model that owns part of the estimated state (e.g. a prior): its extendState
      *        adds the state's nodes (one row per call) and the factors linking them. It also
@@ -33,24 +30,23 @@ namespace Spacetime::Types
      *        and as values (query). Only one stateful model may extend a given state (see
      *        Estimator::addModel).
      *
-     *        StatefulModelBase<> is the common base sensors and actuators hold. A stateful model
+     *        StatefulBase is the common base sensors and actuators hold. A stateful model
      *        derives from StatefulModelBase<StateT> instead, whose state() is typed.
      */
-    template <>
-    class StatefulModelBase<State> : public Model
+    class StatefulBase : public Model
     {
     public:
         /**
          * @param state The state this model extends.
          * @throws std::invalid_argument for a null state.
          */
-        explicit StatefulModelBase(std::shared_ptr<State> state) : mp_state(std::move(state))
+        explicit StatefulBase(std::shared_ptr<State> state) : mp_state(std::move(state))
         {
             if (!mp_state)
-                throw std::invalid_argument("StatefulModelBase requires a non-null state.");
+                throw std::invalid_argument("StatefulBase requires a non-null state.");
         }
-        StatefulModelBase(const StatefulModelBase &) = delete;
-        StatefulModelBase &operator=(const StatefulModelBase &) = delete;
+        StatefulBase(const StatefulBase &) = delete;
+        StatefulBase &operator=(const StatefulBase &) = delete;
 
         /// The state this model extends.
         const std::shared_ptr<State> &state() const { return mp_state; }
@@ -94,7 +90,7 @@ namespace Spacetime::Types
             const std::shared_ptr<Node> node = nearestNode(time, arclength);
             if (!node)
             {
-                internal::warning() << "StatefulModelBase: cannot resolve (t=" << time << ", s=" << arclength
+                internal::warning() << "StatefulBase: cannot resolve (t=" << time << ", s=" << arclength
                           << "): no nearest node supporting interpolated keys within the estimated state's extent.";
                 return nullptr;
             }
@@ -126,7 +122,7 @@ namespace Spacetime::Types
                 return inner_factor;
             if (points.size() > 1)
             {
-                internal::warning() << "StatefulModelBase: cannot resolve a factor spanning " << points.size()
+                internal::warning() << "StatefulBase: cannot resolve a factor spanning " << points.size()
                           << " arclengths at t=" << time << ": this model only interpolates one point at a time.";
                 return nullptr;
             }
@@ -226,28 +222,28 @@ namespace Spacetime::Types
     };
 
     /**
-     * @brief A stateful model whose state is a `StateT` (see StatefulModelBase<State>).
+     * @brief A stateful model whose state is a `StateT` (see StatefulBase).
      * @tparam StateT The state type this model extends (e.g. a ContinuumRobotState).
      */
     template <StateType StateT>
-    class StatefulModelBase : public StatefulModelBase<State>
+    class StatefulModelBase : public StatefulBase
     {
     public:
         /**
          * @param state The state this model extends.
          * @throws std::invalid_argument for a null state.
          */
-        explicit StatefulModelBase(std::shared_ptr<StateT> state) : StatefulModelBase<State>(std::move(state)) {}
+        explicit StatefulModelBase(std::shared_ptr<StateT> state) : StatefulBase(std::move(state)) {}
 
         /// The state this model extends.
         std::shared_ptr<StateT> state() const { return std::static_pointer_cast<StateT>(mp_state); } // only ever set to a StateT, above
     };
 
-    /// Types derived from StatefulModelBase: models that store and extend a state. @tparam T The candidate model type.
+    /// Types derived from StatefulBase: models that store and extend a state. @tparam T The candidate model type.
     template <typename T>
-    concept StatefulType = std::derived_from<T, StatefulModelBase<>>;
+    concept StatefulType = std::derived_from<T, StatefulBase>;
 
-    /// Shared pointer to the untyped StatefulModelBase base, as held by sensors and actuators.
-    using pStatefulType = std::shared_ptr<StatefulModelBase<>>;
+    /// Shared pointer to StatefulBase, as held by sensors and actuators.
+    using pStatefulType = std::shared_ptr<StatefulBase>;
 } // namespace Spacetime::Types
 #endif // STATEFULMODEL_HPP

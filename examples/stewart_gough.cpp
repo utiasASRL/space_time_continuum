@@ -122,7 +122,7 @@ int main(int argc, char *argv[])
         {
             const double t = k * kPeriod;
             const Vector6 strain = (Vector6() << 0, 0, 0, elongation(i, t), 0, 0).finished();
-            sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(0.0, t, strain, covariance, elongation_only));
+            sensor->addMeasurement(0.0, t, strain, covariance, elongation_only);
         }
         estimator.addSensor(sensor);
     }

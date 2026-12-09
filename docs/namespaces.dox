@@ -42,8 +42,9 @@
  *
  * - Model: anything that produces factors. Each Estimator::estimate() runs `extendState` (new
  *   variables) and then `getNewFactors` (factors on variables that now exist) over the models.
- * - StatefulModelBase: a model that owns a state, i.e. a prior. It resolves the state at any
- *   (time, arclength) through interpolation, wrapping a sensor's inner factor.
+ * - StatefulBase: a model that owns a state, i.e. a prior. It resolves the state at any
+ *   (time, arclength) through interpolation, wrapping a sensor's inner factor. A prior derives
+ *   from StatefulModelBase<StateT>, which types its state(); sensors and actuators hold a StatefulBase.
  * - State: a grid state (nodes along the arclength, added over time), which also holds locks
  *   such as a fixed base (ContinuumRobots::ContinuumRobotState is the continuum robots' one).
  * - Node, NodeValues: one grid node and its values. A node type may be derived from a prior's

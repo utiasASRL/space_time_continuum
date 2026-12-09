@@ -115,6 +115,33 @@ namespace SpacetimePython
             .def(py::init<>())
             .def("addMeasurement", &MeasurementQueue::addMeasurement<Measurement>, py::arg("measurement"),
                  "Queues `measurement` (in time order) and calls every registered callback with it.")
+            .def(
+                "addMeasurement",
+                [](MeasurementQueue &self, double arclength, double time, const Eigen::MatrixXd &value, const std::optional<Eigen::MatrixXd> &covariance)
+                { self.addMeasurement(arclength, time, value, covariance.value_or(Eigen::MatrixXd())); },
+                py::arg("arclength"), py::arg("time"), py::arg("value"), py::arg("covariance") = py::none(),
+                "Queues Measurement(arclength, time, value, covariance): every component of `value` valid; `covariance` may be None "
+                "when the model was built with its own.")
+            .def(
+                "addMeasurement",
+                [](MeasurementQueue &self, double arclength, double time, const Eigen::MatrixXd &value, const Eigen::MatrixXd &covariance, const Eigen::MatrixXi &mask)
+                { self.addMeasurement(arclength, time, value, covariance, mask); },
+                py::arg("arclength"), py::arg("time"), py::arg("value"), py::arg("covariance"), py::arg("mask"),
+                "Queues Measurement(arclength, time, value, covariance, mask); `mask` has the shape of `value`: 1 valid, 0 ignored.")
+            .def(
+                "addMeasurement",
+                [](MeasurementQueue &self, double time, const py::object &value, const py::object &covariance, double arclength, const std::optional<Eigen::MatrixXi> &mask)
+                {
+                    const Eigen::MatrixXd v = scalarOrMatrix(value, "value");
+                    const Eigen::MatrixXd c = covariance.is_none() ? Eigen::MatrixXd() : scalarOrMatrix(covariance, "covariance");
+                    if (mask)
+                        self.addMeasurement(arclength, time, v, c, *mask);
+                    else
+                        self.addMeasurement(arclength, time, v, c);
+                },
+                py::kw_only(), py::arg("time"), py::arg("value"), py::arg("covariance") = py::none(), py::arg("arclength") = 0.0, py::arg("mask") = py::none(),
+                "Keyword-only, like Measurement(*, time, value, ...): `value` and `covariance` may be plain numbers, `covariance` may be None "
+                "and `arclength` defaults to 0 (actuators ignore it).")
             .def("addMeasurementCallback", &MeasurementQueue::addMeasurementCallback, py::arg("callback"),
                  "Calls `callback` with each measurement still queued (oldest first), then with every measurement added from now on. "
                  "It runs with the queue's lock held, so it must not call back into this queue.")
@@ -191,10 +218,10 @@ namespace SpacetimePython
             "resolves queries and measurements onto its nodes (by default, the nearest node).")
             .def(py::init<std::shared_ptr<State>>(), py::arg("state"), "Extends `state`; raises ValueError for None.")
             .def("state", &StatefulModelBase::state, "The state this model extends.")
-            .def("getOuterFactor", &StatefulModelBase::getOuterFactor, py::arg("time"), py::arg("arclength"), py::arg("inner_factor"),
+            .def("getOuterFactor", &StatefulBase::getOuterFactor, py::arg("time"), py::arg("arclength"), py::arg("inner_factor"),
                  "Wraps `inner_factor` (on the node type's interpolated keys) to evaluate it on the state at (time, arclength). "
                  "Default: on the nearest node; None outside the state's extent or without interpolated keys.")
-            .def("getMultiPointOuterFactor", &StatefulModelBase::getMultiPointOuterFactor, py::arg("time"), py::arg("arclengths"), py::arg("inner_factor"),
+            .def("getMultiPointOuterFactor", &StatefulBase::getMultiPointOuterFactor, py::arg("time"), py::arg("arclengths"), py::arg("inner_factor"),
                  "Wraps `inner_factor`, on point-indexed interpolated keys (point i at (time, arclengths[i]), see InterpolatedKeyAt), "
                  "to evaluate it on the state. Default: a single point through getOuterFactor; None for several (grid priors "
                  "interpolate them jointly). A factor on no point is returned unchanged.")

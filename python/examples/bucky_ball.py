@@ -154,7 +154,7 @@ def build(edge_length, nodes, period, depth, ramp, hold):
     sensor = sensors.PoseSensor(pushed.endEffectorPrior())
     for t, drop in push_profile(depth, ramp, hold, period):
         measured = vertex_pose(vertices[demo.pushed] + np.array([0.0, 0.0, drop]))
-        sensor.addMeasurement(types.Measurement(0.0, t, measured.matrix(), POSITION_COVARIANCE, POSITION_MASK))
+        sensor.addMeasurement(0.0, t, measured.matrix(), POSITION_COVARIANCE, POSITION_MASK)
     demo.estimator.addSensor(sensor)
     return demo
 

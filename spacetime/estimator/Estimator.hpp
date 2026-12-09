@@ -466,7 +466,7 @@ namespace Spacetime
             if (m_batch)
             {
                 // Defer the solve: the new states join the initial guess so that later
-                // extensions can build on them (see Types::StatefulModelBase::extendState).
+                // extensions can build on them (see Types::StatefulBase::extendState).
                 m_pending_graph.push_back(new_graph);
                 m_pending_values.insert(new_values);
                 m_pending_timestamps.insert(timestamps.begin(), timestamps.end());
@@ -521,7 +521,7 @@ namespace Spacetime
             std::vector<const Types::State *> extended_states;
             const auto stateOf = [](const pModelType &model) -> const Types::State *
             {
-                const auto *stateful = dynamic_cast<const Types::StatefulModelBase<> *>(model.get());
+                const auto *stateful = dynamic_cast<const Types::StatefulBase *>(model.get());
                 return stateful ? stateful->state().get() : nullptr;
             };
             for (const auto &model : mp_models)

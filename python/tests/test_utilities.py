@@ -158,7 +158,7 @@ def test_export_ground_truth_predictions_writes_logs(tmp_path):
     estimator = batch_estimator(compute_covariance=True)
     estimator.addModel(prior)
     gt = sensors.PoseSensor(prior)
-    gt.addMeasurement(st.types.Measurement(length, 0.1, gtsam.Pose3().matrix(), np.eye(6)))
+    gt.addMeasurement(length, 0.1, gtsam.Pose3().matrix(), np.eye(6))
     run_session(estimator, end_time=0.2)
     count = utilities.exportGroundTruthPredictions(prior, estimator.getCurrentValues(),
                                                    estimator.getCurrentCovariance(), [gt], str(tmp_path))

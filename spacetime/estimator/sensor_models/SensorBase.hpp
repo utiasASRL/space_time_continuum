@@ -26,7 +26,7 @@ namespace Spacetime::Sensors
      * @brief A model whose measurements each constrain the state of a stateful model (e.g.
      *        a prior) at a single (time, arclength): getNewFactors wraps every due
      *        measurement's getFactor in that model's outer factor there (see
-     *        StatefulModelBase::getOuterFactor). Its measurements are queued through its
+     *        StatefulBase::getOuterFactor). Its measurements are queued through its
      *        Types::MeasurementQueue.
      *
      * Each factor is weighted by R^-1, R being the covariance the sensor was built with, or
@@ -41,7 +41,7 @@ namespace Spacetime::Sensors
 
         /**
          * @brief Construct a sensor measuring the state of `stateful`, which builds its outer
-         *        factors (see StatefulModelBase::getOuterFactor). Any StatefulType's shared_ptr
+         *        factors (see StatefulBase::getOuterFactor). Any StatefulType's shared_ptr
          *        (e.g. std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>) upcasts implicitly.
          * @param stateful The stateful model (e.g. a prior) whose state this sensor measures.
          * @param covariance The measurement covariance R of every measurement, which then
@@ -70,7 +70,7 @@ namespace Spacetime::Sensors
          *        well-known "interpolated" keys (see Types::InterpolatedKeyMap, e.g.
          *        WNOA::InterpolatedKeys), with its own noise model (typically from
          *        measurement->covariance). This is the `inner_factor` that
-         *        StatefulModelBase::getOuterFactor expects. nullptr drops the measurement.
+         *        StatefulBase::getOuterFactor expects. nullptr drops the measurement.
          */
         virtual gtsam::NoiseModelFactor::shared_ptr getFactor(const pMeasurementType measurement) const = 0;
 
@@ -114,7 +114,7 @@ namespace Spacetime::Sensors
          * @brief Phase 2: drains every queued measurement up to `current_time` and wraps
          *        each one's getFactor in the stateful model's outer factor at the
          *        measurement's (time, arclength). A measurement is dropped, with a warning,
-         *        when getFactor or StatefulModelBase::getOuterFactor returns nullptr.
+         *        when getFactor or StatefulBase::getOuterFactor returns nullptr.
          */
         Factors getNewFactors(double current_time, gtsam::Values &new_values) override
         {
@@ -123,7 +123,7 @@ namespace Spacetime::Sensors
             for (const pMeasurementType &measurement : drainUpTo(current_time))
             {
                 // A null factor from either step means this measurement cannot be attached to the
-                // graph (see StatefulModelBase::getOuterFactor -- e.g. the query lies before the
+                // graph (see StatefulBase::getOuterFactor -- e.g. the query lies before the
                 // estimated state's earliest node, so no bordering node exists to anchor it).
                 // Pushing it anyway would put a null shared_ptr into the NonlinearFactorGraph,
                 // which segfaults on linearization; drop it with a warning instead.

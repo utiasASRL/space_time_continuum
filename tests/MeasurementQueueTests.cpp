@@ -37,6 +37,29 @@ namespace Spacetime
         EXPECT_TRUE(queue.takeAll().empty());
     }
 
+    TEST(MeasurementQueueAccessors, AddMeasurementFromConstructorArguments)
+    {
+        Types::MeasurementQueue queue;
+        std::vector<double> notified;
+        queue.addMeasurementCallback([&](const Types::MeasurementQueue::pMeasurementType &m) { notified.push_back(m->time); });
+
+        queue.addMeasurement(0.2, 0.0, Eigen::Matrix4d::Identity()); // no covariance
+        queue.addMeasurement(0.4, 0.1, Eigen::Vector3d(1, 2, 3), Eigen::Matrix3d::Identity(), Eigen::Vector3i(1, 0, 1));
+
+        const auto all = queue.takeAll();
+        ASSERT_EQ(all.size(), 2u);
+        EXPECT_EQ(notified, (std::vector<double>{0.0, 0.1}));
+
+        EXPECT_DOUBLE_EQ(all[0]->arclength, 0.2);
+        EXPECT_EQ(all[0]->covariance.size(), 0);
+        EXPECT_EQ(all[0]->mask, Eigen::MatrixXi::Ones(4, 4));
+
+        EXPECT_DOUBLE_EQ(all[1]->arclength, 0.4);
+        EXPECT_EQ(all[1]->value, Eigen::MatrixXd(Eigen::Vector3d(1, 2, 3)));
+        EXPECT_EQ(all[1]->covariance, Eigen::MatrixXd::Identity(3, 3));
+        EXPECT_EQ(all[1]->mask, Eigen::MatrixXi(Eigen::Vector3i(1, 0, 1)));
+    }
+
     TEST(MeasurementQueueAccessors, SizeAndLastTimeTrackTheQueue)
     {
         Types::MeasurementQueue queue;

@@ -64,7 +64,7 @@ namespace Spacetime
 
             static void measure(const std::shared_ptr<QSSensor> &sensor, double time, const Pose &pose = tip(0.0))
             {
-                sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+                sensor->addMeasurement(1.0, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1));
             }
 
             std::vector<double> rowTimes() const
@@ -204,7 +204,7 @@ namespace Spacetime
         estimator.addPrior(prior);
         estimator.addSensor(sensor);
         for (const double t : {0.02, 0.09})
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, t, Pose().matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(1.0, t, Pose().matrix(), R, Eigen::MatrixXi::Ones(6, 1));
         estimator.estimate(0.1);
 
         ASSERT_EQ(state->estimation_nodes.size(), 4u);

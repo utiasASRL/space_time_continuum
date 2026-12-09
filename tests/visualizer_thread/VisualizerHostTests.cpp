@@ -784,9 +784,7 @@ namespace Spacetime::Visualization::Default
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         estimator.addSensor(sensor);
         for (int i = 0; i <= 20; i++)
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.05 * i, Eigen::Matrix4d::Identity().eval(),
-                                                                            (Eigen::Matrix<double, 6, 6>::Identity() * 0.01).eval(),
-                                                                            Eigen::MatrixXi::Ones(6, 1).eval()));
+            sensor->addMeasurement(0.0, 0.05 * i, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 0.01, Eigen::MatrixXi::Ones(6, 1));
 
         Interface::SessionOptions session_options;
         session_options.start_time = 0.0;

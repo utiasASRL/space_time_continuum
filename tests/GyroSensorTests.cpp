@@ -365,8 +365,7 @@ namespace Spacetime
             const double time = 0.1 * k;
             for (double s : arclengths)
             {
-                pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
-                    s, time, Pose(gtsam::Rot3(), gtsam::Point3(0, 0, s)).matrix(), Eigen::MatrixXd(Eigen::Matrix<double, 6, 6>::Identity() * 1e-6)));
+                pose_sensor->addMeasurement(s, time, Pose(gtsam::Rot3(), gtsam::Point3(0, 0, s)).matrix(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-6);
                 gyro->addMeasurement(makeGyroMeasurement(s, time, bias));
             }
         }

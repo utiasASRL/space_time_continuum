@@ -178,7 +178,7 @@ namespace Spacetime::Biases
      *        through bracket / weights.
      *
      * A sensor that measures the bias at a single time can use the default
-     * StatefulModelBase::getOuterFactor on BiasKeys::Bias(), which snaps to the nearest node.
+     * StatefulBase::getOuterFactor on BiasKeys::Bias(), which snaps to the nearest node.
      *
      * @tparam T The bias type: any gtsam manifold with gtsam::traits (e.g. gtsam::Vector3, gtsam::Pose3).
      */
@@ -280,7 +280,7 @@ namespace Spacetime::Biases
 
         /**
          * @brief The bias at `time` (`arclength` is unused), linearly interpolated between its
-         *        bordering nodes (see StatefulModelBase::query). The conditional covariance is the
+         *        bordering nodes (see StatefulBase::query). The conditional covariance is the
          *        random walk's, conditioned on both nodes: tau (1 - tau) dt Q_c.
          */
         std::shared_ptr<Types::NodeValues> query(

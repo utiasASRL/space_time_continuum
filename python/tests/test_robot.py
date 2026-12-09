@@ -49,7 +49,7 @@ def test_lock_without_a_value_holds_the_initial_guess():
     state.lock("strain", 1.0)
     sensor = sensors.PoseSensor(prior)
     tip = gtsam.Pose3(gtsam.Rot3.Rz(0.3), gtsam.Point3(0.9, 0.3, 0.0))
-    sensor.addMeasurement(types.Measurement(arclength=1.0, time=0.0, value=tip.matrix(), covariance=POSE_COVARIANCE))
+    sensor.addMeasurement(arclength=1.0, time=0.0, value=tip.matrix(), covariance=POSE_COVARIANCE)
     estimator = batch_estimator()
     estimator.addPrior(prior)
     estimator.addSensor(sensor)

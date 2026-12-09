@@ -319,7 +319,7 @@ namespace Spacetime
                 for (int k = 0; k < ticks; k++)
                 {
                     const Pose measured = a.tip() * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0));
-                    sensor->addMeasurement(std::make_shared<Types::Measurement>(kLength, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(kLength, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
                 }
                 estimator.addSensor(sensor);
             }
@@ -387,8 +387,7 @@ namespace Spacetime
         for (int k = 0; k < ticks; k++)
         {
             const Pose measured = a.tip() * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0));
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(kLength, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6,
-                                                                            Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(kLength, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6, Eigen::MatrixXi::Ones(6, 1));
         }
         estimator.addSensor(sensor);
         for (int k = 0; k < ticks; k++)
@@ -426,7 +425,7 @@ namespace Spacetime
         { return ee0 * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0)); };
         auto sensor = std::make_shared<Sensors::PoseSensor<EEValues>>(ee); // measures the end effector itself
         for (int k = 0; k < ticks; k++)
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(0.0, k * kPeriod, measured(k).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(0.0, k * kPeriod, measured(k).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
         estimator.addSensor(sensor);
 
         for (int k = 0; k < ticks; k++)

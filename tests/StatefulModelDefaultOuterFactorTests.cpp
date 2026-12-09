@@ -20,7 +20,7 @@
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "TestEstimatorOptions.hpp"
 
-// Tests of Types::StatefulModelBase's default outer factor: snapping an off-node query to the nearest
+// Tests of Types::StatefulBase's default outer factor: snapping an off-node query to the nearest
 // node (nearest arclength, then nearest time), for stateful models that do not override
 // getOuterFactor/query.
 namespace Spacetime
@@ -34,7 +34,7 @@ namespace Spacetime
         using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
         using Keys = ContinuumRobots::WNOA::InterpolatedKeys<Pose>;
 
-        /// A prior relying entirely on Types::StatefulModelBase's default outer factors and queries. Each node gets loose
+        /// A prior relying entirely on Types::StatefulBase's default outer factors and queries. Each node gets loose
         /// unary priors (so a graph of them is well-posed) and a distinct initial value.
         class SnappingPrior : public Types::StatefulModelBase<StateType>
         {
@@ -351,7 +351,7 @@ namespace Spacetime
         const Pose measured(gtsam::Rot3::RzRyRx(0.2, 0.1, -0.3), gtsam::Point3(0.1, 0.2, 0.9));
         const Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
         // (s = 0.9, t = 0.12) snaps to the node at (1.0, 0.1).
-        sensor->addMeasurement(std::make_shared<Types::Measurement>(0.9, 0.12, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+        sensor->addMeasurement(0.9, 0.12, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
 
         for (double t : {0.0, 0.1, 0.2})
             estimator.estimate(t);

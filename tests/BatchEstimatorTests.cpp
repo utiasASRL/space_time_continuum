@@ -48,7 +48,7 @@ namespace Spacetime
                 {
                     Eigen::Matrix4d tip = Eigen::Matrix4d::Identity();
                     tip(2, 3) = 1.05;
-                    sensor->addMeasurement(std::make_shared<Types::Measurement>(1.0, k * kPeriod, tip, covariance, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(1.0, k * kPeriod, tip, covariance, Eigen::MatrixXi::Ones(6, 1));
                 }
                 estimator.addSensor(sensor);
             }

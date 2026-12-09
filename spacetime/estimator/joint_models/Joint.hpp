@@ -130,8 +130,8 @@ namespace Spacetime::Joints
         std::shared_ptr<PriorA> priorA() const { return m_prior_a; }
         /// The prior of robot B.
         std::shared_ptr<PriorB> priorB() const { return m_prior_b; }
-        std::shared_ptr<Types::StatefulModelBase<>> priorModelA() const override { return m_prior_a; }
-        std::shared_ptr<Types::StatefulModelBase<>> priorModelB() const override { return m_prior_b; }
+        std::shared_ptr<Types::StatefulBase> priorModelA() const override { return m_prior_a; }
+        std::shared_ptr<Types::StatefulBase> priorModelB() const override { return m_prior_b; }
         std::shared_ptr<const Types::State> stateA() const override { return m_state_a; }
         std::shared_ptr<const Types::State> stateB() const override { return m_state_b; }
         double arclengthA() const override { return m_s_a; }

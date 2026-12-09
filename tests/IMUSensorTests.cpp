@@ -107,7 +107,7 @@ namespace Spacetime
     {
         auto prior = makeWNOAPrior();
         WNOAIMU imu(prior, 0.5);
-        imu.addMeasurement(std::make_shared<Types::Measurement>(0.5, 0.0, Eigen::MatrixXd::Zero(3, 1), Eigen::MatrixXd::Identity(3, 3)));
+        imu.addMeasurement(0.5, 0.0, Eigen::MatrixXd::Zero(3, 1), Eigen::MatrixXd::Identity(3, 3));
         Spacetime::Types::KeyManager km;
         gtsam::Values values;
         EXPECT_TRUE(step(*prior, imu, km, values, 0.0).empty());
@@ -138,8 +138,7 @@ namespace Spacetime
         estimator.addSensor(imu);
         estimator.addSensor(pose_sensor);
         for (int k = 0; k <= 10; k++)
-            pose_sensor->addMeasurement(std::make_shared<Types::Measurement>(
-                0.0, 0.1 * k, Pose().matrix(), Eigen::MatrixXd(Eigen::Matrix<double, 6, 6>::Identity() * 1e-6)));
+            pose_sensor->addMeasurement(0.0, 0.1 * k, Pose().matrix(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-6);
 
         // At rest the accelerometer reads -g (specific force), the gyro zero.
         for (int i = 0; i <= 100; i++)

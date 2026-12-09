@@ -170,9 +170,7 @@ namespace Spacetime
 
         estimator.estimate(0.0);
         // NOTE: Measurement takes (arclength, time, ...).
-        sensor->addMeasurement(std::make_shared<Types::Measurement>(
-            1.5, 0.1, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-4,
-            Eigen::MatrixXi::Ones(6, 1)));
+        sensor->addMeasurement(1.5, 0.1, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 1e-4, Eigen::MatrixXi::Ones(6, 1));
 
         testing::internal::CaptureStdout();
         estimator.estimate(0.1);

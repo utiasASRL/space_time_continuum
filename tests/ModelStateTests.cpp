@@ -36,7 +36,7 @@ namespace Spacetime
             return std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         }
 
-        /// A stateful model extending its state by one row per call, relying on StatefulModelBase's default outer factors and queries.
+        /// A stateful model extending its state by one row per call, relying on StatefulBase's default outer factors and queries.
         class RowModel : public Types::StatefulModelBase<StateType>
         {
         public:
@@ -75,7 +75,7 @@ namespace Spacetime
         EXPECT_EQ(model.state(), state);
 
         // The same state, untyped, through the common base sensors hold.
-        const Types::StatefulModelBase<> &base = model;
+        const Types::StatefulBase &base = model;
         EXPECT_EQ(base.state(), state);
     }
 
@@ -86,12 +86,12 @@ namespace Spacetime
 
     TEST(StatefulModelBase, Hierarchy)
     {
-        EXPECT_TRUE((std::derived_from<Types::StatefulModelBase<>, Types::Model>));
-        EXPECT_TRUE((std::derived_from<Types::StatefulModelBase<StateType>, Types::StatefulModelBase<>>));
+        EXPECT_TRUE((std::derived_from<Types::StatefulBase, Types::Model>));
+        EXPECT_TRUE((std::derived_from<Types::StatefulModelBase<StateType>, Types::StatefulBase>));
         EXPECT_TRUE((std::derived_from<PriorType, Types::StatefulModelBase<StateType>>));
-        EXPECT_TRUE((std::derived_from<Joints::EndEffector<Joints::EndEffectorNode<Pose>>, Types::StatefulModelBase<>>));
+        EXPECT_TRUE((std::derived_from<Joints::EndEffector<Joints::EndEffectorNode<Pose>>, Types::StatefulBase>));
         EXPECT_TRUE((std::derived_from<Sensors::SensorBase, Types::Model>));
-        EXPECT_FALSE((std::derived_from<Sensors::SensorBase, Types::StatefulModelBase<>>));
+        EXPECT_FALSE((std::derived_from<Sensors::SensorBase, Types::StatefulBase>));
         EXPECT_TRUE((std::derived_from<Actuators::ActuatorBase, Types::Model>));
 
         EXPECT_TRUE(Types::StatefulType<PriorType>);

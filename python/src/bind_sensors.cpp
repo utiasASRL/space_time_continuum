@@ -54,30 +54,6 @@ namespace SpacetimePython
                      py::arg("mask"));
         }
 
-        /// make(tag) with a null pointer tag of the values type of the first of the priors PriorT, Rest... that `prior` is.
-        template <typename PriorT, typename... Rest, typename Make>
-        py::object dispatchOnPrior(const pPrior &prior, const char *sensor, Make &&make)
-        {
-            if (std::dynamic_pointer_cast<PriorT>(prior))
-                return make(static_cast<typename PriorT::ValuesType *>(nullptr));
-            if constexpr (sizeof...(Rest) > 0)
-                return dispatchOnPrior<Rest...>(prior, sensor, std::forward<Make>(make));
-            else
-                throw py::type_error(std::string(sensor) + ": no built-in sensor for this prior (write a Python SensorBase subclass instead).");
-        }
-
-        /// make(typed) with `prior` cast to the first of the priors PriorT, Rest... that it is.
-        template <typename PriorT, typename... Rest, typename Make>
-        py::object dispatchOnPriorType(const pPrior &prior, const char *sensor, Make &&make)
-        {
-            if (auto typed = std::dynamic_pointer_cast<PriorT>(prior))
-                return make(typed);
-            if constexpr (sizeof...(Rest) > 0)
-                return dispatchOnPriorType<Rest...>(prior, sensor, std::forward<Make>(make));
-            else
-                throw py::type_error(std::string(sensor) + ": no built-in sensor for this prior (write a Python SensorBase subclass instead).");
-        }
-
         /// Binds a sensor's biasModel() accessor (None without a bias).
         template <typename Class>
         Class &defBiasModel(Class &cls)
@@ -196,59 +172,41 @@ namespace SpacetimePython
                           const gtsam::Rot3 &>(),
                  py::arg("noise_model"), py::arg("measured"), py::arg("mask"), py::arg("bias_weights"), py::arg("R_bs") = gtsam::Rot3());
 
-        // The factories: the sensor class for the prior's node values.
-        m.def(
-            "PoseSensor",
-            [](const pPrior &prior, const Covariance &covariance)
-            {
-                return dispatchOnPrior<WnoaPrior, WnovPrior, QuasiStaticPrior, EndEffectorPrior>(prior, "PoseSensor", [&](auto *tag)
-                                                                               { return py::cast(std::make_shared<PoseSensor<std::remove_pointer_t<decltype(tag)>>>(prior, covariance)); });
-            },
-            py::arg("prior_model"), py::arg("covariance") = py::none(),
-            "A pose sensor (6x6 covariance R in GTSAM [rot, trans] order weighting every measurement, or None for each measurement's own) on the robot (WNOA, WNOV, quasi-static) or end effector of `prior_model`; TypeError for another prior.");
-        m.def(
-            "StrainSensor",
-            [](const pPrior &prior, const Covariance &covariance)
-            {
-                return dispatchOnPrior<WnoaPrior, QuasiStaticPrior>(prior, "StrainSensor", [&](auto *tag)
-                                                  { return py::cast(std::make_shared<StrainSensor<std::remove_pointer_t<decltype(tag)>>>(prior, covariance)); });
-            },
-            py::arg("prior_model"), py::arg("covariance") = py::none(),
-            "A strain sensor (6x6 covariance R weighting every measurement, or None for each measurement's own) on the WNOA or quasi-static robot of `prior_model`; TypeError for another prior.");
-        m.def(
-            "GyroSensor",
-            [](const pPrior &prior, const GyroOptions &options, const Covariance &covariance)
-            {
-                return dispatchOnPrior<WnoaPrior, EndEffectorPrior>(prior, "GyroSensor", [&](auto *tag)
-                                                                    { return py::cast(std::make_shared<GyroSensor<std::remove_pointer_t<decltype(tag)>>>(prior, options, covariance)); });
-            },
-            py::arg("prior_model"), py::arg("options") = GyroOptions(), py::arg("covariance") = py::none(),
+        // The factories: the sensor class for the prior (its node values), one overload per prior.
+        constexpr const char *unsupported = "no built-in sensor for this prior (write a Python SensorBase subclass instead).";
+        defPriorFactory<SensorBase>(
+            m, "PoseSensor", PriorList<WnoaPrior, WnovPrior, QuasiStaticPrior, EndEffectorPrior>{}, FactoryArgs<const Covariance &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, const Covariance &covariance)
+            { return std::make_shared<PoseSensor<typename P::ValuesType>>(prior, covariance); },
+            "A pose sensor (6x6 covariance R in GTSAM [rot, trans] order weighting every measurement, or None for each measurement's own) on the robot (WNOA, WNOV, quasi-static) or end effector of `prior_model`; TypeError for another prior.",
+            unsupported, py::arg("prior_model"), py::arg("covariance") = py::none());
+        defPriorFactory<SensorBase>(
+            m, "StrainSensor", PriorList<WnoaPrior, QuasiStaticPrior>{}, FactoryArgs<const Covariance &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, const Covariance &covariance)
+            { return std::make_shared<StrainSensor<typename P::ValuesType>>(prior, covariance); },
+            "A strain sensor (6x6 covariance R weighting every measurement, or None for each measurement's own) on the WNOA or quasi-static robot of `prior_model`; TypeError for another prior.",
+            unsupported, py::arg("prior_model"), py::arg("covariance") = py::none());
+        defPriorFactory<SensorBase>(
+            m, "GyroSensor", PriorList<WnoaPrior, EndEffectorPrior>{}, FactoryArgs<const GyroOptions &, const Covariance &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, const GyroOptions &options, const Covariance &covariance)
+            { return std::make_shared<GyroSensor<typename P::ValuesType>>(prior, options, covariance); },
             "An angular velocity sensor (3x1 measurements [rad/s], sensor frame; 3x3 covariance R, or None for each measurement's own) on the WNOA robot or end effector of `prior_model`, estimating a bias "
-            "if options.estimate_bias; TypeError for another prior.");
-        m.def(
-            "AccelerometerSensor",
-            [](const pPrior &prior, double arclength, const AccelerometerOptions &options, const Covariance &covariance)
-            {
-                return dispatchOnPriorType<WnoaPrior, EndEffectorPrior>(prior, "AccelerometerSensor", [&](auto typed)
-                                                                        {
-                    using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<AccelerometerSensor<PriorT>>(typed, arclength, options, covariance)); });
-            },
-            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = AccelerometerOptions(), py::arg("covariance") = py::none(),
+            "if options.estimate_bias; TypeError for another prior.",
+            unsupported, py::arg("prior_model"), py::arg("options") = GyroOptions(), py::arg("covariance") = py::none());
+        defPriorFactory<SensorBase>(
+            m, "AccelerometerSensor", PriorList<WnoaPrior, EndEffectorPrior>{}, FactoryArgs<double, const AccelerometerOptions &, const Covariance &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, double arclength, const AccelerometerOptions &options, const Covariance &covariance)
+            { return std::make_shared<AccelerometerSensor<P>>(prior, arclength, options, covariance); },
             "An accelerometer (3x1 specific-force samples [m/s^2], sensor frame; 3x3 covariance R, or None for each sample's own) at `arclength` on the WNOA robot or end effector of `prior_model`; "
-            "TypeError for another prior, ValueError for an arclength outside the robot.");
-        m.def(
-            "IMUSensor",
-            [](const pPrior &prior, double arclength, const IMUOptions &options, const Covariance &covariance)
-            {
-                return dispatchOnPriorType<WnoaPrior, EndEffectorPrior>(prior, "IMUSensor", [&](auto typed)
-                                                                        {
-                    using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<IMUSensor<PriorT>>(typed, arclength, options, covariance)); });
-            },
-            py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions(), py::arg("covariance") = py::none(),
+            "TypeError for another prior, ValueError for an arclength outside the robot.",
+            unsupported, py::arg("prior_model"), py::arg("arclength"), py::arg("options") = AccelerometerOptions(), py::arg("covariance") = py::none());
+        defPriorFactory<SensorBase>(
+            m, "IMUSensor", PriorList<WnoaPrior, EndEffectorPrior>{}, FactoryArgs<double, const IMUOptions &, const Covariance &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, double arclength, const IMUOptions &options, const Covariance &covariance)
+            { return std::make_shared<IMUSensor<P>>(prior, arclength, options, covariance); },
             "An IMU (6x1 [angular velocity; specific force] measurements, sensor frame; 6x6 covariance R, or None for each measurement's own) at `arclength` on the WNOA robot or end effector of "
             "`prior_model`, wrapping a gyroscope and an accelerometer (both estimating a bias by default); TypeError for another prior, "
-            "ValueError for an arclength outside the robot.");
+            "ValueError for an arclength outside the robot.",
+            unsupported, py::arg("prior_model"), py::arg("arclength"), py::arg("options") = IMUOptions(), py::arg("covariance") = py::none());
     }
 } // namespace SpacetimePython

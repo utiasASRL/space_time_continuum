@@ -38,7 +38,7 @@ def main(window=False):
     ### Sensor data filling (possibly asynchronous)
     data = np.eye(4)
     data[1, 3] = 0.2
-    sensor.addMeasurement(types.Measurement(arclength=1.0, time=0.0, value=data))  # no covariance: the sensor's
+    sensor.addMeasurement(arclength=1.0, time=0.0, value=data)  # no covariance: the sensor's
 
     ### Actuator construction
     actuator = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
@@ -46,7 +46,7 @@ def main(window=False):
 
     ### Actuator data filling (possibly asynchronous)
     data = 1.1  # Tendon length
-    actuator.addMeasurement(types.Measurement(time=0.0, value=data, covariance=1.0))
+    actuator.addMeasurement(time=0.0, value=data, covariance=1.0)
 
     session = Session()
     if window:

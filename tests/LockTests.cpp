@@ -64,8 +64,7 @@ namespace Spacetime
                 const Matrix6 R = Matrix6::Identity() * 1e-4;
                 auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
                 for (int k = 0; k < rows; k++)
-                    sensor->addMeasurement(std::make_shared<Types::Measurement>(
-                        1.0, 0.1 * k, (kBase * Pose(gtsam::Rot3(), gtsam::Point3(0, 0, 1.02))).matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(1.0, 0.1 * k, (kBase * Pose(gtsam::Rot3(), gtsam::Point3(0, 0, 1.02))).matrix(), R, Eigen::MatrixXi::Ones(6, 1));
                 estimator->addSensor(sensor);
                 for (int k = 0; k < rows; k++)
                     estimator->estimate(0.1 * k);

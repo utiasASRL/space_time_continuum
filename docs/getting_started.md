@@ -30,8 +30,7 @@ prior->state()->lock("pose", 0.0, Pose());
 Eigen::MatrixXd R = Eigen::MatrixXd::Identity(6, 6) * 1e-6;
 auto sensor = std::make_shared<Spacetime::Sensors::PoseSensor<Prior::ValuesType>>(prior, R);
 const Pose measured_tip = /* e.g. from your tracker */ Pose();
-sensor->addMeasurement(std::make_shared<Spacetime::Types::Measurement>(
-    /*arclength*/ 0.4, /*time*/ 0.5, measured_tip.matrix())); // or with a covariance of its own (sensor built without R)
+sensor->addMeasurement(/*arclength*/ 0.4, /*time*/ 0.5, measured_tip.matrix()); // or with a covariance of its own (sensor built without R)
 
 Spacetime::EstimatorOptions options;
 options.smootherLag = Spacetime::Estimator::BATCH_LAG;               // batch; see "When to Use Each Solver" in the README
@@ -233,7 +232,7 @@ estimator.addPrior(prior)
 
 tendon = actuators.KinematicTendon(prior, radius=0.01, angle=0.0, termination=1.0, discretization=0.2)
 # or through disks at chosen arclengths: actuators.KinematicTendon(prior, radius=0.01, angle=0.0, arclengths=[0.0, 0.3, 0.8, 1.0])
-tendon.addMeasurement(types.Measurement(time=0.0, value=1.1, covariance=1.0))  # a tendon length
+tendon.addMeasurement(time=0.0, value=1.1, covariance=1.0)  # a tendon length
 # or give the tendon its variance once: actuators.KinematicTendon(prior, ..., covariance=1.0), then Measurement(time=0.0, value=1.1)
 estimator.addActuator(tendon)
 

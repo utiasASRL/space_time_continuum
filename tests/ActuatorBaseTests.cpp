@@ -181,9 +181,9 @@ namespace Spacetime
         Spacetime::Types::KeyManager km;
         gtsam::Values values, new_values;
         // A covariance of the wrong size, then a value of the wrong size.
-        actuator.addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.0, kInput, Eigen::Matrix3d::Identity()));
+        actuator.addMeasurement(0.0, 0.0, kInput, Eigen::Matrix3d::Identity());
         EXPECT_THROW(actuator.extendState(km, 0.1, values, new_values), std::invalid_argument);
-        actuator.addMeasurement(std::make_shared<Types::Measurement>(0.0, 0.0, Eigen::Vector3d::Ones(), Eigen::Matrix3d::Identity()));
+        actuator.addMeasurement(0.0, 0.0, Eigen::Vector3d::Ones(), Eigen::Matrix3d::Identity());
         EXPECT_THROW(actuator.extendState(km, 0.1, values, new_values), std::invalid_argument);
         EXPECT_TRUE(new_values.empty());
     }
@@ -239,7 +239,7 @@ namespace Spacetime
         ASSERT_TRUE(node00 && node01 && node10 && node11);
         auto interpolator = InterpolatorType(Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity(),
                                              Eigen::Matrix<double, 6, 6>::Identity(), Eigen::Matrix<double, 6, 6>::Identity());
-        const auto inner = Types::StatefulModelBase<>::singlePointFactor(actuator.getFactors(*makeInput(0.05), input_key).at(0));
+        const auto inner = Types::StatefulBase::singlePointFactor(actuator.getFactors(*makeInput(0.05), input_key).at(0));
         ContinuumRobots::InterpolationFactor<InterpolatorType> factor(inner,
                                                              interpolator, 0.05, 0.5, node00, node01, node10, node11, true);
         // The pass-through input is one of the factor's own keys.

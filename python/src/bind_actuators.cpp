@@ -57,18 +57,6 @@ namespace SpacetimePython
                 .def("predictedLength", &Tendon::predictedLength, py::arg("poses"), "The tendon length traced by `poses` (gtsam.Pose3), one per routing disk.")
                 .def_static("diskPoseKey", &Tendon::diskPoseKey, py::arg("disk"), "The inner key of routing disk `disk`'s pose in getFactors' factor (the interpolated pose at point `disk`).");
         }
-
-        /// make(tag) with a null pointer tag of the first of the priors PriorT, Rest... that `prior` is.
-        template <typename PriorT, typename... Rest, typename Make>
-        py::object dispatchOnPrior(const pStateful &prior, const char *actuator, Make &&make)
-        {
-            if (auto typed = std::dynamic_pointer_cast<PriorT>(prior))
-                return make(typed);
-            if constexpr (sizeof...(Rest) > 0)
-                return dispatchOnPrior<Rest...>(prior, actuator, std::forward<Make>(make));
-            else
-                throw py::type_error(std::string(actuator) + ": no built-in actuator for this prior (write a Python ActuatorBase subclass instead).");
-        }
     } // namespace
 
     void bindActuators(py::module_ &m)
@@ -85,35 +73,26 @@ namespace SpacetimePython
                         { return TendonLengthFactor::pathLength(poses, offset); },
                         py::arg("poses"), py::arg("offset"), "The length of the straight-line path through `offset` carried by every pose.");
 
-        m.def(
-            "KinematicTendon",
-            [](const pStateful &prior, double radius, double angle, double termination, double discretization, const py::object &covariance)
-            {
-                const auto R = covarianceArg(covariance);
-                return dispatchOnPrior<WnoaPrior, WnovPrior, QuasiStaticPrior>(prior, "KinematicTendon", [&](auto typed)
-                                                                               {
-                    using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<KinematicTendon<PriorT>>(typed, radius, angle, termination, discretization, R)); });
-            },
-            py::arg("prior"), py::arg("radius"), py::arg("angle"), py::arg("termination"), py::arg("discretization"), py::arg("covariance") = py::none(),
+        // The factory: the tendon class for the prior, one overload per prior (and routing).
+        constexpr const char *unsupported = "no built-in actuator for this prior (write a Python ActuatorBase subclass instead).";
+        using Robots = PriorList<WnoaPrior, WnovPrior, QuasiStaticPrior>;
+        defPriorFactory<ActuatorBase>(
+            m, "KinematicTendon", Robots{}, FactoryArgs<double, double, double, double, const py::object &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, double radius, double angle, double termination, double discretization, const py::object &covariance)
+            { return std::make_shared<KinematicTendon<P>>(prior, radius, angle, termination, discretization, covarianceArg(covariance)); },
             "A single tendon routed along the robot (WNOA, WNOV or quasi-static) of `prior`, whose measurements are tendon lengths: "
             "each adds a tendon-length variable compared with the straight-line path through the routing disks traced by the "
             "state estimate. The disks sit at arclengths 0, discretization, 2 discretization, ... up to `termination` (always the "
             "last disk), each `radius` [m] from the backbone (body x) at `angle` [rad] from body y towards z. Raises TypeError for "
             "another prior, ValueError for an invalid radius, termination (past the robot) or discretization. `covariance`: the variance [m^2] "
-            "(a number or 1 x 1) of every tendon-length measurement, in place of each measurement's own; None uses each measurement's.");
-        m.def(
-            "KinematicTendon",
-            [](const pStateful &prior, double radius, double angle, const std::vector<double> &arclengths, const py::object &covariance)
-            {
-                const auto R = covarianceArg(covariance);
-                return dispatchOnPrior<WnoaPrior, WnovPrior, QuasiStaticPrior>(prior, "KinematicTendon", [&](auto typed)
-                                                                               {
-                    using PriorT = typename decltype(typed)::element_type;
-                    return py::cast(std::make_shared<KinematicTendon<PriorT>>(typed, radius, angle, arclengths, R)); });
-            },
-            py::arg("prior"), py::arg("radius"), py::arg("angle"), py::arg("arclengths"), py::arg("covariance") = py::none(),
+            "(a number or 1 x 1) of every tendon-length measurement, in place of each measurement's own; None uses each measurement's.",
+            unsupported, py::arg("prior"), py::arg("radius"), py::arg("angle"), py::arg("termination"), py::arg("discretization"), py::arg("covariance") = py::none());
+        defPriorFactory<ActuatorBase>(
+            m, "KinematicTendon", Robots{}, FactoryArgs<double, double, const std::vector<double> &, const py::object &>{},
+            []<typename P>(const std::shared_ptr<P> &prior, double radius, double angle, const std::vector<double> &arclengths, const py::object &covariance)
+            { return std::make_shared<KinematicTendon<P>>(prior, radius, angle, arclengths, covarianceArg(covariance)); },
             "A single tendon routed through disks at the given `arclengths` [m] (at least two, strictly ascending, within the robot; "
-            "the tendon ends at the last one), each `radius` [m] from the backbone at `angle` [rad]. Otherwise as the overload above.");
+            "the tendon ends at the last one), each `radius` [m] from the backbone at `angle` [rad]. Otherwise as the overload with a discretization.",
+            unsupported, py::arg("prior"), py::arg("radius"), py::arg("angle"), py::arg("arclengths"), py::arg("covariance") = py::none());
     }
 } // namespace SpacetimePython

@@ -52,7 +52,7 @@ namespace Spacetime::ContinuumRobots::WNOV
 
             void measure(double time, double arclength, const Pose &pose)
             {
-                sensor->addMeasurement(std::make_shared<Types::Measurement>(arclength, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1)));
+                sensor->addMeasurement(arclength, time, pose.matrix(), R, Eigen::MatrixXi::Ones(6, 1));
             }
 
             Pose poseAt(unsigned int row, unsigned int n) const

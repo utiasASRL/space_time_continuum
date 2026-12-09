@@ -19,7 +19,7 @@ namespace Spacetime::Types
      * @class NearestNodeFactor
      * @brief Evaluates an inner factor, built on a node type's well-known "interpolated" keys
      *        (see Types::InterpolatedKeyMap), directly on one estimated node, i.e. an off-node
-     *        query snapped to the nearest node (see StatefulModelBase::getOuterFactor's default).
+     *        query snapped to the nearest node (see StatefulBase::getOuterFactor's default).
      *
      * Snapping is the identity map from the node to the "interpolated" one, so the inner
      * factor's error and Jacobian blocks are this factor's own, key for key, and no conditional

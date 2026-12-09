@@ -507,8 +507,7 @@ namespace Spacetime
                 sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(a.prior);
                 const Pose measured = a.nominal(kLength / 2) * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.03, 0));
                 for (int k = 0; k < ticks; k++)
-                    sensor->addMeasurement(std::make_shared<Types::Measurement>(kLength / 2, k * kPeriod, measured.matrix(), covariance,
-                                                                                    Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(kLength / 2, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
                 estimator.addSensor(sensor);
             }
 
@@ -573,8 +572,7 @@ namespace Spacetime
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(a.prior);
         const Pose measured = a.nominal(kLength / 2) * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.03, 0));
         for (int k = 0; k < ticks; k++)
-            sensor->addMeasurement(std::make_shared<Types::Measurement>(kLength / 2, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6,
-                                                                            Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(kLength / 2, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6, Eigen::MatrixXi::Ones(6, 1));
         estimator.addSensor(sensor);
         for (int k = 0; k < ticks; k++)
             estimator.estimate(k * kPeriod);
