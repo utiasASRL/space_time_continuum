@@ -59,20 +59,31 @@ namespace Spacetime::Visualization::Default
     {
     public:
         /**
-         * @param options     Display options; `options.online` fixes the playback mode.
+         * @param options     Display options.
          * @param output_path Root folder for recorded screenshots and videos (written under `<output_path>/screenshots/` and `<output_path>/videos/`); empty means the working directory.
          * @param window      Whether the window is on the screen (shown by show()) or offscreen.
+         * @param run         The run shown (see Scene's constructor): its playback mode, period and
+         *                    estimator window. VisualizerHost passes the session's (see
+         *                    Interface::ViewerBase::setRunInfo).
          */
-        Visualizer(VisualizerOptions options = VisualizerOptions(), std::string output_path = "", WindowMode window = WindowMode::OnScreen);
+        Visualizer(VisualizerOptions options = VisualizerOptions(), std::string output_path = "", WindowMode window = WindowMode::OnScreen,
+                   RunInfo run = RunInfo());
 
         /**
          * @brief As Visualizer(options, output_path, window), drawing `estimator`'s models (see
-         *        Scene::addModelViews): those added before this call. Its estimator_window is
-         *        filled in from a sliding-window estimator's lag when left at -1.
+         *        addEstimatorViews): those added before this call. For the run shown, see
+         *        Interface::runInfo(estimator, period, real_time).
          */
         explicit Visualizer(Estimator &estimator, VisualizerOptions options = VisualizerOptions(), std::string output_path = "",
-                            WindowMode window = WindowMode::OnScreen);
+                            WindowMode window = WindowMode::OnScreen, RunInfo run = RunInfo());
         ~Visualizer() override;
+
+        /**
+         * @brief Adds the views of `estimator`'s models (Scene::addModelViews) and the runtime bar
+         *        of its phase timings (Default::RuntimeWidget, toggled with the diagnostics, H): what
+         *        a window built from an estimator draws.
+         */
+        void addEstimatorViews(Estimator &estimator);
 
         /// Shows `message` in the top-centre label until replaced or hideMessage() is called.
         void sendMessage(const std::string &message);
@@ -158,15 +169,15 @@ namespace Spacetime::Visualization::Default
         std::filesystem::path videosFolder() const;
         /// Writes grabFrame() as a PNG to `file_path`, creating its parent folders if needed.
         void writeFrame(const std::filesystem::path &file_path);
-        /// Left/right arrows (offline only): steps to the adjacent estimation tick in `direction` (see PlaybackController::stepTick), or by max(0.01 s, 1% of the range) if VisualizerOptions::estimation_period is unknown, then renders. Ignored while exporting a video.
+        /// Left/right arrows (offline only): steps to the adjacent estimation tick in `direction` (see PlaybackController::stepTick), or by max(0.01 s, 1% of the range) if the run's period (RunInfo::period) is unknown, then renders. Ignored while exporting a video.
         void stepTime(int direction);
         /// X: saves one screenshot (see screenshot()); a failure is logged and shown instead of thrown.
         void takeScreenshot();
 
         /**
          * @brief V (offline only): pauses playback and renders every estimation tick (range
-         *        start + k * estimation_period, up to the range end) into
-         *        `<videosFolder()>/video_<index>.mp4` at 1 / estimation_period fps, so it plays
+         *        start + k * period, up to the range end) into
+         *        `<videosFolder()>/video_<index>.mp4` at 1 / period fps, so it plays
          *        in real time, a few frames per timer tick. Shows a message, and records
          *        nothing, if the period is unknown or the encoder cannot start.
          */

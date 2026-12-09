@@ -113,6 +113,24 @@ namespace Spacetime::Visualization::Default
         EXPECT_TRUE(context.sensor_views.count(models.end_effector->endEffectorPrior().get()));
     }
 
+    // The robot views the registry drew are found by prior, e.g. to attach a mesh in a host's build function.
+    TEST_F(ModelViewsTest, RobotViewFindsTheViewDrawnForAPrior)
+    {
+        Models models;
+        Estimator estimator(Testing::estimatorOptions(Estimator::BATCH_LAG));
+        models.addTo(estimator);
+        Visualizer visualizer(estimator, VisualizerOptions(), "", WindowMode::Offscreen);
+        const auto view_a = robotView(visualizer, *models.a);
+        ASSERT_NE(view_a, nullptr);
+        EXPECT_EQ(view_a->state(), models.a->state());
+        EXPECT_NE(robotView(visualizer, *models.b), nullptr);
+
+        WnoaPrior undrawn(0.2, 3);
+        EXPECT_THROW(robotView(visualizer, undrawn), std::invalid_argument);
+        Visualizer empty(VisualizerOptions(), "", WindowMode::Offscreen);
+        EXPECT_THROW(robotView(empty, *models.a), std::invalid_argument);
+    }
+
     TEST_F(ModelViewsTest, SkipsModelsDrawnAlready)
     {
         Models models;
@@ -133,8 +151,9 @@ namespace Spacetime::Visualization::Default
         Models models;
         Estimator estimator(Testing::estimatorOptions(1.0));
         models.addTo(estimator);
-        Visualizer visualizer(estimator, VisualizerOptions(), "", WindowMode::Offscreen);
-        EXPECT_DOUBLE_EQ(visualizer.options().estimator_window, 1.0); // filled in from the lag
+        Visualizer visualizer(estimator, VisualizerOptions(), "", WindowMode::Offscreen, Interface::runInfo(estimator, 0.1, false));
+        EXPECT_DOUBLE_EQ(visualizer.runInfo().estimator_window, 1.0); // the run's window is the estimator's lag
+        EXPECT_DOUBLE_EQ(visualizer.runInfo().period, 0.1);
     }
 
     TEST_F(ModelViewsTest, HostBuiltFromAnEstimatorDrawsTheModelsAddedBeforeItOpens)
@@ -144,7 +163,7 @@ namespace Spacetime::Visualization::Default
         Models models;
         models.addTo(estimator); // after the host is built
         const int markers_before = markers_drawn;
-        host.setEstimationPeriod(0.1);
+        host.setRunInfo(Interface::runInfo(estimator, 0.1, false));
         host.open(estimator, nullptr);
         EXPECT_EQ(markers_drawn, markers_before + 1);
         host.requestClose();
@@ -167,11 +186,11 @@ namespace Spacetime::Visualization::Default
             EXPECT_THROW(renderer.open(estimator, nullptr), std::invalid_argument);
         }
         VideoRenderer renderer(estimator, VisualizerOptions(), video);
-        renderer.setEstimationPeriod(0.1);
+        renderer.setRunInfo(Interface::runInfo(estimator, 0.1, false));
         const int markers_before = markers_drawn;
         renderer.open(estimator, nullptr);
         EXPECT_EQ(markers_drawn, markers_before + 1);
-        EXPECT_DOUBLE_EQ(renderer.options().estimation_period, 0.1);
+        EXPECT_DOUBLE_EQ(renderer.runInfo().period, 0.1);
         renderer.requestClose();
     }
 } // namespace Spacetime::Visualization::Default

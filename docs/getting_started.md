@@ -77,7 +77,7 @@ struct CustomNode : WNOA::Node<gtsam::Pose3>
 auto prior = std::make_shared<WNOA::Prior<CustomNode>>(0.4, 5); // also ContinuumRobots::WNOAModel<CustomNode>
 ```
 
-Add the factors on the extra variables with a model of your own, or with a prior derived from `WNOA::Prior<CustomNode>` that overrides `extendState`. With METIS ordering (the batch solve's default), link them to the node's own variables: GTSAM's METIS crashes on variables no factor links to the rest of the graph. Otherwise order with COLAMD. `tests/CustomNodeTests.cpp` is a complete example. The visualizer draws such a robot after `Spacetime::Visualization::Default::ModelViewRegistry::addRobot<WNOA::Prior<CustomNode>>()`. Custom node types are C++ only: Python binds the stock nodes.
+Add the factors on the extra variables with a model of your own, or with a prior derived from `WNOA::Prior<CustomNode>` that overrides `nodeFactors` (one of its factor hooks, see [the tutorials](tutorials.md#extension-points-used-by-the-tutorials)). Every extra variable needs factors that make it observable. A graph whose extra variables are linked only to each other is fine: the batch solve orders it with COLAMD, as GTSAM's METIS cannot. `tests/CustomNodeTests.cpp` and `examples/tutorials/tutorial12.cpp` are complete examples. The visualizer draws such a robot after `Spacetime::Visualization::Default::ModelViewRegistry::addRobot<WNOA::Prior<CustomNode>>()`. Custom node types are C++ only: Python binds the stock nodes.
 
 Priors, estimator options and sensor data can also be loaded from JSON configuration files with `Utilities::ConfigLoader` (`spacetime/estimator/utilities/ConfigLoader.hpp`) and replayed from CSV files with `Interface::Standalone::FileDataloader`. The [paper reproduction](../papers/a-stochastic-framework-for-continuous-time-estimation-of-continuum-robots/README.md) is set up this way.
 
@@ -95,7 +95,7 @@ The interface layer (`spacetime/interface/`) defines what every interface builds
 
 The estimator is always the highest-priority spacetime thread. It raises itself where the OS allows that without privileges (`prioritizeEstimatorThread`, on macOS and Windows), and every other spacetime thread lowers itself (`lowerCurrentThreadPriority`).
 
-**Running a visualizer.** A session runs a viewer (any `Interface::ViewerBase`, e.g. the default visualizer's `VisualizerHost`) with `session.start(estimator, viewer)` and `session.join()`. `join()` shows the viewer until it is closed, and closing it stops the session. An online viewer runs while the estimator does. An offline one replays the run once estimation has ended. Call `session.joinEstimation()` first to report results before the replay. The viewer is opened before estimation starts and runs on the thread that calls `start()` and `join()`. Where its GUI thread runs depends on `Visualization::Default::HostMode`:
+**Running a visualizer.** A session runs a viewer (any `Interface::ViewerBase`, e.g. the default visualizer's `VisualizerHost`) with `session.start(estimator, viewer)` and `session.join()`. `join()` shows the viewer until it is closed, and closing it stops the session. The viewer follows the session's `SessionOptions::real_time`, the one place a run's mode is declared: in real time it plays back live while the estimator runs, and otherwise it replays the run once estimation has ended. Call `session.joinEstimation()` first to report results before the replay. The viewer is opened before estimation starts and runs on the thread that calls `start()` and `join()`. Where its GUI thread runs depends on `Visualization::Default::HostMode`:
 
 - `WorkerThread` (the default on Linux): a thread of the host's own, lowered for good.
 - `CallingThread` (the default on macOS and Windows): the control thread. It is lowered only while the window is shown, when the estimator thread already exists, and restored afterwards. macOS only allows a GUI on the process's main thread, so there `start()` and `join()` must be called from the main thread. On Linux an unprivileged thread cannot raise its priority back, which is why Linux uses `WorkerThread`.
@@ -147,7 +147,9 @@ What runs:
 
 The default visualizer is a VTK 3D view running on its own low-priority thread. It draws the robot backbones, node frames, covariance ellipsoids, STL meshes, joints, end effectors and pose sensors. Around the view are a diagnostics overlay, a timeline (highlighting the sliding window, if any), a runtime bar (solve, graph construction and covariance timings), and an optional plot panel of the state with ±3σ bounds and ground truth, against time or arclength.
 
-`Spacetime::Visualizer` (`Visualization::Default::VisualizerHost`, Python: `spacetime.Visualizer`) is the window a session runs. Built from an estimator (`Visualizer(estimator)`), it draws the estimator's models when the session opens it: the robots (WNOA, WNOV and quasi-static priors), end effectors, joints and pose sensors. `Visualization::Default::ModelViewRegistry` decides what each model is drawn as. Register a builder for a model type of your own with `ModelViewRegistry::add<ModelT>(pass, fn)`, or a robot view for another prior with `addRobot<PriorT>()`. In C++, a `VisualizerHost` built without an estimator draws what its `build` function adds. A Python `Visualizer(options)` draws what is added to it (`addPrior`, `addJoint`, `addEndEffector`). Both draw anything added on top of the estimator's models, e.g. an STL mesh (`addPrior` then `addSTL`). `VisualizerOptions` default to the values below, and the session fills in `estimation_period` (its period) and `estimator_window` (a sliding-window estimator's lag) when they are left unset.
+`Spacetime::Visualizer` (`Visualization::Default::VisualizerHost`, Python: `spacetime.Visualizer`) is the window a session runs. Built from an estimator (`Visualizer(estimator)`), it draws the estimator's models when the session opens it: the robots (WNOA, WNOV and quasi-static priors), end effectors, joints and pose sensors. `Visualization::Default::ModelViewRegistry` decides what each model is drawn as. Register a builder for a model type of your own with `ModelViewRegistry::add<ModelT>(pass, fn)`, or a robot view for another prior with `addRobot<PriorT>()`. In C++, a `VisualizerHost` built without an estimator draws what its `build` function adds. A Python `Visualizer(options)` draws what is added to it (`addPrior`, `addJoint`, `addEndEffector`). Both draw anything added on top of the estimator's models. In C++ the `build` function finds a robot's view with `Default::robotView(scene, *prior)`, e.g. to attach an STL mesh at an arclength (`ContinuumRobot::addSTL(path, arclength, MeshOptions)`) or plot it (`Default::PlotWidget`); in Python, register the robot (`addPrior`) before what attaches to it (`addSTL(prior, path, arclength, MeshOptions)`, `addPlotWidget`). A mesh can also stand in the scene on its own (`Default::SceneMesh(path, MeshOptions)`, Python: `addSTL(path, MeshOptions)`), its `MeshOptions::offset` then its pose in the world. `VisualizerHost::sendMessage` shows a message in the window, from any thread. The viewer takes the run's period, mode (real time or not) and sliding-window length from the session (`ViewerBase::setRunInfo`, called by `session.start`); none of them is a visualizer option. [Tutorial 5](tutorials.md) shows all of this.
+
+Without a configured camera (`VisualizerOptions::cameras`), the window looks from (0.1, -1, 0.3) at (0, 0, 0.1), the defaults of `CameraOptions`, and R fits that view to the scene.
 
 Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualization::Default::GroundPlane(normal, position, size)` (position is the plane's centre, size the side of the square), call `Visualizer.addGroundPlane(visualizer.GroundPlaneOptions(...))` in Python, or set `visualizer.ground_plane` in a config and read it with `ConfigLoader::loadGroundPlaneOptions()`.
 
@@ -163,7 +165,7 @@ Nothing draws a ground plane by default. To get one, add a `Spacetime::Visualiza
 | X | Save a screenshot to `<output>/screenshots/` |
 | V | Record an mp4 of every tick to `<output>/videos/` (offline; needs ffmpeg) |
 | H, Y | Toggle the panels, the timeline |
-| `[` / `]`, T, C, A, G | Per robot: spatial interpolation points, temporal interpolation, covariance, node frames, meshes |
+| `[` / `]`, T, C, A, G | Per robot: spatial interpolation points (3 by default), temporal interpolation, covariance (shown by default when the estimator computes it), node frames, meshes |
 | M, J / K | Plot panel: switch mode, pick the node (or click a frame) |
 | P | Toggle the ground plane (if one was added) |
 | Q | Quit |
@@ -181,7 +183,7 @@ session.start(estimator, video)
 session.join()                                                  # estimates, then writes run.mp4
 ```
 
-`visualizer.VideoRenderer(options, path)` draws only what is added to it, and needs `options.estimation_period`.
+`visualizer.VideoRenderer(options, path)` draws only what is added to it. A renderer replays a finished run, so it refuses a real-time session.
 
 Without a configured camera (`options.cameras`), the camera looks at the scene from the front and slightly above, and is fitted to everything the run shows. Each frame draws the estimate as it was at that tick, so a fixed-lag run is drawn throughout, not only within its last window. In C++, views you build yourself get this by binding `scene.snapshotSource(estimator)` (e.g. `ContinuumRobot::bindSnapshotSource`) instead of `estimator.getSnapshot()`. The demos take `--video <file>` to do the same. `ci/colab_test.ipynb` shows a video inline in a notebook with `IPython.display.Video(path, embed=True)`.
 
@@ -273,6 +275,8 @@ sensor = MyPoseSensor(prior, covariance=np.eye(6) * 1e-4)  # or MyPoseSensor(pri
 ```
 
 ## Demos
+
+For shorter examples, one idea each, see the [Tutorials](tutorials.md) (`examples/tutorials/tutorialN.cpp`, `python/examples/tutorials/tutorialN.py`), built into `build/examples/` with the demos.
 
 The C++ demos are built into `build/examples/` along with the standalone interface. Each runs a batch estimate, prints how well every joint holds, and replays the result in the visualizer. `--headless` skips the visualizer, and `--output <dir>` writes the estimate to `<dir>` (used by the Python regression test).
 

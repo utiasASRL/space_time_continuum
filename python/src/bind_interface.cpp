@@ -28,10 +28,10 @@ namespace SpacetimePython
                 py::gil_scoped_acquire gil;
                 PYBIND11_OVERRIDE_PURE(void, ViewerBase, open, estimator, std::move(on_closed));
             }
-            void setEstimationPeriod(double period) override
+            void setRunInfo(const Spacetime::Interface::RunInfo &run) override
             {
                 py::gil_scoped_acquire gil;
-                PYBIND11_OVERRIDE(void, ViewerBase, setEstimationPeriod, period);
+                PYBIND11_OVERRIDE(void, ViewerBase, setRunInfo, run);
             }
             bool isOnline() const override
             {
@@ -65,9 +65,31 @@ namespace SpacetimePython
         py::class_<SessionOptions>(m, "SessionOptions", "What every interface's Session is constructed with.")
             .def(py::init<>())
             .def_readwrite("start_time", &SessionOptions::start_time, "Time of the first estimate [s].")
-            .def_readwrite("end_time", &SessionOptions::end_time, "Time to stop estimating at [s]. Negative: until the data ends (unbounded for live data).")
-            .def_readwrite("period", &SessionOptions::period, "Between estimates, and so between node rows [s].")
-            .def_readwrite("real_time", &SessionOptions::real_time, "Paced by the wall clock, or as fast as possible (deterministic).");
+            .def_readonly_static("UNTIL_STOPPED", &SessionOptions::UNTIL_STOPPED,
+                                 "An end_time that never comes (infinity): estimate until the session is stopped (requestStop(), or "
+                                 "closing its viewer), e.g. while another thread feeds live measurements.")
+            .def_readwrite("end_time", &SessionOptions::end_time,
+                           "Time to stop estimating at [s]. Negative: until the data ends (unbounded for live data). UNTIL_STOPPED: until stopped.")
+            .def_readwrite("real_time", &SessionOptions::real_time,
+                           "Paced by the wall clock, or as fast as possible (deterministic). The one place a run's mode is set: the "
+                           "session's viewer follows it, playing back live in real time and replaying the finished run otherwise.")
+            .def_readwrite("period", &SessionOptions::period, "Between estimates, and so between node rows [s].");
+
+        using Spacetime::Interface::RunInfo;
+        py::class_<RunInfo>(m, "RunInfo",
+                            "What a session tells its viewer about the run before opening it (ViewerBase.setRunInfo), derived from "
+                            "the session's options and the estimator, so nothing here is set on the viewer by hand.")
+            .def(py::init<>())
+            .def(py::init([](double period, bool real_time, double estimator_window)
+                          { return RunInfo{period, real_time, estimator_window}; }),
+                 py::arg("period") = -1.0, py::arg("real_time") = false, py::arg("estimator_window") = -1.0)
+            .def_readwrite("period", &RunInfo::period,
+                           "Time between estimates [s] (SessionOptions.period): offline, the viewer steps between ticks and records one "
+                           "video frame per tick. <= 0: unknown.")
+            .def_readwrite("real_time", &RunInfo::real_time,
+                           "Whether the session runs in real time (SessionOptions.real_time; always for ROS2): live playback, else a replay.")
+            .def_readwrite("estimator_window", &RunInfo::estimator_window,
+                           "A sliding-window estimator's lag [s]: the viewer's display delay is clamped to it. <= 0: unknown or batch.");
 
         py::classh<ViewerBase, PyViewer>(m, "ViewerBase",
                                      "Shows an estimator's results while or after a session runs it: Session.start(estimator, viewer) opens "
@@ -76,8 +98,10 @@ namespace SpacetimePython
             .def(py::init<>())
             .def("open", &ViewerBase::open, py::arg("estimator"), py::arg("on_closed"),
                  "Sets up to show `estimator`, before estimation starts. Call `on_closed()` once closed, for whatever reason: the session then stops.")
-            .def("setEstimationPeriod", &ViewerBase::setEstimationPeriod, py::arg("period"),
-                 "Called by Session.start just before open() with the session's period [s] (SessionOptions.period). Ignored by default.")
+            .def("setRunInfo", &ViewerBase::setRunInfo, py::arg("run"),
+                 "Called by Session.start just before open() with what the session runs (a RunInfo: its period, whether it runs in "
+                 "real time, and the estimator's window). The session is the one place these are declared: a viewer plays back live "
+                 "in real time, and replays the finished run otherwise. Ignored by default.")
             .def("isOnline", &ViewerBase::isOnline, "Whether playback follows the live estimate (True) or replays it once estimation has ended (False).")
             .def("beginPlayback", &ViewerBase::beginPlayback, py::arg("start_time"), py::arg("end_time"), py::arg("live_time_source") = nullptr,
                  "What to play: [start_time, end_time] [s]; online, `live_time_source()` is the current estimation time.")

@@ -35,6 +35,28 @@
 
 namespace Spacetime::Interface::Ros2
 {
+    /**
+     * @brief Initializes ROS2 (rclcpp) for this process, once: later calls do nothing while it
+     *        is running. ROS arguments (e.g. `--ros-args -p use_sim_time:=true`) apply to every
+     *        node. Its SIGINT handler (Ctrl-C) shuts ROS2 down, which ends a running Session.
+     */
+    inline void init(int argc = 0, const char *const *argv = nullptr)
+    {
+        if (rclcpp::ok())
+            return;
+        const char *const name[] = {"spacetime"};
+        if (argc <= 0 || argv == nullptr)
+            rclcpp::init(1, name);
+        else
+            rclcpp::init(argc, argv);
+    }
+
+    /// Shuts ROS2 down: running sessions end.
+    inline void shutdown() { rclcpp::shutdown(); }
+
+    /// Whether ROS2 is initialized and not shut down.
+    inline bool ok() { return rclcpp::ok(); }
+
     /// ROS-specific options of a Session, beyond Interface::SessionOptions.
     struct SessionRosOptions
     {
@@ -57,7 +79,7 @@ namespace Spacetime::Interface::Ros2
      *        with addPoseSensor(), addGyro(), addAccelerometer(), addIMU() and
      *        addKinematicTendon(). Time is the estimator node's ROS clock (see RosClock), so
      *        estimation is always real time: live, or following a replayed /clock. The run
-     *        also ends on rclcpp shutdown (e.g. Ctrl-C). rclcpp::init must have been called.
+     *        also ends on rclcpp shutdown (e.g. Ctrl-C). Ros2::init (or rclcpp::init) must have been called.
      */
     class Session
     {

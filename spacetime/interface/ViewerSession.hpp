@@ -75,7 +75,7 @@ namespace Spacetime::Interface
         {
             if (mp_viewer)
                 throw std::logic_error("Session::start: already started with a viewer.");
-            viewer.setEstimationPeriod(this->period());
+            viewer.setRunInfo(runInfo(estimator, this->period(), this->isRealTime()));
             viewer.open(estimator, [this]()
                         { this->requestStop(); });
             mp_viewer = &viewer;

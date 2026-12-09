@@ -93,6 +93,66 @@ def test_gyro_options_default_to_no_bias():
     np.testing.assert_allclose(biased.biasModel().options().initial_covariance, sensors.GyroOptions.defaultBias().initial_covariance)
 
 
+def test_a_bias_model_of_its_own_adds_a_node_per_estimate():
+    # A BiasModelPose3 added to the estimator as a model (here with a robot, so the estimator has a state to step).
+    _, prior = make_wnoa_robot()
+    options = sensors.BiasOptionsPose3()
+    options.initial = gtsam.Pose3(gtsam.Rot3(), np.array([0.1, 0.2, 0.3]))
+    bias = sensors.BiasModelPose3(options)
+    assert bias.weights(0.0) == []  # no node yet
+    estimator = st.Estimator(st.EstimatorOptions())
+    estimator.addPrior(prior)
+    estimator.addModel(bias)
+    estimator.estimate(0.0)
+    estimator.estimate(0.1)
+    estimator.finalize()
+    (key, weight), = bias.weights(0.0)
+    assert weight == 1.0
+    assert [w for _, w in bias.weights(0.05)] == pytest.approx([0.5, 0.5])
+    estimated = bias.query(0.05, 0.0, estimator.getSnapshot().values)
+    assert isinstance(estimated, sensors.BiasNodeValuesPose3)
+    np.testing.assert_allclose(estimated.bias().translation(), [0.1, 0.2, 0.3], atol=1e-9)
+    assert isinstance(sensors.BiasModel3(sensors.BiasOptions3()), sensors.BiasModel3)
+
+
+def test_a_constant_bias_has_one_key_for_the_whole_run():
+    _, prior = make_wnoa_robot()
+    options = sensors.ConstantBiasOptionsPose3()
+    options.initial = gtsam.Pose3(gtsam.Rot3(), np.array([0.1, 0.2, 0.3]))
+    bias = sensors.ConstantBiasPose3(options)
+    assert not bias.hasKey()
+    with pytest.raises(RuntimeError):
+        bias.key()
+    assert bias.query(gtsam.Values()) is None
+    estimator_options = st.EstimatorOptions()
+    estimator_options.compute_covariance = True
+    estimator = st.Estimator(estimator_options)
+    estimator.addPrior(prior)
+    estimator.addModel(bias)
+    estimator.estimate(0.0)
+    key = bias.key()
+    estimator.estimate(0.1)
+    estimator.finalize()
+    assert bias.key() == key
+    snapshot = estimator.getSnapshot()
+    np.testing.assert_allclose(bias.query(snapshot.values).translation(), [0.1, 0.2, 0.3], atol=1e-9)
+    assert bias.covariance(snapshot.covariance).shape == (6, 6)
+    point = sensors.ConstantBias3(sensors.ConstantBiasOptions3())
+    assert isinstance(point, sensors.ConstantBias3)
+
+
+def test_relative_point_factor_measures_the_point_in_the_pose_frame():
+    x, p = gtsam.symbol("x", 0), gtsam.symbol("p", 0)
+    pose = gtsam.Pose3(gtsam.Rot3.Rz(0.5), np.array([0.1, 0.0, 0.0]))
+    point = np.array([0.3, 0.2, 0.1])
+    factor = sensors.RelativePointFactor(x, p, pose.transformTo(point), gtsam.noiseModel.Unit.Create(3))
+    values = gtsam.Values()
+    values.insert(x, pose)
+    values.insert(p, point)
+    assert factor.error(values) == pytest.approx(0.0, abs=1e-20)
+    np.testing.assert_allclose(factor.measured(), pose.transformTo(point))
+
+
 def test_gyro_biased_factor_is_constructible_directly():
     b0, b1 = gtsam.symbol("b", 0), gtsam.symbol("b", 1)
     factor = sensors.GyroBiasedFactor(gtsam.noiseModel.Unit.Create(3), np.array([0.1, 0.2, 0.3]), np.ones((3, 1), dtype=np.int32),

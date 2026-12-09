@@ -22,6 +22,7 @@
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
 #include <spacetime/estimator/sensor_models/SensorBase.hpp>
+#include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
@@ -201,6 +202,43 @@ namespace Spacetime::ContinuumRobots
             Eigen::MatrixXd *posteriorCovariance = nullptr) const override
         {
             return resolveQuery(time, arclength, values, nullptr, conditionalCovariance, posterior, posteriorCovariance);
+        }
+
+        /**
+         * @brief The node values at (time, arclength) of an estimate (e.g. Estimator::getSnapshot()),
+         *        typed as this prior's values (e.g. WNOA::NodeValues: pose(), epsilon(), varpi()).
+         * @return nullptr if the query precedes the earliest node or a bordering node is not in
+         *         the snapshot (e.g. outside a fixed-lag smoother's window).
+         */
+        std::shared_ptr<ValuesType> query(double time, double arclength, const EstimatorSnapshot &snapshot) const
+        {
+            return std::dynamic_pointer_cast<ValuesType>(query(time, arclength, snapshot.values));
+        }
+
+        /// What queryCovariance returns: the node values at a point and their covariances.
+        struct QueryResult
+        {
+            std::shared_ptr<ValuesType> values; ///< The node values; nullptr if the query cannot be resolved.
+            /// The uncertainty the interpolation itself adds, treating the bordering nodes as exact (node dim square).
+            Eigen::MatrixXd conditional;
+            /// The full posterior covariance at the point (node dim square, in the node's perturbation
+            /// frame: [pose, ...] as the node values' tangent); 0 x 0 without the snapshot's covariance.
+            Eigen::MatrixXd posterior;
+
+            /// Whether the query was resolved.
+            explicit operator bool() const { return values != nullptr; }
+        };
+
+        /**
+         * @brief query() with the covariances at (time, arclength): the posterior one needs a
+         *        snapshot of an estimator with EstimatorOptions::compute_covariance.
+         */
+        QueryResult queryCovariance(double time, double arclength, const EstimatorSnapshot &snapshot) const
+        {
+            QueryResult result;
+            result.values = std::dynamic_pointer_cast<ValuesType>(
+                query(time, arclength, snapshot.values, &result.conditional, snapshot.covariance.get(), &result.posterior));
+            return result;
         }
 
         /**

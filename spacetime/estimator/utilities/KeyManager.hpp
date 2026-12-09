@@ -30,6 +30,17 @@ public:
     return key;
   }
 
+  /**
+   * @brief Moves an existing `key` to `timestamp`, for a variable that belongs to every time
+   *        (e.g. Biases::ConstantBias's): stamped with each new estimate's time, it stays
+   *        in the smoother's window and is never marginalized.
+   * @throws std::out_of_range for a key not made here.
+   */
+  void restamp(gtsam::Key key, double timestamp) {
+    allTimestamps_.at(key) = timestamp;
+    pendingTimestamps_[key] = timestamp;
+  }
+
   /// The timestamps of the keys made since the last call, emptying that set. Called once per Estimator::estimate().
   KeyTimestampMap drainPending() {
     KeyTimestampMap out = std::move(pendingTimestamps_);

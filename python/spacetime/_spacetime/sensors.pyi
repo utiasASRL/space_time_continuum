@@ -8,13 +8,14 @@ import gtsam.gtsam
 import gtsam.gtsam.noiseModel
 import numpy
 import numpy.typing
+import spacetime._spacetime
 import spacetime._spacetime.continuum_robots.wnoa
 import spacetime._spacetime.continuum_robots.wnoa_quasi_static
 import spacetime._spacetime.continuum_robots.wnov
 import spacetime._spacetime.joints
 import spacetime._spacetime.types
 import typing
-__all__: list[str] = ['AccelerometerOptions', 'AccelerometerSensor', 'AccelerometerSensorEndEffector', 'AccelerometerSensorWNOA', 'BiasModel3', 'BiasNodeValues3', 'BiasOptions3', 'GyroBiasedFactor', 'GyroFactor', 'GyroOptions', 'GyroSensor', 'GyroSensorEndEffector', 'GyroSensorWNOA', 'IMUOptions', 'IMUSensor', 'IMUSensorEndEffector', 'IMUSensorWNOA', 'PoseFactor', 'PoseSensor', 'PoseSensorEndEffector', 'PoseSensorQuasiStatic', 'PoseSensorWNOA', 'PoseSensorWNOV', 'SensorBase', 'StrainFactor', 'StrainSensor', 'StrainSensorQuasiStatic', 'StrainSensorWNOA']
+__all__: list[str] = ['AccelerometerOptions', 'AccelerometerSensor', 'AccelerometerSensorEndEffector', 'AccelerometerSensorWNOA', 'BiasModel3', 'BiasModelPose3', 'BiasNodeValues3', 'BiasNodeValuesPose3', 'BiasOptions3', 'BiasOptionsPose3', 'ConstantBias3', 'ConstantBiasOptions3', 'ConstantBiasOptionsPose3', 'ConstantBiasPose3', 'GyroBiasedFactor', 'GyroFactor', 'GyroOptions', 'GyroSensor', 'GyroSensorEndEffector', 'GyroSensorWNOA', 'IMUOptions', 'IMUSensor', 'IMUSensorEndEffector', 'IMUSensorWNOA', 'PoseFactor', 'PoseSensor', 'PoseSensorEndEffector', 'PoseSensorQuasiStatic', 'PoseSensorWNOA', 'PoseSensorWNOV', 'RelativePointFactor', 'SensorBase', 'StrainFactor', 'StrainSensor', 'StrainSensorQuasiStatic', 'StrainSensorWNOA']
 class SensorBase(spacetime._spacetime.types.Model, spacetime._spacetime.types.MeasurementQueue):
     """
     A sensor: turns each queued measurement into a factor (override getFactor) on its stateful model's interpolated keys.
@@ -45,7 +46,7 @@ class SensorBase(spacetime._spacetime.types.Model, spacetime._spacetime.types.Me
         """
 class BiasOptions3:
     """
-    A 3-vector bias's prior and random walk (see BiasModel3).
+    A 3-vector (e.g. a gyroscope's or an accelerometer's) bias's prior and random walk (see BiasModel3).
     """
     def __init__(self) -> None:
         ...
@@ -75,7 +76,7 @@ class BiasOptions3:
         ...
 class BiasNodeValues3(spacetime._spacetime.types.NodeValues):
     """
-    A 3-vector bias node's value.
+    A 3-vector (e.g. a gyroscope's or an accelerometer's) bias node's value.
     """
     @typing.overload
     def __init__(self) -> None:
@@ -89,11 +90,189 @@ class BiasNodeValues3(spacetime._spacetime.types.NodeValues):
         """
 class BiasModel3(spacetime._spacetime.types.StatefulModelBase):
     """
-    A sensor's slowly varying 3-vector bias (e.g. a gyroscope's or an accelerometer's), estimated as a random walk in time: one bias node per estimation time. query(time, arclength, values) returns its BiasNodeValues3, interpolated linearly between nodes. Owned by its sensor: do not add it to the estimator.
+    A slowly varying 3-vector (e.g. a gyroscope's or an accelerometer's) bias, estimated as a random walk in time: one bias node per estimation time. query(time, arclength, values) returns its BiasNodeValues3, interpolated between nodes. A sensor's own bias (biasModel()) is owned by the sensor: do not add it to the estimator. One built here is a model of its own: add it with Estimator.addModel, and use its node keys (weights) in a sensor's factors.
     """
+    def __init__(self, options: BiasOptions3 = ..., arclength: typing.SupportsFloat | typing.SupportsIndex = 0.0) -> None:
+        """
+        A bias with `options`' prior and random walk (an BiasOptions3), whose nodes lie at `arclength` (where queries are resolved).
+        """
     def options(self) -> BiasOptions3:
         """
         The model's BiasOptions3.
+        """
+    def weights(self, time: typing.SupportsFloat | typing.SupportsIndex) -> list[tuple[int, float]]:
+        """
+        The (key, weight) of each bias node in the bias at `time`, interpolated between nodes: one pair (weight 1) on a node or past the last one, two between nodes, none before the first node.
+        """
+class BiasOptionsPose3:
+    """
+    A gtsam.Pose3 (e.g. a sensor's extrinsic, or an object's pose) bias's prior and random walk (see BiasModelPose3).
+    """
+    def __init__(self) -> None:
+        ...
+    @property
+    def initial(self) -> gtsam.gtsam.Pose3:
+        """
+        Prior mean of the first bias node, and the initial guess until one is estimated.
+        """
+    @initial.setter
+    def initial(self, arg0: gtsam.gtsam.Pose3) -> None:
+        ...
+    @property
+    def initial_covariance(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[6, 6]"]:
+        """
+        6x6 ([rot, trans] tangent) prior covariance of the first bias node.
+        """
+    @initial_covariance.setter
+    def initial_covariance(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[6, 6]"]) -> None:
+        ...
+    @property
+    def random_walk_psd(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[6, 6]"]:
+        """
+        6x6 ([rot, trans] tangent) power spectral density Q_c of the random walk: nodes dt apart differ by N(0, Q_c dt).
+        """
+    @random_walk_psd.setter
+    def random_walk_psd(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[6, 6]"]) -> None:
+        ...
+class BiasNodeValuesPose3(spacetime._spacetime.types.NodeValues):
+    """
+    A gtsam.Pose3 (e.g. a sensor's extrinsic, or an object's pose) bias node's value.
+    """
+    @typing.overload
+    def __init__(self) -> None:
+        ...
+    @typing.overload
+    def __init__(self, bias: gtsam.gtsam.Pose3) -> None:
+        ...
+    def bias(self) -> gtsam.gtsam.Pose3:
+        """
+        The bias.
+        """
+class BiasModelPose3(spacetime._spacetime.types.StatefulModelBase):
+    """
+    A slowly varying gtsam.Pose3 (e.g. a sensor's extrinsic, or an object's pose) bias, estimated as a random walk in time: one bias node per estimation time. query(time, arclength, values) returns its BiasNodeValuesPose3, interpolated between nodes. A sensor's own bias (biasModel()) is owned by the sensor: do not add it to the estimator. One built here is a model of its own: add it with Estimator.addModel, and use its node keys (weights) in a sensor's factors.
+    """
+    def __init__(self, options: BiasOptionsPose3 = ..., arclength: typing.SupportsFloat | typing.SupportsIndex = 0.0) -> None:
+        """
+        A bias with `options`' prior and random walk (an BiasOptionsPose3), whose nodes lie at `arclength` (where queries are resolved).
+        """
+    def options(self) -> BiasOptionsPose3:
+        """
+        The model's BiasOptionsPose3.
+        """
+    def weights(self, time: typing.SupportsFloat | typing.SupportsIndex) -> list[tuple[int, float]]:
+        """
+        The (key, weight) of each bias node in the bias at `time`, interpolated between nodes: one pair (weight 1) on a node or past the last one, two between nodes, none before the first node.
+        """
+class ConstantBiasOptions3:
+    """
+    A constant 3-vector (e.g. a point's position) bias's prior (see ConstantBias3).
+    """
+    def __init__(self) -> None:
+        ...
+    @property
+    def initial(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[3, 1]"]:
+        """
+        Prior mean of the bias, and its initial guess.
+        """
+    @initial.setter
+    def initial(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"]) -> None:
+        ...
+    @property
+    def initial_covariance(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[3, 3]"]:
+        """
+        3x3 prior covariance of the bias.
+        """
+    @initial_covariance.setter
+    def initial_covariance(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 3]"]) -> None:
+        ...
+class ConstantBias3(spacetime._spacetime.types.StatefulModelBase):
+    """
+    A 3-vector (e.g. a point's position) bias that does not change (e.g. a sensor's extrinsic, found by calibration): one variable for the whole run, with a prior, added by the first estimate. It has no time or arclength: query(values) returns the bias. Add it with Estimator.addModel, and use key() in a sensor's factors. A fixed-lag smoother never marginalizes it.
+    """
+    def __init__(self, options: ConstantBiasOptions3 = ...) -> None:
+        """
+        A constant bias with `options`' prior (a ConstantBiasOptions3).
+        """
+    def covariance(self, posterior: spacetime._spacetime.PosteriorCovariance) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"]:
+        """
+        The bias's 3x3 posterior covariance in `posterior` (e.g. a snapshot's covariance); empty if it lacks it.
+        """
+    def hasKey(self) -> bool:
+        """
+        Whether the variable exists yet (it is added by the first estimate).
+        """
+    def key(self) -> int:
+        """
+        The bias's key. Raises before the first estimate.
+        """
+    def options(self) -> ConstantBiasOptions3:
+        """
+        The model's ConstantBiasOptions3.
+        """
+    def query(self, values: gtsam.gtsam.Values) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[3, 1]"] | None:
+        """
+        The bias in `values` (e.g. a snapshot's), or None before the first estimate or if `values` lacks it.
+        """
+class ConstantBiasOptionsPose3:
+    """
+    A constant gtsam.Pose3 (e.g. a sensor's extrinsic) bias's prior (see ConstantBiasPose3).
+    """
+    def __init__(self) -> None:
+        ...
+    @property
+    def initial(self) -> gtsam.gtsam.Pose3:
+        """
+        Prior mean of the bias, and its initial guess.
+        """
+    @initial.setter
+    def initial(self, arg0: gtsam.gtsam.Pose3) -> None:
+        ...
+    @property
+    def initial_covariance(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[6, 6]"]:
+        """
+        6x6 ([rot, trans] tangent) prior covariance of the bias.
+        """
+    @initial_covariance.setter
+    def initial_covariance(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[6, 6]"]) -> None:
+        ...
+class ConstantBiasPose3(spacetime._spacetime.types.StatefulModelBase):
+    """
+    A gtsam.Pose3 (e.g. a sensor's extrinsic) bias that does not change (e.g. a sensor's extrinsic, found by calibration): one variable for the whole run, with a prior, added by the first estimate. It has no time or arclength: query(values) returns the bias. Add it with Estimator.addModel, and use key() in a sensor's factors. A fixed-lag smoother never marginalizes it.
+    """
+    def __init__(self, options: ConstantBiasOptionsPose3 = ...) -> None:
+        """
+        A constant bias with `options`' prior (a ConstantBiasOptionsPose3).
+        """
+    def covariance(self, posterior: spacetime._spacetime.PosteriorCovariance) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"]:
+        """
+        The bias's 6x6 ([rot, trans] tangent) posterior covariance in `posterior` (e.g. a snapshot's covariance); empty if it lacks it.
+        """
+    def hasKey(self) -> bool:
+        """
+        Whether the variable exists yet (it is added by the first estimate).
+        """
+    def key(self) -> int:
+        """
+        The bias's key. Raises before the first estimate.
+        """
+    def options(self) -> ConstantBiasOptionsPose3:
+        """
+        The model's ConstantBiasOptionsPose3.
+        """
+    def query(self, values: gtsam.gtsam.Values) -> gtsam.gtsam.Pose3 | None:
+        """
+        The bias in `values` (e.g. a snapshot's), or None before the first estimate or if `values` lacks it.
+        """
+class RelativePointFactor(gtsam.gtsam.NoiseModelFactor):
+    """
+    A point seen from a pose: the factor between a pose T_wf (e.g. wnoa.InterpolatedKeys.Pose()) and a point p_w (e.g. a ConstantBias3's key), measuring the point in the pose's frame. Its error is T_wf^-1 p_w - measured.
+    """
+    def __init__(self, pose_key: typing.SupportsInt | typing.SupportsIndex, point_key: typing.SupportsInt | typing.SupportsIndex, measured: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"], noise_model: gtsam.gtsam.noiseModel.Base) -> None:
+        ...
+    def measured(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[3, 1]"]:
+        """
+        The measured point, in the pose's frame.
         """
 class GyroOptions:
     """

@@ -1,4 +1,5 @@
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -138,6 +139,21 @@ namespace Spacetime::Interface::Standalone
         EXPECT_LT(secondsSince(stop_time), 1.0);
         EXPECT_TRUE(session.finished());
     }
+    // UNTIL_STOPPED: a real-time run with no recorded data (e.g. measurements fed live by another
+    // thread) runs until it is stopped, rather than ending with the (empty) data.
+    TEST(StandaloneInterface, UntilStoppedRunsUntilRequested)
+    {
+        Estimator estimator(Testing::estimatorOptions(0.5));
+        Spacetime::Session session(sessionOptions(0.0, Interface::SessionOptions::UNTIL_STOPPED, 0.05, /*real_time=*/true));
+        session.start(estimator);
+        EXPECT_EQ(session.endTime(), std::numeric_limits<double>::infinity());
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        EXPECT_FALSE(session.finished());
+        session.requestStop();
+        session.join();
+        EXPECT_TRUE(session.finished());
+    }
+
     // The session reads the estimator's queues in start(), so models and data added after it is
     // built are still replayed, and count towards an end time of "until the data ends".
     TEST(StandaloneInterface, ReplaysModelsAndDataAddedAfterTheSessionIsBuilt)

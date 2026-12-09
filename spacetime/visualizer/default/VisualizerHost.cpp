@@ -1,4 +1,5 @@
 #include <stdexcept>
+#include <utility>
 
 #if defined(__APPLE__)
 #include <pthread.h>
@@ -96,21 +97,20 @@ namespace Spacetime::Visualization::Default
     {
         if (mp_estimator && mp_estimator != &estimator)
             throw std::invalid_argument("VisualizerHost::open: opened on another estimator than the one it was built from.");
-        if (!m_opened)
-            m_options = withEstimatorWindow(std::move(m_options), estimator);
         open(std::move(on_closed));
     }
 
-    void VisualizerHost::setEstimationPeriod(double period)
+    void VisualizerHost::setRunInfo(const Interface::RunInfo &run)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_opened && !(m_options.estimation_period > 0.0))
-            m_options.estimation_period = period;
+        if (m_opened)
+            throw std::logic_error("VisualizerHost::setRunInfo: already opened; the run is set before open().");
+        m_run = run;
     }
 
     bool VisualizerHost::isOnline() const
     {
-        return m_options.online;
+        return m_run.real_time;
     }
 
     void VisualizerHost::beginPlayback(double start_time, double end_time, LiveTimeSource live_time_source)
@@ -120,6 +120,18 @@ namespace Spacetime::Visualization::Default
             m_playback = Playback{start_time, end_time, std::move(live_time_source)};
         }
         m_changed.notify_all();
+    }
+
+    void VisualizerHost::sendMessage(const std::string &message, int duration_ms)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_message_request = MessageRequest{message, duration_ms};
+    }
+
+    void VisualizerHost::hideMessage()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_message_request = MessageRequest{std::nullopt, 0};
     }
 
     void VisualizerHost::requestClose()
@@ -180,19 +192,30 @@ namespace Spacetime::Visualization::Default
     {
         try
         {
-            mp_visualizer = std::make_unique<Visualizer>(m_options, m_output_path, m_window);
+            mp_visualizer = std::make_unique<Visualizer>(m_options, m_output_path, m_window, m_run);
             // requestClose() from any thread: quit on the GUI thread's next tick.
             mp_visualizer->addTickCallback([this]()
                                            {
                 bool quit;
+                std::optional<MessageRequest> message;
                 {
                     std::lock_guard<std::mutex> lock(m_mutex);
                     quit = m_quit_requested;
+                    message = std::exchange(m_message_request, std::nullopt);
+                }
+                if (message)
+                {
+                    if (!message->message)
+                        mp_visualizer->hideMessage();
+                    else if (message->duration_ms > 0)
+                        mp_visualizer->sendMessage(*message->message, message->duration_ms);
+                    else
+                        mp_visualizer->sendMessage(*message->message);
                 }
                 if (quit)
                     mp_visualizer->quit(); });
             if (mp_estimator)
-                mp_visualizer->addModelViews(*mp_estimator);
+                mp_visualizer->addEstimatorViews(*mp_estimator);
             if (m_build)
                 m_build(*mp_visualizer);
 

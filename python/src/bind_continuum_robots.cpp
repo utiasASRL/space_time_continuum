@@ -40,6 +40,35 @@ namespace SpacetimePython
                 "(node values, {corner key: node dim x key dim Jacobian}) at (time, arclength); (None, {}) where query is None.");
         }
 
+        /// Python overrides of WNOA::Prior's factor hooks (unaryFactors, timeFactors, spaceFactors, nodeFactors), and of the StatefulModelBase virtuals.
+        struct PyWnoaPrior : PyStatefulModel<WnoaPrior>
+        {
+            using PyStatefulModel<WnoaPrior>::PyStatefulModel;
+            using Factors = WnoaPrior::Factors;
+            using pNode = std::shared_ptr<WnoaNode>;
+
+            Factors unaryFactors(const pNode &base) const override
+            {
+                SPACETIME_OVERRIDE(Factors, WnoaPrior, "unaryFactors", base);
+                return WnoaPrior::unaryFactors(base);
+            }
+            Factors timeFactors(const pNode &previous, const pNode &node, unsigned int n) const override
+            {
+                SPACETIME_OVERRIDE(Factors, WnoaPrior, "timeFactors", previous, node, n);
+                return WnoaPrior::timeFactors(previous, node, n);
+            }
+            Factors spaceFactors(const pNode &previous, const pNode &node, unsigned int segment) const override
+            {
+                SPACETIME_OVERRIDE(Factors, WnoaPrior, "spaceFactors", previous, node, segment);
+                return WnoaPrior::spaceFactors(previous, node, segment);
+            }
+            Factors nodeFactors(const pNode &node, const pNode &previous, unsigned int n) const override
+            {
+                SPACETIME_OVERRIDE(Factors, WnoaPrior, "nodeFactors", node, previous, n);
+                return WnoaPrior::nodeFactors(node, previous, n);
+            }
+        };
+
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Override6 = Spacetime::ContinuumRobots::CovarianceOverride<Matrix6>;
         using Profile6 = Spacetime::ContinuumRobots::CovarianceProfile<Matrix6>;
@@ -89,7 +118,7 @@ namespace SpacetimePython
          * pybind11's smart_holder then owns the prior, which it needs to hand a Python subclass
          * of one (enable_shared_from_this) to C++ as a shared_ptr.
          */
-        template <typename PriorT, typename PriorClass>
+        template <typename PriorT, typename PriorClass, typename TrampolineT = PyStatefulModel<PriorT>>
         void bindPriorConstructors(PriorClass &prior, const char *module_name)
         {
             using Options = typename PriorT::Options;
@@ -107,12 +136,12 @@ namespace SpacetimePython
             };
             const std::string options_doc = std::string(" options: the prior's parameters (") + module_name +
                                             ".PriorOptions); raises ValueError for an override key that is not a node arclength.";
-            prior.def(py::init(fromLength(std::type_identity<PriorT>()), fromLength(std::type_identity<PyStatefulModel<PriorT>>())),
+            prior.def(py::init(fromLength(std::type_identity<PriorT>()), fromLength(std::type_identity<TrampolineT>())),
                       py::arg("length"), py::arg("nodes"), py::arg("options") = Options(),
                       ("A prior over a robot of `length` [m] with `nodes` (>= 2) evenly spaced nodes; the prior builds and owns that "
                        "grid state (state())." + options_doc)
                           .c_str())
-                .def(py::init(fromArclengths(std::type_identity<PriorT>()), fromArclengths(std::type_identity<PyStatefulModel<PriorT>>())),
+                .def(py::init(fromArclengths(std::type_identity<PriorT>()), fromArclengths(std::type_identity<TrampolineT>())),
                      py::arg("arclengths"), py::arg("options") = Options(),
                      ("A prior over a robot with nodes at the strictly ascending `arclengths` [m] (the last is its length); the "
                       "prior builds and owns that grid state." + options_doc)
@@ -215,10 +244,23 @@ namespace SpacetimePython
                                "Let each InterpolationFactor's error() reuse the augmented noise model of its latest linearization.")
                 .def_readwrite("remove_unary", &Options::remove_unary, "Add the unary factor to the first row's base node only, not to every row's.");
 
-            auto prior = py::classh<WnoaPrior, PyStatefulModel<WnoaPrior>, StatefulModelBase>(m, "Prior",
-                                                                            "The white-noise-on-acceleration GP prior over a robot's grid state, which it owns.");
-            bindPriorConstructors<WnoaPrior>(prior, "wnoa");
+            auto prior = py::classh<WnoaPrior, PyWnoaPrior, StatefulModelBase>(
+                m, "Prior",
+                "The white-noise-on-acceleration GP prior over a robot's grid state, which it owns. Subclass it to change its factors: "
+                "override a factor hook (unaryFactors, timeFactors, spaceFactors or nodeFactors) and call the base's to keep its own. "
+                "The hooks return lists of gtsam factors; extendState still sets every node's initial guess.");
+            bindPriorConstructors<WnoaPrior, decltype(prior), PyWnoaPrior>(prior, "wnoa");
             prior.def("options", &WnoaPrior::options, py::return_value_policy::reference_internal, "The prior's options.")
+                .def("unaryFactors", &WnoaPrior::unaryFactors, py::arg("base"),
+                     "The unary (boundary) factors on a row's base node (a wnoa.Node): towards options().base_start_point, covariance Q0. "
+                     "Added to every row's base, or the first row's only with remove_unary.")
+                .def("timeFactors", &WnoaPrior::timeFactors, py::arg("previous"), py::arg("node"), py::arg("n"),
+                     "The time factors between `node` and `previous`, the node at its arclength in the previous row (Q1, Q3 of node index `n`).")
+                .def("spaceFactors", &WnoaPrior::spaceFactors, py::arg("previous"), py::arg("node"), py::arg("segment"),
+                     "The space factors between consecutive nodes of a row, `previous` then `node` (Q2, Q4 of segment index `segment`).")
+                .def("nodeFactors", &WnoaPrior::nodeFactors, py::arg("node"), py::arg("previous"), py::arg("n"),
+                     "More factors for each new node (`previous`: the node at its arclength in the previous row, or None in the first row); "
+                     "none by default.")
                 .def("covarianceProfiles", &WnoaPrior::covarianceProfiles, py::return_value_policy::reference_internal,
                      "Q1..Q4 resolved over the state's nodes and segments (wnoa.CovarianceProfiles).");
             bindGridPrior<WnoaPrior>(m, prior);

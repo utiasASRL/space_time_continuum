@@ -170,9 +170,7 @@ def run(estimator, robots, robot_joints, end_effectors, start_time, end_time, pe
     video = getattr(args, "video", None)
     if not args.headless:
         vis_options = visualizer.VisualizerOptions()
-        vis_options.online = False
-        vis_options.estimator_window = st.Estimator.BATCH_LAG if estimator.isBatch() else estimator.smootherLag()
-        vis_options.estimation_period = period  # arrow keys and V step through the estimation ticks; one video frame per tick
+        # The session gives the viewer its period (the arrow keys and V step through the ticks) and the estimator's window.
         # The window, or the same views written to an mp4 with no window.
         window = visualizer.VideoRenderer(vis_options, video) if video else visualizer.Visualizer(vis_options)
     if window is not None:

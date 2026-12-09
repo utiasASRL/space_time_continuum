@@ -26,6 +26,7 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -61,7 +62,8 @@ namespace Spacetime
         Smoother smoother = Smoother::Batch;
         /// Levenberg-Marquardt parameters of the batch solve and of the batch fixed-lag smoother.
         /// Only the batch solve honors orderingType (METIS by default: nested dissection keeps
-        /// large problems sparse); the batch fixed-lag smoother always orders with constrained COLAMD.
+        /// large problems sparse; a graph in unlinked parts, which METIS cannot order, is ordered
+        /// with COLAMD); the batch fixed-lag smoother always orders with constrained COLAMD.
         gtsam::LevenbergMarquardtParams lm_params = defaultLMParams();
         /// Parameters of the incremental fixed-lag smoother (Smoother::Incremental).
         gtsam::ISAM2Params isam2_params;
@@ -261,7 +263,15 @@ namespace Spacetime
                 return;
 
             const auto solve_start = std::chrono::steady_clock::now();
-            gtsam::LevenbergMarquardtOptimizer optimizer(m_pending_graph, m_pending_values, m_options.lm_params);
+            gtsam::LevenbergMarquardtParams params = m_options.lm_params;
+            // GTSAM's METIS ordering crashes on a graph in several unlinked parts (e.g. a custom
+            // node's variable with only a prior on it): order those with COLAMD instead.
+            if (params.orderingType == gtsam::Ordering::METIS && hasUnlinkedParts(m_pending_graph))
+            {
+                internal::info() << "Batch solve: the factor graph has unlinked parts, which METIS cannot order; ordering with COLAMD.";
+                params.orderingType = gtsam::Ordering::COLAMD;
+            }
+            gtsam::LevenbergMarquardtOptimizer optimizer(m_pending_graph, m_pending_values, params);
             const gtsam::Values solution = optimizer.optimize();
             m_batch_result = {optimizer.iterations(), m_pending_graph.error(m_pending_values), optimizer.error()};
             m_smoother->update(m_pending_graph, solution, m_pending_timestamps); // stores it (see the constructor)
@@ -578,6 +588,40 @@ namespace Spacetime
          *        tree (see internal::BayesTreeCovariance::linkingFactors). Only used when the
          *        factorization is built; the covariances do not depend on it.
          */
+        /// Whether `graph`'s variables form more than one connected part (variables sharing no factor, directly or through others).
+        static bool hasUnlinkedParts(const gtsam::NonlinearFactorGraph &graph)
+        {
+            std::unordered_map<gtsam::Key, gtsam::Key> parent;
+            const auto find = [&parent](gtsam::Key key)
+            {
+                gtsam::Key root = key;
+                while (parent.at(root) != root)
+                    root = parent.at(root);
+                while (parent.at(key) != root) // path compression
+                    key = std::exchange(parent.at(key), root);
+                return root;
+            };
+            for (const auto &factor : graph)
+            {
+                if (!factor || factor->keys().empty())
+                    continue;
+                for (const gtsam::Key key : factor->keys())
+                    parent.try_emplace(key, key);
+                const gtsam::Key first = find(factor->keys().front());
+                for (const gtsam::Key key : factor->keys())
+                    parent.at(find(key)) = first;
+            }
+            std::optional<gtsam::Key> root;
+            for (const auto &[key, unused] : parent)
+            {
+                const gtsam::Key r = find(key);
+                if (root && *root != r)
+                    return true;
+                root = r;
+            }
+            return false;
+        }
+
         const BayesTreeMarginals &marginals(const std::vector<gtsam::KeyVector> &linked_groups = {}) const
         {
             if (!m_marginals)

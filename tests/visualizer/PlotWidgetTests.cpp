@@ -407,6 +407,40 @@ namespace Spacetime
         EXPECT_THROW(BiasPlotWidget(biases.states(), nullptr), std::invalid_argument);
     }
 
+    TEST(PlotWidgetStates, GroundTruthGoesWithItsStatesFirstGroup)
+    {
+        TwoBiases biases;
+        std::vector<std::pair<double, Eigen::VectorXd>> truth = {{0.0, Eigen::Vector3d(0, 0, 0)}, {0.1, Eigen::Vector3d(1, 2, 3)}};
+        auto states = biases.states();
+        states[1].ground_truth = truth;
+        BiasPlotWidget widget(states, fixedSnapshot(0.1, biases.values));
+        widget.ingest(0.1);
+        std::vector<const std::vector<std::pair<double, Eigen::VectorXd>> *> ground_truth;
+        const auto groups = widget.plotGroups(0.1, &ground_truth);
+        ASSERT_EQ(ground_truth.size(), groups.size());
+        EXPECT_EQ(ground_truth[0], nullptr); // accelerometer0 has none
+        ASSERT_NE(ground_truth[1], nullptr);
+        EXPECT_EQ(ground_truth[1]->size(), 2u);
+    }
+
+    TEST(PlotWidgetStates, GroundTruthIsDrawnUpToTheDisplayedTime)
+    {
+        const std::vector<std::pair<double, Eigen::VectorXd>> truth = {
+            {0.0, Eigen::Vector3d(0, 0, 0)}, {0.1, Eigen::Vector3d(1, 2, 3)}, {0.2, Eigen::Vector3d(2, 4, 6)}};
+        const GroundTruthPoints points = BiasPlotWidget::stateGroundTruth(truth, 0.1);
+        EXPECT_EQ(points.x, (std::vector<double>{0.0, 0.1}));
+        ASSERT_EQ(points.components.size(), 3u);
+        EXPECT_EQ(points.components[2], (std::vector<double>{0.0, 3.0}));
+    }
+
+    TEST(PlotWidgetStates, GroundTruthMustBeInTimeOrder)
+    {
+        TwoBiases biases;
+        auto states = biases.states();
+        states[0].ground_truth = {{0.1, Eigen::Vector3d::Zero()}, {0.0, Eigen::Vector3d::Zero()}};
+        EXPECT_THROW(BiasPlotWidget(states, fixedSnapshot(0.1, biases.values)), std::invalid_argument);
+    }
+
     TEST(PlotWidgetStates, RobotViewGroupsAreNotPrefixed)
     {
         using Node = ContinuumRobots::WNOA::Node<gtsam::Pose3>;

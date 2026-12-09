@@ -339,3 +339,67 @@ def test_model_aliases_are_the_priors():
     assert continuum_robots.WNOVModel is continuum_robots.wnov.Prior
     assert continuum_robots.WNOAQuasiStaticModel is continuum_robots.wnoa_quasi_static.Prior
     assert isinstance(continuum_robots.WNOAModel(0.2, 3), continuum_robots.wnoa.Prior)
+
+
+class CurvedPrior(wnoa.Prior):
+    """A WNOA prior whose space factors also pull every node's strain towards a constant curvature."""
+
+    CURVATURE = 2.0
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.calls = {"unary": 0, "time": 0, "space": 0, "node": 0}
+
+    def unaryFactors(self, base):
+        self.calls["unary"] += 1
+        return super().unaryFactors(base)
+
+    def timeFactors(self, previous, node, n):
+        self.calls["time"] += 1
+        return super().timeFactors(previous, node, n)
+
+    def spaceFactors(self, previous, node, segment):
+        self.calls["space"] += 1
+        strain = np.array([0.0, self.CURVATURE, 0.0, 1.0, 0.0, 0.0])
+        noise = gtsam.noiseModel.Isotropic.Sigma(6, 1e-3)
+        return super().spaceFactors(previous, node, segment) + [gtsam.PriorFactorVector6(node.strainKey(), strain, noise)]
+
+    def nodeFactors(self, node, previous, n):
+        self.calls["node"] += 1
+        assert (previous is None) == (node.time == 0.0)
+        return super().nodeFactors(node, previous, n)
+
+
+def test_a_python_prior_overrides_the_factor_hooks():
+    prior = CurvedPrior(1.0, 3)
+    prior.state().lock("pose", 0.0, gtsam.Pose3())
+    estimator = batch_estimator()
+    estimator.addPrior(prior)
+    estimator.estimate(0.0)
+    estimator.estimate(0.1)
+    estimator.finalize()
+    assert prior.calls == {"unary": 2, "time": 3, "space": 4, "node": 6}
+    tip = prior.query(0.1, 1.0, estimator.getCurrentValues())
+    assert tip.epsilon()[1] == pytest.approx(CurvedPrior.CURVATURE, abs=1e-2)
+
+    stock = wnoa.Prior(1.0, 3)
+    assert len(stock.unaryFactors(prior.state().snapshotEstimationNodes()[0])) == 1
+
+
+def test_a_prior_queries_a_snapshot():
+    prior = wnoa.Prior(1.0, 3)
+    prior.state().lock("pose", 0.0, gtsam.Pose3())
+    estimator = batch_estimator(compute_covariance=True)
+    estimator.addPrior(prior)
+    estimator.estimate(0.0)
+    estimator.estimate(0.1)
+    estimator.finalize()
+    snapshot = estimator.getSnapshot()
+    expected, conditional, posterior = prior.queryCovariance(0.05, 0.75, snapshot.values, snapshot.covariance)
+    assert prior.query(0.05, 0.75, snapshot).pose().equals(expected.pose(), 1e-12)
+    values, snapshot_conditional, snapshot_posterior = prior.queryCovariance(0.05, 0.75, snapshot)
+    assert values.pose().equals(expected.pose(), 1e-12)
+    np.testing.assert_allclose(snapshot_conditional, conditional)
+    np.testing.assert_allclose(snapshot_posterior, posterior)
+    assert snapshot_posterior.shape == (18, 18)
+    assert prior.query(-1.0, 0.5, snapshot) is None

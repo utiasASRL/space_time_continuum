@@ -10,6 +10,7 @@
 #include <chrono>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -53,8 +54,9 @@ namespace SpacetimePython
                 requireNotStarted();
                 if (mp_estimator && mp_estimator != &estimator)
                     throw py::value_error("Visualizer: opened on another estimator than the one it was built from.");
+                if (mp_estimator)
+                    m_spec.addRuntimeWidget(); // a window built from an estimator shows its phase timings, as in C++
                 m_spec.lock();
-                m_options = Vis::Default::withEstimatorWindow(std::move(m_options), estimator);
                 auto build = [this, &estimator](Vis::Default::Visualizer &vis)
                 {
                     m_spec.buildViews(vis, estimator, mp_estimator != nullptr);
@@ -62,22 +64,25 @@ namespace SpacetimePython
                         watchForInterrupts(vis);
                 };
                 m_host = std::make_unique<Vis::Default::VisualizerHost>(m_options, m_output_path, build, m_mode, 10, m_window);
+                m_host->setRunInfo(m_run);
+                if (m_pending_message)
+                    m_host->sendMessage(m_pending_message->first, m_pending_message->second);
                 m_host->open(std::move(on_closed));
             }
 
-            /// ViewerBase: the session's period, if options.estimation_period is unset.
-            void setEstimationPeriod(double period) override
+            /// ViewerBase: the run shown (its period, mode and estimator window), given by the session: live playback in real time, else a replay.
+            void setRunInfo(const Spacetime::Interface::RunInfo &run) override
             {
-                if (!m_host && !(m_options.estimation_period > 0.0))
-                    m_options.estimation_period = period;
+                requireNotStarted();
+                m_run = run;
             }
 
-            bool isOnline() const override { return m_options.online; }
+            bool isOnline() const override { return m_run.real_time; }
 
             void beginPlayback(double start_time, double end_time, LiveTimeSource live_time_source) override
             {
                 requireStarted();
-                if (m_options.online && !live_time_source)
+                if (m_run.real_time && !live_time_source)
                     throw py::value_error("Visualizer.beginPlayback: online mode needs a live_time_source (e.g. a session's now).");
                 m_host->beginPlayback(start_time, end_time, std::move(live_time_source));
             }
@@ -103,6 +108,23 @@ namespace SpacetimePython
 
             Vis::Default::HostMode mode() const { return m_mode; }
 
+            /// See VisualizerHost::sendMessage; queued until the window opens.
+            void sendMessage(const std::string &message, int duration_ms)
+            {
+                if (m_host)
+                    m_host->sendMessage(message, duration_ms);
+                else
+                    m_pending_message = std::make_pair(message, duration_ms);
+            }
+
+            void hideMessage()
+            {
+                if (m_host)
+                    m_host->hideMessage();
+                else
+                    m_pending_message.reset();
+            }
+
             SceneSpec &spec() { return m_spec; }
             const SceneSpec &spec() const { return m_spec; }
 
@@ -111,6 +133,8 @@ namespace SpacetimePython
             std::string m_output_path;
             Vis::Default::HostMode m_mode;
             Vis::Default::WindowMode m_window;
+            Spacetime::Interface::RunInfo m_run; ///< See setRunInfo.
+            std::optional<std::pair<std::string, int>> m_pending_message; ///< sendMessage() before the window opened.
             SceneSpec m_spec;
             Spacetime::Estimator *mp_estimator; ///< Whose models are drawn, if built from an estimator.
             std::unique_ptr<Vis::Default::VisualizerHost> m_host;
@@ -183,7 +207,11 @@ namespace SpacetimePython
                  "Screenshots and videos go to <output_path>/screenshots and <output_path>/videos (empty: the working directory). "
                  "`host_mode`: where the window runs (see HostMode); the platform's default unless testing. `window_mode`: "
                  "on the screen, or offscreen (see WindowMode).")
-            .def("hostMode", &Visualizer::mode, "Where the window runs (see HostMode).");
+            .def("hostMode", &Visualizer::mode, "Where the window runs (see HostMode).")
+            .def("sendMessage", &Visualizer::sendMessage, py::arg("message"), py::arg("duration_ms") = 0,
+                 "Shows `message` in the window's top-centre label for `duration_ms` milliseconds (<= 0: until replaced or hidden). "
+                 "Safe from any thread, e.g. one feeding live measurements; one sent before Session.start shows once the window opens.")
+            .def("hideMessage", &Visualizer::hideMessage, "Hides the label shown by sendMessage. Safe from any thread.");
         defSceneMethods(visualizer);
     }
 } // namespace SpacetimePython

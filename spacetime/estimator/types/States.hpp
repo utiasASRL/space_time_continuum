@@ -145,10 +145,10 @@ namespace Spacetime::Types
          *        call it once per new node in their extendState, after inserting the node's own
          *        values into `new_values`. Nothing by default. The prior adds no factors on such
          *        variables: add them with another model, or a prior derived from the node's own
-         *        that overrides extendState or getNewFactors. With METIS ordering (the batch solve's
-         *        default), a variable that no factor links to the rest of the graph (e.g. one with
-         *        only a prior on it) makes GTSAM's METIS crash: link it to the node's variables, or
-         *        order with COLAMD (EstimatorOptions::lm_params.orderingType).
+         *        (e.g. overriding WNOA::Prior::nodeFactors). Every such variable needs factors that
+         *        make it observable, or the solve is singular. A variable that no factor links to
+         *        the rest of the graph (e.g. one with only a prior on it) is fine: the batch solve
+         *        then orders with COLAMD, as GTSAM's METIS cannot (see Estimator::finalize).
          * @param new_values The new variables' initial guesses (already holding this node's own); add to it.
          * @param current_values The current estimate, e.g. to start from an earlier node's value.
          */

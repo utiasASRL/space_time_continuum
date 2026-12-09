@@ -5,11 +5,13 @@
  */
 
 #include <spacetime/estimator/bias_models/Bias.hpp>
+#include <spacetime/estimator/bias_models/ConstantBias.hpp>
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
 #include <spacetime/estimator/sensor_models/StrainSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/estimator/sensor_models/IMUSensor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
+#include <spacetime/estimator/sensor_models/RelativePointFactor.hpp>
 
 #include "common.hpp"
 
@@ -34,9 +36,6 @@ namespace SpacetimePython
         using Spacetime::Sensors::GyroOptions;
         using Spacetime::Sensors::IMUOptions;
         using Covariance = std::optional<Eigen::MatrixXd>; ///< A sensor's covariance R; None uses each measurement's own.
-        using BiasOptions3 = Spacetime::Biases::BiasOptions<gtsam::Vector3>;
-        using BiasModel3 = Spacetime::Biases::BiasModel<gtsam::Vector3>;
-        using BiasNodeValues3 = Spacetime::Biases::BiasNodeValues<gtsam::Vector3>;
 
         /// Binds sensor class SensorT, subclassable in Python, constructed from `CtorArgs...`.
         template <typename SensorT, typename... CtorArgs, typename... Names>
@@ -90,24 +89,84 @@ namespace SpacetimePython
                 .def("accelerometer", &Imu::accelerometer, "The wrapped accelerometer sensor (e.g. for its biasModel()).");
         }
 
+        /// Binds BiasOptions<T>, BiasNodeValues<T> and BiasModel<T> as BiasOptions<suffix>, BiasNodeValues<suffix> and BiasModel<suffix>.
+        template <typename T>
+        void bindBias(py::module_ &m, const std::string &suffix, const std::string &what, const std::string &tangent)
+        {
+            using Options = Spacetime::Biases::BiasOptions<T>;
+            using Values = Spacetime::Biases::BiasNodeValues<T>;
+            using Model = Spacetime::Biases::BiasModel<T>;
+            const std::string options_name = "BiasOptions" + suffix, values_name = "BiasNodeValues" + suffix, model_name = "BiasModel" + suffix;
+            py::class_<Options>(m, options_name.c_str(), ("A " + what + " bias's prior and random walk (see " + model_name + ").").c_str())
+                .def(py::init<>())
+                .def_readwrite("initial", &Options::initial, "Prior mean of the first bias node, and the initial guess until one is estimated.")
+                .def_readwrite("initial_covariance", &Options::initial_covariance, (tangent + " prior covariance of the first bias node.").c_str())
+                .def_readwrite("random_walk_psd", &Options::random_walk_psd,
+                               (tangent + " power spectral density Q_c of the random walk: nodes dt apart differ by N(0, Q_c dt).").c_str());
+
+            py::classh<Values, Spacetime::Types::NodeValues>(m, values_name.c_str(), ("A " + what + " bias node's value.").c_str())
+                .def(py::init<>())
+                .def(py::init<const T &>(), py::arg("bias"))
+                .def("bias", py::overload_cast<>(&Values::bias, py::const_), "The bias.");
+
+            py::classh<Model, StatefulModelBase>(
+                m, model_name.c_str(),
+                ("A slowly varying " + what + " bias, estimated as a random walk in time: one bias node per estimation time. query(time, "
+                 "arclength, values) returns its " + values_name + ", interpolated between nodes. A sensor's own bias (biasModel()) is owned "
+                 "by the sensor: do not add it to the estimator. One built here is a model of its own: add it with Estimator.addModel, and "
+                 "use its node keys (weights) in a sensor's factors.").c_str())
+                .def(py::init<const Options &, double>(), py::arg("options") = Options(), py::arg("arclength") = 0.0,
+                     ("A bias with `options`' prior and random walk (an " + options_name + "), whose nodes lie at `arclength` (where queries are resolved).").c_str())
+                .def("options", &Model::options, ("The model's " + options_name + ".").c_str())
+                .def("weights", &Model::weights, py::arg("time"),
+                     "The (key, weight) of each bias node in the bias at `time`, interpolated between nodes: one pair (weight 1) on a node or "
+                     "past the last one, two between nodes, none before the first node.");
+        }
+
+        /// Binds ConstantBiasOptions<T> and ConstantBias<T> as ConstantBiasOptions<suffix> and ConstantBias<suffix>.
+        template <typename T>
+        void bindConstantBias(py::module_ &m, const std::string &suffix, const std::string &what, const std::string &tangent)
+        {
+            using Options = Spacetime::Biases::ConstantBiasOptions<T>;
+            using Model = Spacetime::Biases::ConstantBias<T>;
+            const std::string options_name = "ConstantBiasOptions" + suffix, model_name = "ConstantBias" + suffix;
+            py::class_<Options>(m, options_name.c_str(), ("A constant " + what + " bias's prior (see " + model_name + ").").c_str())
+                .def(py::init<>())
+                .def_readwrite("initial", &Options::initial, "Prior mean of the bias, and its initial guess.")
+                .def_readwrite("initial_covariance", &Options::initial_covariance, (tangent + " prior covariance of the bias.").c_str());
+
+            py::classh<Model, StatefulModelBase>(
+                m, model_name.c_str(),
+                ("A " + what + " bias that does not change (e.g. a sensor's extrinsic, found by calibration): one variable for the "
+                 "whole run, with a prior, added by the first estimate. It has no time or arclength: query(values) returns the bias. "
+                 "Add it with Estimator.addModel, and use key() in a sensor's factors. A fixed-lag smoother never marginalizes it.").c_str())
+                .def(py::init<const Options &>(), py::arg("options") = Options(),
+                     ("A constant bias with `options`' prior (a " + options_name + ").").c_str())
+                .def("options", &Model::options, ("The model's " + options_name + ".").c_str())
+                .def("hasKey", &Model::hasKey, "Whether the variable exists yet (it is added by the first estimate).")
+                .def("key", &Model::key, "The bias's key. Raises before the first estimate.")
+                .def(
+                    "query", [](const Model &self, const gtsam::Values &values) { return self.query(values); }, py::arg("values"),
+                    "The bias in `values` (e.g. a snapshot's), or None before the first estimate or if `values` lacks it.")
+                .def("covariance", &Model::covariance, py::arg("posterior"),
+                     ("The bias's " + tangent + " posterior covariance in `posterior` (e.g. a snapshot's covariance); empty if it lacks it.").c_str());
+        }
+
         void bindBiases(py::module_ &m)
         {
-            py::class_<BiasOptions3>(m, "BiasOptions3", "A 3-vector bias's prior and random walk (see BiasModel3).")
-                .def(py::init<>())
-                .def_readwrite("initial", &BiasOptions3::initial, "Prior mean of the first bias node, and the initial guess until one is estimated.")
-                .def_readwrite("initial_covariance", &BiasOptions3::initial_covariance, "3x3 prior covariance of the first bias node.")
-                .def_readwrite("random_walk_psd", &BiasOptions3::random_walk_psd, "3x3 power spectral density Q_c of the random walk: nodes dt apart differ by N(0, Q_c dt).");
+            bindBias<gtsam::Vector3>(m, "3", "3-vector (e.g. a gyroscope's or an accelerometer's)", "3x3");
+            bindBias<gtsam::Pose3>(m, "Pose3", "gtsam.Pose3 (e.g. a sensor's extrinsic, or an object's pose)", "6x6 ([rot, trans] tangent)");
+            bindConstantBias<gtsam::Vector3>(m, "3", "3-vector (e.g. a point's position)", "3x3");
+            bindConstantBias<gtsam::Pose3>(m, "Pose3", "gtsam.Pose3 (e.g. a sensor's extrinsic)", "6x6 ([rot, trans] tangent)");
 
-            py::classh<BiasNodeValues3, Spacetime::Types::NodeValues>(m, "BiasNodeValues3", "A 3-vector bias node's value.")
-                .def(py::init<>())
-                .def(py::init<const gtsam::Vector3 &>(), py::arg("bias"))
-                .def("bias", py::overload_cast<>(&BiasNodeValues3::bias, py::const_), "The bias.");
-
-            py::classh<BiasModel3, StatefulModelBase>(m, "BiasModel3",
-                                                  "A sensor's slowly varying 3-vector bias (e.g. a gyroscope's or an accelerometer's), estimated as a random walk "
-                                                  "in time: one bias node per estimation time. query(time, arclength, values) returns its BiasNodeValues3, "
-                                                  "interpolated linearly between nodes. Owned by its sensor: do not add it to the estimator.")
-                .def("options", &BiasModel3::options, "The model's BiasOptions3.");
+            using Spacetime::Sensors::RelativePointFactor;
+            py::class_<RelativePointFactor, gtsam::NoiseModelFactor, std::shared_ptr<RelativePointFactor>>(
+                m, "RelativePointFactor",
+                "A point seen from a pose: the factor between a pose T_wf (e.g. wnoa.InterpolatedKeys.Pose()) and a point p_w (e.g. a "
+                "ConstantBias3's key), measuring the point in the pose's frame. Its error is T_wf^-1 p_w - measured.")
+                .def(py::init<gtsam::Key, gtsam::Key, const gtsam::Point3 &, const gtsam::SharedNoiseModel &>(), py::arg("pose_key"),
+                     py::arg("point_key"), py::arg("measured"), py::arg("noise_model"))
+                .def("measured", &RelativePointFactor::measured, "The measured point, in the pose's frame.");
         }
     } // namespace
 

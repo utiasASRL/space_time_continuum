@@ -16,8 +16,6 @@ def new_scene(kind, options=None):
     """A `kind` (one of SCENES) to register views with."""
     options = visualizer.VisualizerOptions() if options is None else options
     if kind == "VideoRenderer":
-        if options.estimation_period <= 0:
-            options.estimation_period = 0.1
         return visualizer.VideoRenderer(options, "unused.mp4")
     return visualizer.Visualizer(options)
 
@@ -62,11 +60,13 @@ def test_robot_options_are_editable_in_place():
     robot.radius = 0.03
     options.robot = robot
     assert options.robot.radius == pytest.approx(0.03)
-    assert options.robot.spatial_interpolation_points == 0
+    assert options.robot.spatial_interpolation_points == 3  # the default
     options.robot.spatial_interpolation_points = 4
     assert options.robot.spatial_interpolation_points == 4
-    options.estimation_period = 1.0 / 30.0
-    assert options.estimation_period == pytest.approx(1.0 / 30.0)
+    # The run's period, mode and window come from the session (RunInfo), not the options.
+    assert not hasattr(options, "estimation_period")
+    assert not hasattr(options, "estimator_window")
+    assert not hasattr(options, "online")
 
 
 @pytest.mark.parametrize("kind", SCENES)
@@ -122,7 +122,8 @@ def test_stl_registration_before_start(kind, tmp_path):
     vis = new_scene(kind)
     vis.addPrior(prior)
     vis.addSTL(prior, str(mesh), 0.1)
-    vis.addSTL(prior, str(mesh), 0.0, scale=0.001, offset=gtsam.Pose3(gtsam.Rot3(), np.array([0.0, 0.0, 0.01])), color=[1.0, 0.0, 0.0])
+    vis.addSTL(prior, str(mesh), 0.0, visualizer.MeshOptions(scale=0.001, offset=gtsam.Pose3(gtsam.Rot3(), np.array([0.0, 0.0, 0.01])),
+                                                         color=[1.0, 0.0, 0.0], opacity=0.5))
     vis.addSTL(prior, str(mesh), 0.2)
 
 
@@ -141,13 +142,83 @@ def test_stl_arguments_are_checked(kind, tmp_path):
             vis.addSTL(prior, str(mesh), arclength)
     for scale in (0.0, -1.0, float("inf")):
         with pytest.raises(ValueError):
-            vis.addSTL(prior, str(mesh), 0.1, scale=scale)
+            vis.addSTL(prior, str(mesh), 0.1, visualizer.MeshOptions(scale=scale))
+    for opacity in (0.0, 1.5):
+        with pytest.raises(ValueError):
+            vis.addSTL(prior, str(mesh), 0.1, visualizer.MeshOptions(opacity=opacity))
+    with pytest.raises(ValueError):
+        vis.addSTL(prior, str(mesh), 0.1, visualizer.MeshOptions(color=[0.0, 2.0, 0.0]))
     with pytest.raises(ValueError):
         vis.addSTL(prior, str(tmp_path / "missing.stl"), 0.1)
     garbage = tmp_path / "garbage.stl"
     garbage.write_text("not an stl")
     with pytest.raises(ValueError):
         vis.addSTL(prior, str(garbage), 0.1)
+
+
+def test_mesh_options_defaults_and_fields():
+    import gtsam
+    options = visualizer.MeshOptions()
+    assert options.scale == 1.0 and options.opacity == 1.0 and options.color is None
+    assert options.offset.equals(gtsam.Pose3(), 1e-12)
+    options.color = [0.1, 0.2, 0.3]
+    np.testing.assert_allclose(options.color, [0.1, 0.2, 0.3])
+    options.color = None
+    assert options.color is None
+
+
+@pytest.mark.parametrize("kind", SCENES)
+def test_scene_stl_registration_and_checks(kind, tmp_path):
+    """A mesh fixed in the world, with no robot: the same options as a robot's meshes."""
+    import gtsam
+    mesh = tmp_path / "box.stl"
+    mesh.write_text(BOX_STL)
+    vis = new_scene(kind)
+    vis.addSTL(str(mesh))
+    vis.addSTL(str(mesh), visualizer.MeshOptions(scale=2.0, offset=gtsam.Pose3(gtsam.Rot3.Rz(0.3), np.array([1.0, 0.0, 0.0])),
+                                                 color=[0.5, 0.5, 0.5], opacity=0.3))
+    assert vis.robotCount() == 0
+    with pytest.raises(ValueError):
+        vis.addSTL(str(tmp_path / "missing.stl"))
+    with pytest.raises(ValueError):
+        vis.addSTL(str(mesh), visualizer.MeshOptions(scale=-1.0))
+
+
+@pytest.mark.parametrize("kind", SCENES)
+def test_plot_and_runtime_widget_registration(kind):
+    from spacetime import sensors
+    _, prior = make_wnoa_robot()
+    _, other = make_wnoa_robot()
+    vis = new_scene(kind)
+    with pytest.raises(ValueError):
+        vis.addPlotWidget(prior)  # robot not added yet
+    vis.addPrior(prior)
+    vis.addPlotWidget(prior, [sensors.PoseSensor(prior)])
+    with pytest.raises(ValueError):
+        vis.addPlotWidget(prior)  # one panel per robot
+    with pytest.raises(ValueError):
+        vis.addPlotWidget(other)
+    vis.addRuntimeWidget()
+
+
+@pytest.mark.parametrize("kind", SCENES)
+def test_bias_plot_registration(kind):
+    import gtsam
+    import numpy as np
+    from spacetime import sensors
+    vis = new_scene(kind)
+    vis.addBiasPlot(sensors.BiasModel3(), "vector", [(0.0, np.zeros(3)), (0.1, np.ones(3))])
+    vis.addBiasPlot(sensors.BiasModelPose3(), "pose", [(0.0, gtsam.Pose3())])
+    vis.addBiasPlot(sensors.BiasModelPose3())  # no ground truth
+    with pytest.raises(ValueError):
+        vis.addBiasPlot(sensors.BiasModel3(), "unordered", [(0.1, np.zeros(3)), (0.0, np.zeros(3))])
+
+
+def test_messages_can_be_sent_before_the_window_opens():
+    vis = visualizer.Visualizer()
+    vis.sendMessage("queued", 500)
+    vis.hideMessage()
+    vis.sendMessage("until replaced")
 
 
 @pytest.mark.parametrize("kind", SCENES)
@@ -162,7 +233,7 @@ def test_quasi_static_robot_and_stl_registration(kind, tmp_path):
     vis = new_scene(kind)
     vis.addPrior(prior)
     assert vis.robotCount() == 1
-    vis.addSTL(prior, str(mesh), 0.2, color=[0.0, 0.0, 1.0])
+    vis.addSTL(prior, str(mesh), 0.2, visualizer.MeshOptions(color=[0.0, 0.0, 1.0]))
     with pytest.raises(ValueError):
         vis.addSTL(prior, str(mesh), 0.3)
 
@@ -214,8 +285,19 @@ session = st.Session(options)
 window = visualizer.Visualizer(visualizer.VisualizerOptions(), host_mode=getattr(visualizer.HostMode, sys.argv[1]),
                               window_mode=visualizer.WindowMode.Offscreen)
 window.addPrior(prior)
+# The scene mesh, robot mesh, plot panel and runtime bar are built on the GUI thread when the session opens the window.
+import os, tempfile
+mesh = os.path.join(tempfile.mkdtemp(), "box.stl")
+with open(mesh, "w") as f:
+    f.write("solid box\\nfacet normal 0 0 1\\nouter loop\\nvertex 0 0 0\\nvertex 1 0 0\\nvertex 0 1 0\\nendloop\\nendfacet\\nendsolid box\\n")
+window.addSTL(mesh, visualizer.MeshOptions(scale=0.1, color=[0.2, 0.6, 0.2], opacity=0.5))
+window.addSTL(prior, mesh, 0.1, visualizer.MeshOptions(scale=0.01))
+window.addPlotWidget(prior)
+window.addRuntimeWidget()
+window.sendMessage("hello", 200)
 assert isinstance(window, st.interface.ViewerBase)
 session.start(estimator, window)
+window.sendMessage("from the control thread")
 try:
     window.addPrior(prior)
     raise AssertionError("adding after Session.start must raise")
@@ -255,17 +337,13 @@ def test_session_runs_the_window_until_it_is_closed(host_mode, tmp_path):
 def test_video_renderer_options_are_checked(tmp_path):
     import spacetime as st
     options = visualizer.VisualizerOptions()
-    with pytest.raises(ValueError):  # the estimation period is unknown
-        visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"))
-    options.estimation_period = 0.1
     for width, height in ((1, 100), (100, 0)):
         with pytest.raises(ValueError):
             visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"), width, height)
-    options.online = True
-    with pytest.raises(ValueError):  # a video replays a finished run
-        visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"))
-    options.online = False
     video = visualizer.VideoRenderer(options, str(tmp_path / "a.mp4"), width=161, height=91)
+    with pytest.raises(ValueError):  # a video replays a finished run: a real-time session is refused
+        video.setRunInfo(st.interface.RunInfo(period=0.1, real_time=True))
+    video.setRunInfo(st.interface.RunInfo(period=0.1))
     assert isinstance(video, st.interface.ViewerBase)
     assert not video.isOnline()
     assert (video.width, video.height) == (160, 90)
@@ -298,7 +376,6 @@ def test_session_renders_one_video_frame_per_estimation_tick(tmp_path):
     session = st.Session(options)
 
     vis_options = visualizer.VisualizerOptions()
-    vis_options.estimation_period = options.period
     path = tmp_path / "videos" / "run.mp4"
     video = visualizer.VideoRenderer(vis_options, str(path), width=320, height=240)
     video.addPrior(prior)
@@ -329,7 +406,6 @@ def test_renderer_opens_and_closes_before_rendering(tmp_path):
     options.period = 0.25
     session = st.Session(options)
     vis_options = visualizer.VisualizerOptions()
-    vis_options.estimation_period = options.period
     path = tmp_path / "closed.mp4"
     video = visualizer.VideoRenderer(vis_options, str(path))
     video.addPrior(prior)
@@ -360,7 +436,6 @@ def test_the_viewer_keeps_its_estimator_alive():
     options.period = 0.25
     session = st.Session(options)
     vis_options = visualizer.VisualizerOptions()
-    vis_options.estimation_period = options.period
     video = visualizer.VideoRenderer(vis_options, "unused.mp4")
     video.addPrior(prior)
     try:

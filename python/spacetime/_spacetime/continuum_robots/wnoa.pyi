@@ -411,7 +411,7 @@ class PriorOptions:
         ...
 class Prior(spacetime._spacetime.types.StatefulModelBase):
     """
-    The white-noise-on-acceleration GP prior over a robot's grid state, which it owns.
+    The white-noise-on-acceleration GP prior over a robot's grid state, which it owns. Subclass it to change its factors: override a factor hook (unaryFactors, timeFactors, spaceFactors or nodeFactors) and call the base's to keep its own. The hooks return lists of gtsam factors; extendState still sets every node's initial guess.
     """
     @typing.overload
     def __init__(self, length: typing.SupportsFloat | typing.SupportsIndex, nodes: typing.SupportsInt | typing.SupportsIndex, options: PriorOptions = ...) -> None:
@@ -427,6 +427,10 @@ class Prior(spacetime._spacetime.types.StatefulModelBase):
         """
         Q1..Q4 resolved over the state's nodes and segments (wnoa.CovarianceProfiles).
         """
+    def nodeFactors(self, node: Node, previous: Node, n: typing.SupportsInt | typing.SupportsIndex) -> list[gtsam.gtsam.NonlinearFactor]:
+        """
+        More factors for each new node (`previous`: the node at its arclength in the previous row, or None in the first row); none by default.
+        """
     def options(self) -> PriorOptions:
         """
         The prior's options.
@@ -434,6 +438,18 @@ class Prior(spacetime._spacetime.types.StatefulModelBase):
     def queryJacobians(self, time: typing.SupportsFloat | typing.SupportsIndex, arclength: typing.SupportsFloat | typing.SupportsIndex, values: gtsam.gtsam.Values) -> tuple[spacetime._spacetime.types.NodeValues, dict[int, typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"]]]:
         """
         (node values, {corner key: node dim x key dim Jacobian}) at (time, arclength); (None, {}) where query is None.
+        """
+    def spaceFactors(self, previous: Node, node: Node, segment: typing.SupportsInt | typing.SupportsIndex) -> list[gtsam.gtsam.NonlinearFactor]:
+        """
+        The space factors between consecutive nodes of a row, `previous` then `node` (Q2, Q4 of segment index `segment`).
+        """
+    def timeFactors(self, previous: Node, node: Node, n: typing.SupportsInt | typing.SupportsIndex) -> list[gtsam.gtsam.NonlinearFactor]:
+        """
+        The time factors between `node` and `previous`, the node at its arclength in the previous row (Q1, Q3 of node index `n`).
+        """
+    def unaryFactors(self, base: Node) -> list[gtsam.gtsam.NonlinearFactor]:
+        """
+        The unary (boundary) factors on a row's base node (a wnoa.Node): towards options().base_start_point, covariance Q0. Added to every row's base, or the first row's only with remove_unary.
         """
 class InterpolationFactor(gtsam.gtsam.NoiseModelFactor):
     """

@@ -189,16 +189,23 @@ namespace Spacetime::ContinuumRobots::WNOA
         /// Q1..Q4 resolved over the state's nodes and segments (see CovarianceOverrides).
         const CovarianceProfiles<Pose> &covarianceProfiles() const { return *m_Q; }
 
+        /// The prior factors a hook returns (see unaryFactors, timeFactors, spaceFactors, nodeFactors).
+        using Factors = std::vector<std::shared_ptr<gtsam::NonlinearFactor>>;
+
         /**
          * @brief Append a node row at `time` (see GridPriorBase::beginRow) and return its prior
-         *        factors. Initial values average the zero-error predictions from the
-         *        previous row and from the unary reference / previous spatial node.
+         *        factors, which the hooks below build: for each new node, timeFactors to the
+         *        previous row, unaryFactors on the base node (every row's, or the first row's
+         *        only with PriorOptions::remove_unary), spaceFactors to the previous node of the
+         *        row, and nodeFactors. Initial values average the zero-error predictions from
+         *        the previous row and from the unary reference / previous spatial node, whatever
+         *        the hooks return.
          * @return No factors if `time` is not after the last row.
          * @throws std::runtime_error if the state holds a node that is not a NodeT.
          */
-        std::vector<std::shared_ptr<gtsam::NonlinearFactor>> extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+        Factors extendState(Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
         {
-            std::vector<std::shared_ptr<gtsam::NonlinearFactor>> new_factors;
+            Factors new_factors;
             if (!this->beginRow(km, time))
                 return new_factors;
             auto state = this->state();
@@ -212,60 +219,40 @@ namespace Spacetime::ContinuumRobots::WNOA
                 if (!current_node)
                     throw std::runtime_error("WNOA::Prior::extendState expected a WNOA node in the state.");
 
-                // Add time factor if applicable
                 typename NodeType::ValuesType temporal_reference_values;
                 typename NodeType::ValuesType spatial_reference_values;
 
-                // Add time factor if there is a previous temporal node to connect to
+                // Time factors if there is a previous temporal node to connect to
                 std::shared_ptr<NodeType> previous_temporal_node = state->getPreviousTemporalNode(current_node);
                 if (previous_temporal_node != nullptr)
                 {
-                    double dt = current_node->time - previous_temporal_node->time;
-                    const MatrixN &Q1 = m_Q->Q1.at(n);
-                    const MatrixN &Q3 = m_Q->Q3.at(n);
-                    if (m_options.factor_type == FactorType::Experimental)
-                        appendFactors(new_factors, Experimental::BinaryTimeFactor::createFactors<Pose>(previous_temporal_node, current_node, Q1, Q3));
-                    else
-                        new_factors.push_back(BinaryTimeFactor::createFactor<Pose>(previous_temporal_node, current_node, Q1, Q3));
-
+                    appendFactors(new_factors, timeFactors(previous_temporal_node, current_node, n));
+                    const double dt = current_node->time - previous_temporal_node->time;
                     typename NodeType::ValuesType previous_temporal_values = previous_temporal_node->getValues(current_values);
                     temporal_reference_values = BinaryTimeFactor::Factor<Pose>::getZeroErrorNode(previous_temporal_values, dt);
                 }
 
-                // Add unary factor to the base node if applicable
-                if (i == state->estimation_nodes.size() - state->spatial_dim)
+                if (n == 0)
                 {
                     // Boundary (unary) factors on the base node of every row, or of the first
                     // row only with remove_unary
                     if (!m_options.remove_unary || previous_temporal_node == nullptr)
-                    {
-                        if (m_options.factor_type == FactorType::Experimental)
-                            appendFactors(new_factors, Experimental::UnaryFactor::createFactors<Pose>(current_node, m_options.base_start_point, m_options.Q0));
-                        else
-                            new_factors.push_back(UnaryFactor::createFactor<Pose>(current_node, m_options.base_start_point, m_options.Q0));
-                    }
-
-                    // typename NodeType::ValuesType unary_reference_values = unary_factor->getZeroErrorNode();
+                        appendFactors(new_factors, unaryFactors(current_node));
 
                     typename NodeType::ValuesType initial_values = (previous_temporal_node != nullptr)
                                                                        ? Functions<Pose>::average(temporal_reference_values, m_options.base_start_point)
                                                                        : m_options.base_start_point;
                     current_node->setValues(new_values, initial_values);
                 }
-                // Add spatial factors if applicable
-                else if (i > state->estimation_nodes.size() - state->spatial_dim)
+                else
                 {
+                    // Space factors to the previous node of the row
                     auto previous_spatial_node = std::dynamic_pointer_cast<NodeType>(state->estimation_nodes.at(i - 1));
                     if (!previous_spatial_node)
                         throw std::runtime_error("WNOA::Prior::extendState expected a WNOA node in the state.");
-                    double ds = current_node->arclength - previous_spatial_node->arclength;
-                    const MatrixN &Q2 = m_Q->Q2.at(n - 1); // the segment [s_{n-1}, s_n]
-                    const MatrixN &Q4 = m_Q->Q4.at(n - 1);
-                    if (m_options.factor_type == FactorType::Experimental)
-                        appendFactors(new_factors, Experimental::BinarySpaceFactor::createFactors<Pose>(previous_spatial_node, current_node, Q2, Q4));
-                    else
-                        new_factors.push_back(BinarySpaceFactor::createFactor<Pose>(previous_spatial_node, current_node, Q2, Q4, m_options.factor_type == FactorType::Legacy));
+                    appendFactors(new_factors, spaceFactors(previous_spatial_node, current_node, n - 1));
 
+                    const double ds = current_node->arclength - previous_spatial_node->arclength;
                     typename NodeType::ValuesType previous_spatial_values = previous_spatial_node->getValues(new_values);
                     // FactorType::Experimental keeps the coupled guess it has always used.
                     spatial_reference_values = BinarySpaceFactor::Factor<Pose>::getZeroErrorNode(previous_spatial_values, ds, m_options.factor_type != FactorType::WNOA);
@@ -276,13 +263,85 @@ namespace Spacetime::ContinuumRobots::WNOA
                         current_node->setValues(new_values, spatial_reference_values);
                 }
                 current_node->initializeVariables(new_values, current_values);
+                appendFactors(new_factors, nodeFactors(current_node, previous_temporal_node, n));
             }
 
             return new_factors;
         }
 
+        /**
+         * @name Factor hooks
+         * What extendState adds for each new node. Override one in a derived prior (in C++ or
+         * Python) to change the prior's factors, e.g. to replace the WNOA space factors or to add
+         * priors on a custom node's variables; call this class's to keep its factors. The hooks
+         * only build factors: extendState sets every node's initial guess itself, so the
+         * variables they constrain already exist (in the new or current values).
+         * @{
+         */
+
+        /**
+         * @brief The unary (boundary) factors on a row's base node: pulling its pose, strain and
+         *        velocity towards PriorOptions::base_start_point with covariance Q0.
+         * @param base The row's base node (arclength 0).
+         */
+        virtual Factors unaryFactors(const std::shared_ptr<NodeType> &base) const
+        {
+            if (m_options.factor_type == FactorType::Experimental)
+                return Experimental::UnaryFactor::createFactors<Pose>(base, m_options.base_start_point, m_options.Q0);
+            return {UnaryFactor::createFactor<Pose>(base, m_options.base_start_point, m_options.Q0)};
+        }
+
+        /**
+         * @brief The time factors between a node and the same node of the previous row: the
+         *        pose integrates the velocity, the strain is a random walk (Q1, Q3 of node n).
+         * @param previous The node at the same arclength in the previous row.
+         * @param node The new node.
+         * @param n The nodes' spatial index along the row (0 at the base).
+         */
+        virtual Factors timeFactors(const std::shared_ptr<NodeType> &previous, const std::shared_ptr<NodeType> &node, unsigned int n) const
+        {
+            const MatrixN &Q1 = m_Q->Q1.at(n);
+            const MatrixN &Q3 = m_Q->Q3.at(n);
+            if (m_options.factor_type == FactorType::Experimental)
+                return Experimental::BinaryTimeFactor::createFactors<Pose>(previous, node, Q1, Q3);
+            return {BinaryTimeFactor::createFactor<Pose>(previous, node, Q1, Q3)};
+        }
+
+        /**
+         * @brief The space factors between consecutive nodes of a row: the pose integrates the
+         *        strain, the velocity is a random walk (Q2, Q4 of segment `segment`).
+         * @param previous The row's node before `node` (lower arclength).
+         * @param node The new node.
+         * @param segment The segment's index: `previous`'s spatial index.
+         */
+        virtual Factors spaceFactors(const std::shared_ptr<NodeType> &previous, const std::shared_ptr<NodeType> &node, unsigned int segment) const
+        {
+            const MatrixN &Q2 = m_Q->Q2.at(segment); // the segment [s_segment, s_segment+1]
+            const MatrixN &Q4 = m_Q->Q4.at(segment);
+            if (m_options.factor_type == FactorType::Experimental)
+                return Experimental::BinarySpaceFactor::createFactors<Pose>(previous, node, Q2, Q4);
+            return {BinarySpaceFactor::createFactor<Pose>(previous, node, Q2, Q4, m_options.factor_type == FactorType::Legacy)};
+        }
+
+        /**
+         * @brief More factors for each new node, after its initial guess is set
+         *        (Types::Node::initializeVariables): none by default. E.g. a node with extra
+         *        variables (a bias) gives them priors here, so they stay observable.
+         * @param node The new node.
+         * @param previous The node at the same arclength in the previous row, or null in the first row.
+         * @param n The node's spatial index along the row (0 at the base).
+         */
+        virtual Factors nodeFactors(const std::shared_ptr<NodeType> &node, const std::shared_ptr<NodeType> &previous, unsigned int n) const
+        {
+            (void)node;
+            (void)previous;
+            (void)n;
+            return {};
+        }
+        /// @}
+
     private:
-        static void appendFactors(std::vector<std::shared_ptr<gtsam::NonlinearFactor>> &factors, std::vector<std::shared_ptr<gtsam::NonlinearFactor>> &&more)
+        static void appendFactors(Factors &factors, Factors &&more)
         {
             factors.insert(factors.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
         }

@@ -277,9 +277,7 @@ namespace JointDemo
         Spacetime::Interface::ViewerBase *viewer = nullptr;
         namespace Vis = Spacetime::Visualization;
         Vis::VisualizerOptions vis_options;
-        vis_options.online = false;
-        vis_options.estimator_window = estimator.isBatch() ? Spacetime::Estimator::BATCH_LAG : estimator.smootherLag();
-        vis_options.estimation_period = period; // one video frame per estimation tick (V, or --video)
+        // The session gives the viewer its period (one video frame per estimation tick, V or --video) and the estimator's window.
         // The 3D views, drawn in the window and in the video alike.
         auto build_scene = [&](Vis::Default::Scene &scene)
         {

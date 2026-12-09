@@ -7,17 +7,18 @@ import collections.abc
 import spacetime._spacetime
 import typing
 from . import ros2
-__all__: list[str] = ['Session', 'SessionOptions', 'SnapshotHistory', 'ViewerBase', 'ros2']
+__all__: list[str] = ['RunInfo', 'Session', 'SessionOptions', 'SnapshotHistory', 'ViewerBase', 'ros2']
 class SessionOptions:
     """
     What every interface's Session is constructed with.
     """
+    UNTIL_STOPPED: typing.ClassVar[float]
     def __init__(self) -> None:
         ...
     @property
     def end_time(self) -> float:
         """
-        Time to stop estimating at [s]. Negative: until the data ends (unbounded for live data).
+        Time to stop estimating at [s]. Negative: until the data ends (unbounded for live data). UNTIL_STOPPED: until stopped.
         """
     @end_time.setter
     def end_time(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
@@ -33,7 +34,7 @@ class SessionOptions:
     @property
     def real_time(self) -> bool:
         """
-        Paced by the wall clock, or as fast as possible (deterministic).
+        Paced by the wall clock, or as fast as possible (deterministic). The one place a run's mode is set: the session's viewer follows it, playing back live in real time and replaying the finished run otherwise.
         """
     @real_time.setter
     def real_time(self, arg0: bool) -> None:
@@ -45,6 +46,40 @@ class SessionOptions:
         """
     @start_time.setter
     def start_time(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+class RunInfo:
+    """
+    What a session tells its viewer about the run before opening it (ViewerBase.setRunInfo), derived from the session's options and the estimator, so nothing here is set on the viewer by hand.
+    """
+    @typing.overload
+    def __init__(self) -> None:
+        ...
+    @typing.overload
+    def __init__(self, period: typing.SupportsFloat | typing.SupportsIndex = -1.0, real_time: bool = False, estimator_window: typing.SupportsFloat | typing.SupportsIndex = -1.0) -> None:
+        ...
+    @property
+    def estimator_window(self) -> float:
+        """
+        A sliding-window estimator's lag [s]: the viewer's display delay is clamped to it. <= 0: unknown or batch.
+        """
+    @estimator_window.setter
+    def estimator_window(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def period(self) -> float:
+        """
+        Time between estimates [s] (SessionOptions.period): offline, the viewer steps between ticks and records one video frame per tick. <= 0: unknown.
+        """
+    @period.setter
+    def period(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def real_time(self) -> bool:
+        """
+        Whether the session runs in real time (SessionOptions.real_time; always for ROS2): live playback, else a replay.
+        """
+    @real_time.setter
+    def real_time(self, arg0: bool) -> None:
         ...
 class ViewerBase:
     """
@@ -72,9 +107,9 @@ class ViewerBase:
         """
         Shows the results until closed; returns an exit code. Returns at once if requestClose() came first.
         """
-    def setEstimationPeriod(self, period: typing.SupportsFloat | typing.SupportsIndex) -> None:
+    def setRunInfo(self, run: RunInfo) -> None:
         """
-        Called by Session.start just before open() with the session's period [s] (SessionOptions.period). Ignored by default.
+        Called by Session.start just before open() with what the session runs (a RunInfo: its period, whether it runs in real time, and the estimator's window). The session is the one place these are declared: a viewer plays back live in real time, and replays the finished run otherwise. Ignored by default.
         """
 class Session:
     """

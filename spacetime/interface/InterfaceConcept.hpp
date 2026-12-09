@@ -50,6 +50,7 @@
 #define SPACETIME_INTERFACE_INTERFACECONCEPT_HPP
 
 #include <concepts>
+#include <limits>
 #include <string_view>
 
 #include <spacetime/estimator/Estimator.hpp>
@@ -72,8 +73,11 @@ namespace Spacetime::Interface
     /// What every interface's Session is constructed with.
     struct SessionOptions
     {
+        /// An end_time that never comes: estimate until the session is stopped (requestStop(), or closing its viewer), e.g. while another thread feeds live measurements.
+        static constexpr double UNTIL_STOPPED = std::numeric_limits<double>::infinity();
+
         double start_time = 0.0;    ///< Time of the first estimate.
-        double end_time = -1.0;     ///< Time to stop estimating at. If negative: until the data ends (see resolveEndTime).
+        double end_time = -1.0;     ///< Time to stop estimating at. If negative: until the data ends (see resolveEndTime); UNTIL_STOPPED: until stopped.
         double period = 1.0 / 30.0; ///< Time between estimates, and so between nodes.
         bool real_time = false;     ///< Follow a real-time clock, rather than estimate as fast as possible.
     };

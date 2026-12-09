@@ -35,6 +35,7 @@ A continuous-time-and-space state estimation framework for real-time dynamic sta
 - [Quick Start](#quick-start)
 - [Installation](INSTALL.md): building from source, the tests, the documentation, and using spacetime from another CMake project
 - [Getting Started](docs/getting_started.md): the core concepts, minimal examples in C++ and Python, interfaces, the visualizer and the demos
+- [Tutorials](docs/tutorials.md): fourteen short programs in C++ and Python, one idea each, from a first robot to custom sensors, priors and ROS2
 - [Contributing](#contributing)
 - [FAQ](#faq)
 - [Publications](#publications)
@@ -135,7 +136,7 @@ session.join()                  # estimates, then shows the window until it is c
 - `spacetime` on PyPI is an unrelated project. If it is installed, run `pip uninstall spacetime` first.
 - In Colab, prefix the command with `%` or `!`, and restart the session if `spacetime` was imported before.
 
-Next, [Getting Started](docs/getting_started.md) walks through a first estimate. To use the C++ library, or to build the Python bindings from source, see [Installation](INSTALL.md).
+Next, [Getting Started](docs/getting_started.md) walks through a first estimate, and the [Tutorials](docs/tutorials.md) take it one idea at a time. To use the C++ library, or to build the Python bindings from source, see [Installation](INSTALL.md).
 
 <br>
 

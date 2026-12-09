@@ -146,6 +146,60 @@ def test_online_viewer_follows_the_session_clock():
     assert viewer.live() == pytest.approx(session.now())
 
 
+class RunInfoViewer(FakeViewer):
+    """A FakeViewer that records the RunInfo the session gives it, and follows its mode."""
+
+    def __init__(self):
+        super().__init__(online=False)
+        self.run_info = None
+
+    def setRunInfo(self, run):
+        self.log.append("run_info")
+        self.run_info = run
+        self.online = run.real_time
+
+
+def test_the_session_gives_its_viewer_the_run_info():
+    """The period, real-time mode and estimator window are declared once, on the session and
+    estimator: the session hands them to its viewer before opening it."""
+    _, prior = make_wnoa_robot()
+    estimator = st.Estimator(0.5)  # a sliding window: its lag is the viewer's window
+    estimator.addModel(prior)
+    viewer = RunInfoViewer()
+    options = st.SessionOptions()
+    options.end_time = 0.5
+    options.period = 0.25
+    session = st.Session(options)
+    session.start(estimator, viewer)
+    session.join()
+    assert viewer.log[:2] == ["run_info", "open"]
+    assert viewer.run_info.period == pytest.approx(0.25)
+    assert not viewer.run_info.real_time
+    assert viewer.run_info.estimator_window == pytest.approx(0.5)
+
+
+def test_until_stopped_runs_a_real_time_session_until_requested():
+    _, prior = make_wnoa_robot()
+    estimator = st.Estimator(0.5)
+    estimator.addModel(prior)
+    viewer = RunInfoViewer()
+    options = st.SessionOptions()
+    options.end_time = st.SessionOptions.UNTIL_STOPPED
+    options.period = 0.05
+    options.real_time = True
+    session = st.Session(options)
+    session.start(estimator, viewer)
+    assert viewer.run_info.real_time and viewer.online  # the viewer follows the session's mode
+    assert viewer.log[2][0] == "play"  # live playback begins at once
+    import time
+    time.sleep(0.2)
+    assert not session.finished()
+    session.requestStop()
+    session.join()
+    assert session.finished()
+    assert session.endTime() == float("inf")
+
+
 def test_closing_the_viewer_stops_the_session():
     _, prior = make_wnoa_robot(nodes=5)
     estimator = batch_estimator()

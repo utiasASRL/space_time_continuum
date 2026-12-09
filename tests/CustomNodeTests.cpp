@@ -113,11 +113,9 @@ namespace Spacetime
         sensor->addMeasurement(tipPose(0.05, 0.75));
         sensor->addMeasurement(tipPose(0.1, 1.0));
 
-        auto options = Testing::estimatorOptions(Estimator::BATCH_LAG);
-        // The temperatures have only priors, so they are unlinked from the rest of the graph,
-        // which METIS cannot order (see Types::Node::initializeVariables).
-        options.lm_params.orderingType = gtsam::Ordering::COLAMD;
-        Estimator estimator(options);
+        // The temperatures have only priors, so they are unlinked from the rest of the graph: the
+        // batch solve orders it with COLAMD, as METIS cannot (see Estimator::finalize).
+        Estimator estimator(Testing::estimatorOptions(Estimator::BATCH_LAG));
         estimator.addPrior(prior);
         estimator.addSensor(sensor);
         for (const double time : {0.0, 0.1})

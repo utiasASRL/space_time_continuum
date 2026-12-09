@@ -53,28 +53,26 @@ namespace Spacetime::Visualization::Default
         /**
          * @param options Display options: the first camera (if any) is the video's viewpoint (without
          *        one, the camera looks from CameraOptions' default direction and is fitted to
-         *        everything the run shows), and
-         *        the video has one frame per `estimation_period` of the run, played at
-         *        1 / estimation_period fps (real time).
+         *        everything the run shows). The video has one frame per period of the run (the
+         *        session's, see setRunInfo), played at 1 / period fps (real time).
          * @param video Output file and frame size.
          * @param build See BuildFn.
-         * @throws std::invalid_argument if `options.online`, `options.estimation_period` is not
-         *         positive, or the frame size is under 2 x 2 pixels.
+         * @throws std::invalid_argument if the frame size is under 2 x 2 pixels. A period still
+         *         unset is an error of open().
          */
         VideoRenderer(VisualizerOptions options, VideoOptions video, BuildFn build);
 
         /**
          * @brief A renderer drawing `estimator`'s models: open() adds the views of every model
          *        the estimator has by then (see Scene::addModelViews), then runs `build`. The
-         *        session's period fills in `options.estimation_period` if it is unset, and the
-         *        estimator's lag `options.estimator_window` if left at -1. E.g.
+         *        session gives it the run's period and estimator window (setRunInfo). E.g.
          *        `Spacetime::Renderer renderer(estimator); session.start(estimator, renderer);`.
          * @param estimator The estimator a session opens this renderer on (it must be this one).
          * @param options Display options (see the other constructor).
          * @param video Output file and frame size.
          * @param build See BuildFn; runs after the estimator's views are added.
-         * @throws std::invalid_argument if `options.online`, or the frame size is under 2 x 2
-         *         pixels. A period still unset is an error of open().
+         * @throws std::invalid_argument if the frame size is under 2 x 2 pixels. A period still
+         *         unset is an error of open().
          */
         explicit VideoRenderer(Estimator &estimator, VisualizerOptions options = VisualizerOptions(), VideoOptions video = VideoOptions(),
                                BuildFn build = nullptr);
@@ -95,8 +93,13 @@ namespace Spacetime::Visualization::Default
          */
         void open(Estimator &estimator, ClosedCallback on_closed) override;
 
-        /// Interface::ViewerBase: sets VisualizerOptions::estimation_period if it is unset (<= 0). Before open().
-        void setEstimationPeriod(double period) override;
+        /**
+         * @brief Interface::ViewerBase: the run rendered: its period (one frame per tick) and
+         *        estimator window. Before open().
+         * @throws std::invalid_argument for a real-time run (a video replays a finished run);
+         *         std::logic_error if already opened.
+         */
+        void setRunInfo(const RunInfo &run) override;
 
         /// Interface::ViewerBase: always false (a video replays a finished run).
         bool isOnline() const override { return false; }

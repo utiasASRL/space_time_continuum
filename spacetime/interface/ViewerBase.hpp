@@ -22,6 +22,27 @@ namespace Spacetime::Interface
     class ViewerSession;
 
     /**
+     * @brief What a session tells its viewer about the run, before opening it (see
+     *        ViewerBase::setRunInfo). Nothing here is set by the user on the viewer: the session
+     *        derives it from its options and the estimator, so each is declared once.
+     */
+    struct RunInfo
+    {
+        /// Time between estimates [s] (SessionOptions::period): offline, the viewer steps between ticks and records one video frame per tick, at 1 / period fps. <= 0: unknown.
+        double period = -1.0;
+        /// Whether the session runs in real time (SessionOptions::real_time, always for ROS2): the viewer then plays back live, and otherwise replays the run once it has ended.
+        bool real_time = false;
+        /// A sliding-window estimator's lag [s] (EstimatorOptions::smootherLag): the viewer's display delay is clamped to it and its timeline highlights it. <= 0: unknown or batch.
+        double estimator_window = -1.0;
+    };
+
+    /// The RunInfo of a session with this `period` and `real_time` flag running `estimator`.
+    inline RunInfo runInfo(const Estimator &estimator, double period, bool real_time)
+    {
+        return RunInfo{period, real_time, estimator.isBatch() ? -1.0 : estimator.smootherLag()};
+    }
+
+    /**
      * @brief Shows an estimator's results; run by a session (see ViewerSession, and the file
      *        comment). Its lifecycle, driven by the session: open() (before estimation starts),
      *        beginPlayback() (right after it starts if isOnline(), else once it has ended), then
@@ -54,11 +75,15 @@ namespace Spacetime::Interface
         virtual void open(Estimator &estimator, ClosedCallback on_closed) = 0;
 
         /**
-         * @brief The session's time between estimates [s] (SessionOptions::period), given by
-         *        the session just before open(), e.g. to step between ticks or time a video's
-         *        frames. Ignored by default.
+         * @brief What the session runs (see RunInfo): its period, whether it runs in real time,
+         *        and the estimator's window, given by the session just before open(). The session
+         *        is the only place these are declared: a viewer follows them, e.g. playing back
+         *        live (isOnline()) in real time and replaying the run once it has ended otherwise.
+         *        Ignored by default.
+         * @throws std::invalid_argument if the viewer cannot show such a run (e.g. a video
+         *         renderer, which replays a finished run, in real time).
          */
-        virtual void setEstimationPeriod(double period) { (void)period; }
+        virtual void setRunInfo(const RunInfo &run) { (void)run; }
 
         /// Whether playback follows the live estimate (beginPlayback right after estimation starts) or replays it once it has ended.
         virtual bool isOnline() const = 0;

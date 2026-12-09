@@ -284,13 +284,25 @@ class StatefulModelBase(Model):
         """
         Wraps `inner_factor` (on the node type's interpolated keys) to evaluate it on the state at (time, arclength). Default: on the nearest node; None outside the state's extent or without interpolated keys.
         """
+    @typing.overload
     def query(self, time: typing.SupportsFloat | typing.SupportsIndex, arclength: typing.SupportsFloat | typing.SupportsIndex, values: gtsam.gtsam.Values) -> NodeValues:
         """
         The node values at (time, arclength), or None if unresolvable (outside the extent, or a needed node not in `values`). A Python override may return (node values, conditional covariance).
         """
+    @typing.overload
+    def query(self, time: typing.SupportsFloat | typing.SupportsIndex, arclength: typing.SupportsFloat | typing.SupportsIndex, snapshot: spacetime._spacetime.EstimatorSnapshot) -> NodeValues:
+        """
+        The node values at (time, arclength) of `snapshot` (e.g. estimator.getSnapshot()), or None if unresolvable (e.g. outside a fixed-lag smoother's window).
+        """
+    @typing.overload
     def queryCovariance(self, time: typing.SupportsFloat | typing.SupportsIndex, arclength: typing.SupportsFloat | typing.SupportsIndex, values: gtsam.gtsam.Values, posterior: spacetime._spacetime.PosteriorCovariance = None) -> tuple[NodeValues, typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"], typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"]]:
         """
         (node values, conditional covariance, posterior covariance) at (time, arclength); the posterior covariance is empty without `posterior`.
+        """
+    @typing.overload
+    def queryCovariance(self, time: typing.SupportsFloat | typing.SupportsIndex, arclength: typing.SupportsFloat | typing.SupportsIndex, snapshot: spacetime._spacetime.EstimatorSnapshot) -> tuple[NodeValues, typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"], typing.Annotated[numpy.typing.NDArray[numpy.float64], "[m, n]"]]:
+        """
+        (node values, conditional covariance, posterior covariance) at (time, arclength) of `snapshot`; the posterior covariance is empty unless the estimator computes covariances (EstimatorOptions.compute_covariance).
         """
     def state(self) -> State:
         """

@@ -39,7 +39,7 @@ namespace Spacetime
         const VisualizerOptions defaults;
         EXPECT_TRUE(options.cameras.empty());
         EXPECT_DOUBLE_EQ(options.robot.radius, defaults.robot.radius);
-        EXPECT_EQ(options.robot.spatial_interpolation_points, 0u);
+        EXPECT_EQ(options.robot.spatial_interpolation_points, defaults.robot.spatial_interpolation_points);
     }
 
     TEST(ConfigLoaderVisualizer, ReadsEveryCameraInOrder)

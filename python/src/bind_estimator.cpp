@@ -109,6 +109,30 @@ namespace SpacetimePython
             .def_readonly("covariance_enabled", &EstimatorSnapshot::covariance_enabled, "Whether the estimator extracts covariances.")
             .def_readonly("batch", &EstimatorSnapshot::batch, "Whether the estimator runs in batch mode.");
 
+        // StatefulModelBase (bound before this class) queries a snapshot too: overloads of its query
+        // and queryCovariance, added here so that their signatures name EstimatorSnapshot.
+        {
+            py::object stateful = py::type::of<StatefulModelBase>();
+            stateful.attr("query") = py::cpp_function(
+                [](const StatefulModelBase &self, double time, double arclength, const EstimatorSnapshot &snapshot)
+                { return self.query(time, arclength, snapshot.values); },
+                py::name("query"), py::is_method(stateful), py::sibling(py::getattr(stateful, "query", py::none())), py::arg("time"),
+                py::arg("arclength"), py::arg("snapshot"),
+                "The node values at (time, arclength) of `snapshot` (e.g. estimator.getSnapshot()), or None if unresolvable "
+                "(e.g. outside a fixed-lag smoother's window).");
+            stateful.attr("queryCovariance") = py::cpp_function(
+                [](const StatefulModelBase &self, double time, double arclength, const EstimatorSnapshot &snapshot)
+                {
+                    Eigen::MatrixXd conditional, posterior;
+                    auto node = self.query(time, arclength, snapshot.values, &conditional, snapshot.covariance.get(), &posterior);
+                    return py::make_tuple(node, conditional, posterior);
+                },
+                py::name("queryCovariance"), py::is_method(stateful), py::sibling(py::getattr(stateful, "queryCovariance", py::none())),
+                py::arg("time"), py::arg("arclength"), py::arg("snapshot"),
+                "(node values, conditional covariance, posterior covariance) at (time, arclength) of `snapshot`; the posterior "
+                "covariance is empty unless the estimator computes covariances (EstimatorOptions.compute_covariance).");
+        }
+
         py::class_<Estimator::BatchTimings>(m, "BatchTimings", "Wall-clock timings [s] of the batch solve, filled in by Estimator.finalize().")
             .def_readonly("solve", &Estimator::BatchTimings::solve, "The single Levenberg-Marquardt solve.")
             .def_readonly("covariance", &Estimator::BatchTimings::covariance, "Posterior covariance extraction (0 unless compute_covariance).");

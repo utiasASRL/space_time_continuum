@@ -2,6 +2,39 @@
 
 All notable changes to this repository will be documented here, with possible breaking changes highlighted. This repository is still under development, with breaking changes occurring semi-regularly. We hope to solidify the user-facing API and reduce the number of breaking changes moving forward.
 
+## Dec 9, 2026
+
+- Tutorials: fourteen short programs, one idea each, in `examples/tutorials/tutorialN.cpp` and `python/examples/tutorials/tutorialN.py`, listed in [docs/tutorials.md](docs/tutorials.md). They cover a first robot, joints and end effectors, covariance overrides, options, online estimation, custom sensors, actuators, priors and nodes, ROS2, the visualizer, queries, a constant estimated with a constant bias, and an unknown estimated with a bias model. `python/tests/test_tutorials.py` runs them all. Their files are in the new `assets/examples/` folder: two STL meshes and an RViz configuration (`spacetime.rviz`).
+- `Biases::ConstantBias<T>` (`spacetime/estimator/bias_models/ConstantBias.hpp`; Python: `sensors.ConstantBias3`, `sensors.ConstantBiasPose3`, with `ConstantBiasOptions3`/`ConstantBiasOptionsPose3`): a bias that does not change, e.g. a sensor's extrinsic found by calibration. It adds one variable, with a prior, at the first estimate, and none after; `key()` gives it to a sensor's factors, and `query(values)` and `covariance(posterior)` read it without a time or arclength. `Types::KeyManager::restamp` moves its key to each estimate's time, so a fixed-lag smoother never marginalizes it.
+- `Sensors::RelativePointFactor` (Python: `sensors.RelativePointFactor`): a point seen from a pose, error T^-1 p - measured, for sensors of one's own.
+- A `PlotWidget` built from named states draws each state's ground truth: `NamedState::ground_truth`, (time, components) pairs drawn over the state's first variable. In Python, `addBiasPlot(bias, name, ground_truth)` plots a `BiasModel3` or `BiasModelPose3` this way.
+- Python: `sensors.BiasModelPose3`, `BiasOptionsPose3` and `BiasNodeValuesPose3` (a `BiasModel<gtsam::Pose3>`). `BiasModel3` and `BiasModelPose3` can now be constructed (`options`, `arclength`) and added to an estimator as models of their own, and their `weights(time)` give a sensor the bias node keys around a time.
+- STL meshes in the scene, not attached to a robot: `Visualization::Default::SceneMesh(path, MeshOptions)`, or `addSTL(path, MeshOptions)` in Python. G toggles them together with the robots' meshes.
+- New `Visualization::MeshOptions` (`scale`, `offset`, `color`, `opacity`), shared by robot and scene meshes. In Python, `visualizer.MeshOptions(scale=..., offset=..., color=..., opacity=...)`.
+  - **Breaking:** `ContinuumRobot::addSTL(path, arclength, scale, offset)` is now `addSTL(path, arclength, MeshOptions = {})`. In Python, `addSTL(prior, stl_path, arclength, scale, offset, color)` is now `addSTL(prior, stl_path, arclength, options=MeshOptions())`.
+- The session alone declares how a run goes, and the viewer follows it.
+  - The session hands its viewer an `Interface::RunInfo` (period, `real_time`, the estimator's sliding-window length) before opening it, through the new `ViewerBase::setRunInfo`.
+  - **Breaking:** `VisualizerOptions::online`, `estimation_period` and `estimator_window` are removed, as is `ViewerBase::setEstimationPeriod`. A viewer built without a session (`Scene`, `Default::Visualizer`) takes a `RunInfo` constructor argument.
+  - `VideoRenderer` refuses a real-time session with `std::invalid_argument`, as a video replays a finished run.
+- **Breaking:** `VisualizerOptions::show_info_label` is removed. It was never read.
+- `SessionOptions::UNTIL_STOPPED` (Python too) as `end_time` runs a session until `requestStop()` or until its window closes. Without preloaded data, a real-time session would otherwise end at once.
+- Factor hooks on `WNOA::Prior` (overridable from Python too): `unaryFactors`, `timeFactors`, `spaceFactors` and `nodeFactors`. Overriding one changes part of the prior without copying `extendState`. The defaults build the same factors as before. `nodeFactors` (empty by default) is where a custom node's extra variables get their factors.
+- A batch solve ordered with METIS falls back to COLAMD, with an info message, when the graph has unlinked parts (e.g. a custom node's variables tied only to each other), which crashed METIS.
+- Typed snapshot queries on grid priors:
+  - `query(time, s, snapshot)` returns the prior's node values, or null outside the snapshot;
+  - `queryCovariance(time, s, snapshot)` returns `{values, conditional, posterior}`.
+
+  Both are in Python too, as overloads that take a snapshot.
+- New `Visualization::Default::robotView(scene, prior)`, which finds the view drawn for a prior (e.g. to attach a mesh or a plot panel to it in a `build` function), and `Scene::modelView(model)`.
+- New `Interface::Ros2::init(argc, argv)`, `shutdown()` and `ok()`, so a C++ program needs no rclcpp include of its own.
+- New visualizer defaults:
+  - Covariance ellipsoids are shown when the snapshot carries a posterior covariance (`EstimatorOptions::compute_covariance`), and hidden otherwise. C still toggles them, and after that the choice holds. New `ContinuumRobot::covarianceShown()`.
+  - Without a configured camera, the window starts at `CameraOptions`' default viewpoint, now position (0.1, -1, 0.3) looking at (0, 0, 0.1), instead of VTK's view from above. R looks from that direction, backed off to fit the scene, as the video renderer already did.
+  - `RobotOptions::spatial_interpolation_points` defaults to 3 (was 0).
+- New in Python:
+  - `addPlotWidget(prior, ground_truth_sensors)` and `addRuntimeWidget()` on `Visualizer` and `VideoRenderer`;
+  - `Visualizer.sendMessage(message, duration_ms)` and `hideMessage()`, also `VisualizerHost::sendMessage`/`hideMessage` in C++. Both are safe from any thread.
+
 ## Dec 7, 2026
 
 - The Python package ships type stubs (`.pyi`, with `py.typed`), so editors and type checkers resolve `spacetime.sensors`, `spacetime.continuum_robots.wnoa` and the other submodules, and show the bindings' signatures and docstrings. They are generated by `python/generate_stubs.py` (CMake target `python-stubs`, needs `pybind11-stubgen`) and checked in; `python/tests/test_stubs.py` checks they are current.

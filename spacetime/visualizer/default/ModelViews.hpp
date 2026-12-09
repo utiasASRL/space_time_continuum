@@ -16,6 +16,8 @@
 #include <memory>
 #include <set>
 
+#include <stdexcept>
+
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
 #include <spacetime/estimator/sensor_models/SensorBase.hpp>
@@ -117,6 +119,7 @@ namespace Spacetime::Visualization::Default
             view->setSpatialInterpolationPoints(context.options.robot.spatial_interpolation_points); // after the interpolator, without which it is a no-op
             view->bindSnapshotSource(context.scene.snapshotSource(context.estimator));           // offline: the snapshot of the drawn time
             context.drawn.insert(prior.get());
+            context.scene.recordModelView(*prior, view);
             context.point_sources[prior->state().get()] = [view](double s)
             { return Joint::pointOn(view, s); };
             context.sensor_views[prior.get()] = [](const std::shared_ptr<Sensors::SensorBase> &sensor)
@@ -134,6 +137,23 @@ namespace Spacetime::Visualization::Default
         struct Registry;
         static Registry &registry();
     };
+
+    /**
+     * @brief The view of `prior`'s robot in `scene`, drawn from an estimator's models (e.g. by
+     *        Visualizer(estimator), VisualizerHost(estimator) before its build function runs, or
+     *        Scene::addModelViews): e.g. to attach a mesh to it (ContinuumRobot::addSTL) or plot it
+     *        (PlotWidget). E.g. `Default::robotView(vis, *prior)->addSTL(path, prior->state()->length)`.
+     * @throws std::invalid_argument if `scene` has drawn no robot view of `prior` (ModelViewRegistry::drawRobot records it).
+     */
+    template <ContinuumRobots::GridPriorType PriorT>
+    std::shared_ptr<ContinuumRobot<typename PriorT::NodeType>> robotView(const Scene &scene, const PriorT &prior)
+    {
+        auto view = std::dynamic_pointer_cast<ContinuumRobot<typename PriorT::NodeType>>(scene.modelView(prior));
+        if (!view)
+            throw std::invalid_argument("Default::robotView: the scene has drawn no robot view of this prior: draw the estimator's models first "
+                                        "(Visualizer(estimator), or Scene::addModelViews once the prior is added).");
+        return view;
+    }
 } // namespace Spacetime::Visualization::Default
 
 #endif // SPACETIME_VISUALIZER_DEFAULT_MODELVIEWS_HPP

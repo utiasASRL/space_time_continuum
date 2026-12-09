@@ -10,10 +10,11 @@ import numpy.typing
 import spacetime._spacetime
 import spacetime._spacetime.interface
 import spacetime._spacetime.joints
+import spacetime._spacetime.sensors
 import spacetime._spacetime.types
 import typing
 from . import rviz
-__all__: list[str] = ['CameraOptions', 'GroundPlaneOptions', 'HostMode', 'RobotOptions', 'VideoRenderer', 'Visualizer', 'VisualizerOptions', 'WindowMode', 'defaultHostMode', 'rviz']
+__all__: list[str] = ['CameraOptions', 'GroundPlaneOptions', 'HostMode', 'MeshOptions', 'RobotOptions', 'VideoRenderer', 'Visualizer', 'VisualizerOptions', 'WindowMode', 'defaultHostMode', 'rviz']
 class CameraOptions:
     """
     A camera viewpoint, in the world frame.
@@ -100,6 +101,48 @@ class GroundPlaneOptions:
     @size.setter
     def size(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
+class MeshOptions:
+    """
+    How an STL mesh is drawn (addSTL), attached to a robot or fixed in the scene: scaled in its own frame, then placed by `offset`, in `color` and `opacity`.
+    """
+    @typing.overload
+    def __init__(self) -> None:
+        ...
+    @typing.overload
+    def __init__(self, scale: typing.SupportsFloat | typing.SupportsIndex = 1.0, offset: gtsam.gtsam.Pose3 = ..., color: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"] | None = None, opacity: typing.SupportsFloat | typing.SupportsIndex = 1.0) -> None:
+        ...
+    @property
+    def color(self) -> typing.Annotated[numpy.typing.NDArray[numpy.float64], "[3, 1]"] | None:
+        """
+        RGB, each in [0, 1], or None for VTK's default (white).
+        """
+    @color.setter
+    def color(self, arg0: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"] | None) -> None:
+        ...
+    @property
+    def offset(self) -> gtsam.gtsam.Pose3:
+        """
+        Where the mesh's frame sits (gtsam.Pose3): relative to the robot's frame at its arclength (point_T_mesh), or in the world (world_T_mesh) for a scene mesh.
+        """
+    @offset.setter
+    def offset(self, arg0: gtsam.gtsam.Pose3) -> None:
+        ...
+    @property
+    def opacity(self) -> float:
+        """
+        In (0, 1]: 1 is opaque.
+        """
+    @opacity.setter
+    def opacity(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def scale(self) -> float:
+        """
+        Uniform scale of the mesh in its own frame (e.g. 0.001 for a mesh in millimetres); positive.
+        """
+    @scale.setter
+    def scale(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
 class VisualizerOptions:
     """
     Display options of the visualizer and the video renderer (see utilities.ConfigLoader.loadVisualizerOptions).
@@ -109,34 +152,10 @@ class VisualizerOptions:
     @property
     def cameras(self) -> list[CameraOptions]:
         """
-        The first is the interactive view (and the video's viewpoint), the rest only extra recorded screenshots; empty: the camera is fitted to the scene. A copy: assign the whole list.
+        The first is the interactive view (and the video's viewpoint), the rest only extra recorded screenshots; empty: the window starts at CameraOptions' default viewpoint, and R and the video fit its direction to the scene. A copy: assign the whole list.
         """
     @cameras.setter
     def cameras(self, arg0: collections.abc.Sequence[CameraOptions]) -> None:
-        ...
-    @property
-    def estimation_period(self) -> float:
-        """
-        The estimator's tick period [s]: offline, the arrow keys step between ticks, and videos (V, or VideoRenderer) have one frame per tick at 1 / period fps. <= 0 (the default) means unknown; VideoRenderer needs it.
-        """
-    @estimation_period.setter
-    def estimation_period(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def estimator_window(self) -> float:
-        """
-        The estimator's fixed-lag window [s], bounding the display delay; <= 0 means unknown. Session.start(estimator, visualizer) fills it in from a sliding-window estimator when left at -1.
-        """
-    @estimator_window.setter
-    def estimator_window(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def online(self) -> bool:
-        """
-        Online: playback follows wall-clock time and views read the live estimate. Offline (default): replays the run. VideoRenderer is offline only.
-        """
-    @online.setter
-    def online(self, arg0: bool) -> None:
         ...
     @property
     def robot(self) -> RobotOptions:
@@ -153,14 +172,6 @@ class VisualizerOptions:
         """
     @show_diagnostics_label.setter
     def show_diagnostics_label(self, arg0: bool) -> None:
-        ...
-    @property
-    def show_info_label(self) -> bool:
-        """
-        Currently unused.
-        """
-    @show_info_label.setter
-    def show_info_label(self, arg0: bool) -> None:
         ...
     @property
     def show_timeline_widget(self) -> bool:
@@ -188,17 +199,27 @@ class VisualizerOptions:
         ...
 class VideoRenderer(spacetime._spacetime.interface.ViewerBase):
     """
-    Renders a finished run to an mp4 with no window (e.g. in a notebook), a ViewerBase: add what to draw (as for the Visualizer), then session.start(estimator, renderer) and session.join(), which estimates and then writes one frame per estimation tick, at 1 / options.estimation_period fps (real time), from the first configured camera (or one fitted to the scene). Needs ffmpeg on PATH. Without a display VTK renders through EGL or, failing that, OSMesa (e.g. `apt-get install libosmesa6`). Renders one run.
+    Renders a finished run to an mp4 with no window (e.g. in a notebook), a ViewerBase: add what to draw (as for the Visualizer), then session.start(estimator, renderer) and session.join(), which estimates and then writes one frame per estimation tick, at 1 / the session's period fps (real time), from the first configured camera (or one fitted to the scene). Needs ffmpeg on PATH. Without a display VTK renders through EGL or, failing that, OSMesa (e.g. `apt-get install libosmesa6`). Renders one run.
     """
     @typing.overload
     def __init__(self, estimator: spacetime._spacetime.Estimator, path: str = 'video.mp4', options: VisualizerOptions = ..., width: typing.SupportsInt | typing.SupportsIndex = 1280, height: typing.SupportsInt | typing.SupportsIndex = 720) -> None:
         """
-        Draws `estimator`'s models (those it has when Session.start opens the renderer), attached to anything added to the renderer too. options.estimation_period, if unset, is the session's period. ValueError if options.online is True or the size is under 2 x 2.
+        Draws `estimator`'s models (those it has when Session.start opens the renderer), attached to anything added to the renderer too. The session gives it its period (one frame per tick). ValueError if the size is under 2 x 2; a real-time session raises ValueError at Session.start (a video replays a finished run).
         """
     @typing.overload
     def __init__(self, options: VisualizerOptions, path: str, width: typing.SupportsInt | typing.SupportsIndex = 1280, height: typing.SupportsInt | typing.SupportsIndex = 720) -> None:
         """
-        `path`: the mp4 to write (its folders are created). `width` x `height`: the frame size [pixels], rounded down to even numbers. ValueError unless options.estimation_period is positive, options.online is False and the size is at least 2 x 2.
+        `path`: the mp4 to write (its folders are created). `width` x `height`: the frame size [pixels], rounded down to even numbers. ValueError unless the size is at least 2 x 2. The session gives it its period (one frame per tick).
+        """
+    @typing.overload
+    def addBiasPlot(self, bias: spacetime._spacetime.sensors.BiasModel3, name: str = 'bias', ground_truth: collections.abc.Sequence[tuple[typing.SupportsFloat | typing.SupportsIndex, typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"]]] = []) -> None:
+        """
+        Plots `bias` (a sensors.BiasModel3, e.g. one added to the estimator with addModel, or a sensor's biasModel()) against time, with +/- 3 sigma bounds when the estimator computes covariances, in a plot panel shared by every addBiasPlot call on a BiasModel3 (H shows it with the diagnostics panel). Its plots are headed `name`. `ground_truth`, a list of (time, 3-vector) pairs in time order, is drawn over them. The panel takes the place of a robot's (addPlotWidget): use one or the other. ValueError if `bias` is None or the ground truth is not in time order.
+        """
+    @typing.overload
+    def addBiasPlot(self, bias: spacetime._spacetime.sensors.BiasModelPose3, name: str = 'bias', ground_truth: collections.abc.Sequence[tuple[typing.SupportsFloat | typing.SupportsIndex, gtsam.gtsam.Pose3]] = []) -> None:
+        """
+        As above, for a sensors.BiasModelPose3: plots its x, y, z, roll, pitch and yaw; `ground_truth` is a list of (time, gtsam.Pose3) pairs. Its panel is shared by every addBiasPlot call on a BiasModelPose3.
         """
     def addEndEffector(self, end_effector: spacetime._spacetime.joints.EndEffector) -> None:
         """
@@ -212,13 +233,27 @@ class VideoRenderer(spacetime._spacetime.interface.ViewerBase):
         """
         Draws a joint between two robots added already (else ValueError). An end effector's joints are drawn by addEndEffector.
         """
+    def addPlotWidget(self, prior: spacetime._spacetime.types.StatefulModelBase, ground_truth_sensors: collections.abc.Sequence[spacetime._spacetime.sensors.SensorBase] = []) -> None:
+        """
+        Adds a plot panel of the robot of `prior` (added already with addPrior): its selected node's pose, strain and velocity against time, or every node's against arclength. H shows it with the diagnostics panel; M switches between time and arclength; J/K or a click on a node frame (A) selects the node. Pose sensors among `ground_truth_sensors` are drawn over the pose plots. ValueError if the robot was not added or already has a panel.
+        """
     def addPrior(self, prior: spacetime._spacetime.types.StatefulModelBase) -> None:
         """
         Draws the robot of `prior` (wnoa, wnov or wnoa_quasi_static; else TypeError), and its pose sensors.
         """
-    def addSTL(self, prior: spacetime._spacetime.types.StatefulModelBase, stl_path: str, arclength: typing.SupportsFloat | typing.SupportsIndex, scale: typing.SupportsFloat | typing.SupportsIndex = 1.0, offset: gtsam.gtsam.Pose3 = ..., color: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"] | None = None) -> None:
+    def addRuntimeWidget(self) -> None:
         """
-        Draws the STL mesh at `stl_path` rigidly attached to the robot of `prior` (WNOA, WNOV or WNOA quasi-static, added already with addPrior) at `arclength` [m]: at world_T_point * offset * Scale(scale), i.e. scaled by `scale` in its own frame (e.g. 0.001 for a mesh in millimetres), then placed by `offset` (gtsam.Pose3, point_T_mesh) relative to the robot's frame there. `color` is an optional RGB triple in [0, 1]. It is shown with the robot's backbone (B). ValueError if the robot was not added, `arclength` is outside [0, length], `scale` is not positive and finite, or the file is missing or holds no STL geometry. Add meshes before Session.start.
+        Adds the bar of the estimator's phase timings along the bottom of the window, shown with the diagnostics panel (H). A Visualizer built from an estimator has one already.
+        """
+    @typing.overload
+    def addSTL(self, prior: spacetime._spacetime.types.StatefulModelBase, stl_path: str, arclength: typing.SupportsFloat | typing.SupportsIndex, options: MeshOptions = ...) -> None:
+        """
+        Draws the STL mesh at `stl_path` rigidly attached to the robot of `prior` (WNOA, WNOV or WNOA quasi-static, added already with addPrior) at `arclength` [m], as `options` (a MeshOptions) say: at world_T_point * options.offset * Scale(options.scale), i.e. scaled in its own frame (e.g. 0.001 for a mesh in millimetres), then placed by the offset (gtsam.Pose3, point_T_mesh) relative to the robot's frame there, in its colour and opacity. It is shown with the robot's backbone (B); G toggles every mesh. ValueError if the robot was not added, `arclength` is outside [0, length], the options are out of range, or the file is missing or holds no STL geometry. Add meshes before Session.start.
+        """
+    @typing.overload
+    def addSTL(self, stl_path: str, options: MeshOptions = ...) -> None:
+        """
+        Draws the STL mesh at `stl_path` fixed in the world, independent of any robot (e.g. a table or an obstacle), as `options` (a MeshOptions) say: at options.offset * Scale(options.scale), the offset being its pose in the world (world_T_mesh), in its colour and opacity. G toggles every mesh. ValueError if the options are out of range, or the file is missing or holds no STL geometry. Add meshes before Session.start.
         """
     def framesWritten(self) -> int:
         """
@@ -335,6 +370,16 @@ class Visualizer(spacetime._spacetime.interface.ViewerBase):
         """
         Screenshots and videos go to <output_path>/screenshots and <output_path>/videos (empty: the working directory). `host_mode`: where the window runs (see HostMode); the platform's default unless testing. `window_mode`: on the screen, or offscreen (see WindowMode).
         """
+    @typing.overload
+    def addBiasPlot(self, bias: spacetime._spacetime.sensors.BiasModel3, name: str = 'bias', ground_truth: collections.abc.Sequence[tuple[typing.SupportsFloat | typing.SupportsIndex, typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"]]] = []) -> None:
+        """
+        Plots `bias` (a sensors.BiasModel3, e.g. one added to the estimator with addModel, or a sensor's biasModel()) against time, with +/- 3 sigma bounds when the estimator computes covariances, in a plot panel shared by every addBiasPlot call on a BiasModel3 (H shows it with the diagnostics panel). Its plots are headed `name`. `ground_truth`, a list of (time, 3-vector) pairs in time order, is drawn over them. The panel takes the place of a robot's (addPlotWidget): use one or the other. ValueError if `bias` is None or the ground truth is not in time order.
+        """
+    @typing.overload
+    def addBiasPlot(self, bias: spacetime._spacetime.sensors.BiasModelPose3, name: str = 'bias', ground_truth: collections.abc.Sequence[tuple[typing.SupportsFloat | typing.SupportsIndex, gtsam.gtsam.Pose3]] = []) -> None:
+        """
+        As above, for a sensors.BiasModelPose3: plots its x, y, z, roll, pitch and yaw; `ground_truth` is a list of (time, gtsam.Pose3) pairs. Its panel is shared by every addBiasPlot call on a BiasModelPose3.
+        """
     def addEndEffector(self, end_effector: spacetime._spacetime.joints.EndEffector) -> None:
         """
         Draws an end effector's frame and joints; its robots must be added already (else ValueError).
@@ -347,13 +392,31 @@ class Visualizer(spacetime._spacetime.interface.ViewerBase):
         """
         Draws a joint between two robots added already (else ValueError). An end effector's joints are drawn by addEndEffector.
         """
+    def addPlotWidget(self, prior: spacetime._spacetime.types.StatefulModelBase, ground_truth_sensors: collections.abc.Sequence[spacetime._spacetime.sensors.SensorBase] = []) -> None:
+        """
+        Adds a plot panel of the robot of `prior` (added already with addPrior): its selected node's pose, strain and velocity against time, or every node's against arclength. H shows it with the diagnostics panel; M switches between time and arclength; J/K or a click on a node frame (A) selects the node. Pose sensors among `ground_truth_sensors` are drawn over the pose plots. ValueError if the robot was not added or already has a panel.
+        """
     def addPrior(self, prior: spacetime._spacetime.types.StatefulModelBase) -> None:
         """
         Draws the robot of `prior` (wnoa, wnov or wnoa_quasi_static; else TypeError), and its pose sensors.
         """
-    def addSTL(self, prior: spacetime._spacetime.types.StatefulModelBase, stl_path: str, arclength: typing.SupportsFloat | typing.SupportsIndex, scale: typing.SupportsFloat | typing.SupportsIndex = 1.0, offset: gtsam.gtsam.Pose3 = ..., color: typing.Annotated[numpy.typing.ArrayLike, numpy.float64, "[3, 1]"] | None = None) -> None:
+    def addRuntimeWidget(self) -> None:
         """
-        Draws the STL mesh at `stl_path` rigidly attached to the robot of `prior` (WNOA, WNOV or WNOA quasi-static, added already with addPrior) at `arclength` [m]: at world_T_point * offset * Scale(scale), i.e. scaled by `scale` in its own frame (e.g. 0.001 for a mesh in millimetres), then placed by `offset` (gtsam.Pose3, point_T_mesh) relative to the robot's frame there. `color` is an optional RGB triple in [0, 1]. It is shown with the robot's backbone (B). ValueError if the robot was not added, `arclength` is outside [0, length], `scale` is not positive and finite, or the file is missing or holds no STL geometry. Add meshes before Session.start.
+        Adds the bar of the estimator's phase timings along the bottom of the window, shown with the diagnostics panel (H). A Visualizer built from an estimator has one already.
+        """
+    @typing.overload
+    def addSTL(self, prior: spacetime._spacetime.types.StatefulModelBase, stl_path: str, arclength: typing.SupportsFloat | typing.SupportsIndex, options: MeshOptions = ...) -> None:
+        """
+        Draws the STL mesh at `stl_path` rigidly attached to the robot of `prior` (WNOA, WNOV or WNOA quasi-static, added already with addPrior) at `arclength` [m], as `options` (a MeshOptions) say: at world_T_point * options.offset * Scale(options.scale), i.e. scaled in its own frame (e.g. 0.001 for a mesh in millimetres), then placed by the offset (gtsam.Pose3, point_T_mesh) relative to the robot's frame there, in its colour and opacity. It is shown with the robot's backbone (B); G toggles every mesh. ValueError if the robot was not added, `arclength` is outside [0, length], the options are out of range, or the file is missing or holds no STL geometry. Add meshes before Session.start.
+        """
+    @typing.overload
+    def addSTL(self, stl_path: str, options: MeshOptions = ...) -> None:
+        """
+        Draws the STL mesh at `stl_path` fixed in the world, independent of any robot (e.g. a table or an obstacle), as `options` (a MeshOptions) say: at options.offset * Scale(options.scale), the offset being its pose in the world (world_T_mesh), in its colour and opacity. G toggles every mesh. ValueError if the options are out of range, or the file is missing or holds no STL geometry. Add meshes before Session.start.
+        """
+    def hideMessage(self) -> None:
+        """
+        Hides the label shown by sendMessage. Safe from any thread.
         """
     def hostMode(self) -> HostMode:
         """
@@ -362,6 +425,10 @@ class Visualizer(spacetime._spacetime.interface.ViewerBase):
     def robotCount(self) -> int:
         """
         The number of robots added.
+        """
+    def sendMessage(self, message: str, duration_ms: typing.SupportsInt | typing.SupportsIndex = 0) -> None:
+        """
+        Shows `message` in the window's top-centre label for `duration_ms` milliseconds (<= 0: until replaced or hidden). Safe from any thread, e.g. one feeding live measurements; one sent before Session.start shows once the window opens.
         """
 def defaultHostMode() -> HostMode:
     """
