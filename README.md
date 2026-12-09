@@ -4,45 +4,27 @@
 <img src="docs/images/title_figure.png" alt="A continuum robot pushed by hand above the estimated shape and uncertainty at each instant" width="800" height="auto" />
 <h1>Space-Time Continuum</h1>
 
-<p>
 A continuous-time-and-space state estimation framework for real-time dynamic state estimation of continuum robots.
-</p>
-  
-<h4>
-    <a href="https://utiasasrl.github.io/space_time_continuum/">Documentation</a>
-    <span> · </span>
-    <a href="https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4">View Demo</a>
-    <span> · </span>
-    <a href="https://github.com/utiasASRL/space_time_continuum/issues">Report Bug</a>
-    <span> · </span>
-    <a href="https://github.com/utiasASRL/space_time_continuum/issues">Request Feature</a>
-</h4>
-<h4>
-    <a href="https://arxiv.org/abs/2510.01381">Paper 1</a>
-    <span> · </span>
-    <a href="https://arxiv.org/pdf/2510.26623">Paper 2</a>
-    <span> · </span>
-    <a href="https://www.roboticsproceedings.org/rss22/p050.pdf">Paper 3</a>
-</h4>
+
+**[Publications](#publications) · [Documentation](https://utiasasrl.github.io/space_time_continuum/) · [Demo](https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4)**
+
+**[Installation](INSTALL.md) · [Getting Started](docs/getting_started.md) · [Tutorials](docs/tutorials.md) · [Changelog](CHANGELOG.md)**
+
 </div>
 
 <br />
 
 <!-- Table of Contents -->
-# Table of Contents
+## Table of Contents
 
 - [About](#about)
 - [Quick Start](#quick-start)
-- [Installation](INSTALL.md): building from source, the tests, the documentation, and using spacetime from another CMake project
-- [Getting Started](docs/getting_started.md): the core concepts, minimal examples in C++ and Python, interfaces, the visualizer and the demos
-- [Tutorials](docs/tutorials.md): fourteen short programs in C++ and Python, one idea each, from a first robot to custom sensors, priors and ROS2
 - [Contributing](#contributing)
 - [FAQ](#faq)
 - [Publications](#publications)
 - [Contact](#contact)
 - [Acknowledgements](#acknowledgements)
 - [License](#license)
-- [Changelog](CHANGELOG.md)
 
 <br>
 
@@ -259,7 +241,7 @@ State estimation techniques for continuum robots (CRs) typically involve using c
 
 **Spencer Teetaert, Sven Lilge, Jessica Burgner-Kahrs, and Timothy D. Barfoot (2025)**
 
-❓ This work extends the project to enable online estimation. It introduces both the filter and sliding window filter, as well as state marginalization. 
+❓ This work extends the project to enable online estimation. It introduces both the filter and sliding window filter, as well as state marginalization.
 
 <p align="center">
 <img src="docs/images/paper2_sliding_window.png" alt="Sliding-window filter over past and future states" width="500" height="auto" />
@@ -292,39 +274,10 @@ Stochastic state estimation methods for continuum robots (CRs) often struggle to
 
 ---
 
-### 📕 [3] Continuum Robot Localization using Distributed Time-of-Flight Sensors
+### Other works that use this repo
 
-**Spencer Teetaert, Giammarco Caroleo, Marco Pontin, Sven Lilge, Jessica Burgner-Kahrs, Timothy D. Barfoot, and Perla Maiolino (2026)**
-
-❓ This work introduces time-of-flight factors to the framework, enabling real-time localization of continuum robots.
-
-<p align="center">
-<img src="docs/images/paper3_tof_localization.png" alt="Continuum robot with distributed time-of-flight sensors localizing in a cluttered scene" width="500" height="auto" />
-</p>
-
-🔗 [https://arxiv.org/abs/2602.07209](https://arxiv.org/abs/2602.07209)
-
-<details>
-<summary>Abstract</summary>
-Localization and mapping of an environment are crucial tasks for any robot operating in unstructured environments. Time-of-flight (ToF) sensors (e.g.,~lidar) have proven useful in mobile robotics, where high-resolution sensors can be used for simultaneous localization and mapping. In soft and continuum robotics, however, these high-resolution sensors are too large for practical use. This, combined with the deformable nature of such robots, has resulted in continuum robot (CR) localization and mapping in unstructured environments being a largely untouched area. In this work, we present a localization technique for CRs that relies on small, low-resolution ToF sensors distributed along the length of the robot. By fusing measurement information with a robot shape prior, we show that accurate localization is possible despite each sensor experiencing frequent degenerate scenarios. We achieve an average localization error of 2.5cm in position and 7.2° in rotation across all experimental conditions with a 53cm long robot. We demonstrate that the results are repeated across multiple environments, in both simulation and real-world experiments, and study robustness in the estimation to deviations in the prior map.
-</details>
-<details>
-<summary>BibTeX</summary>
-
-```bibtex
-@inproceedings{Teetaert2026c,
-  author    = {Spencer Teetaert and Giammarco Caroleo and Marco Pontin and Sven Lilge and Jessica Burgner-Kahrs and Timothy Barfoot and Perla Maiolino},
-  title     = {{Continuum Robot Localization using Distributed Time-of-Flight Sensors}},
-  booktitle = {Proceedings of Robotics: Science and Systems},
-  year      = {2026},
-  address   = {Sydney, Australia},
-  month     = {July},
-  doi       = {10.15607/RSS.2026.XXII.050},
-  link      = {https://www.roboticsproceedings.org/rss22/p050.html}
-}
-```
-
-</details>
+- [3] S. Teetaert et al., “[Continuum Robot Localization using Distributed Time-of-Flight Sensors](https://www.roboticsproceedings.org/rss22/p050.pdf),” in Proceedings of Robotics: Science and Systems, Sydney, Australia, Jul. 2026. doi: 10.15607/RSS.2026.XXII.050
+- [4] A. Mangan et al., “[Environment-Aware Probabilistic State Estimation of Continuum Robots from Planar Imaging](https://arxiv.org/abs/2611.28521),” 2026. [Online]. Available: http://arxiv.org/abs/2611.28521
 
 <br>
 
