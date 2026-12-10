@@ -17,7 +17,7 @@ class SessionOptions:
     def __init__(self) -> None:
         ...
     @typing.overload
-    def __init__(self, *, start_time: typing.SupportsFloat | typing.SupportsIndex = 0.0, end_time: typing.SupportsFloat | typing.SupportsIndex = -1.0, period: typing.SupportsFloat | typing.SupportsIndex = 0.03333333333333333, real_time: bool = False, clock: collections.abc.Callable[[], float] = None) -> None:
+    def __init__(self, *, start_time: typing.SupportsFloat | typing.SupportsIndex = 0.0, end_time: typing.SupportsFloat | typing.SupportsIndex = -1.0, period: typing.SupportsFloat | typing.SupportsIndex = 0.03333333333333333, real_time: bool = False, clock: collections.abc.Callable[[], float] | None = None) -> None:
         """
         Every option by keyword, e.g. SessionOptions(end_time=10.0, period=0.05, clock=sim.time).
         """

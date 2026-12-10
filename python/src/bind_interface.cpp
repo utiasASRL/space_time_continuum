@@ -4,7 +4,9 @@
  *        synthetic) measurements, and the snapshot history.
  */
 
+#include <functional>
 #include <memory>
+#include <optional>
 
 #include <spacetime/interface/InterfaceConcept.hpp>
 #include <spacetime/interface/Interfaces.hpp>
@@ -64,8 +66,9 @@ namespace SpacetimePython
 
         py::class_<SessionOptions>(m, "SessionOptions", "What every interface's Session is constructed with.")
             .def(py::init<>())
-            .def(py::init([](double start_time, double end_time, double period, bool real_time, std::function<double()> clock)
-                          { return SessionOptions{start_time, end_time, period, real_time, std::move(clock)}; }),
+            // `clock` is optional: pybind11's std::function caster refuses a None default.
+            .def(py::init([](double start_time, double end_time, double period, bool real_time, std::optional<std::function<double()>> clock)
+                          { return SessionOptions{start_time, end_time, period, real_time, clock ? std::move(*clock) : std::function<double()>{}}; }),
                  py::kw_only(), py::arg("start_time") = 0.0, py::arg("end_time") = -1.0, py::arg("period") = 1.0 / 30.0,
                  py::arg("real_time") = false, py::arg("clock") = py::none(),
                  "Every option by keyword, e.g. SessionOptions(end_time=10.0, period=0.05, clock=sim.time).")

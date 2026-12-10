@@ -244,6 +244,11 @@ def test_session_options_take_every_option_by_keyword():
     source.time = 1.5
     assert options.clock() == 1.5
     assert st.SessionOptions().clock is None
+    partial = st.SessionOptions(end_time=0.3, period=0.1)  # any subset, without a clock
+    assert (partial.start_time, partial.end_time, partial.period, partial.real_time, partial.clock) == (0.0, 0.3, 0.1, False, None)
+    assert st.SessionOptions(clock=None).clock is None
+    with pytest.raises(TypeError):
+        st.SessionOptions(clock=1.0)  # not callable
     with pytest.raises(TypeError):
         st.SessionOptions(1.0)  # keywords only
 
