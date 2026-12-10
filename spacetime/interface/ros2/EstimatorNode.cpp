@@ -4,6 +4,8 @@
 
 #include <rclcpp/create_timer.hpp>
 
+#include <spacetime/interface/EstimationSchedule.hpp>
+
 #include "EstimatorNode.hpp"
 
 namespace Spacetime::Interface::Ros2
@@ -41,8 +43,11 @@ namespace Spacetime::Interface::Ros2
             finish(nullptr);
             return;
         }
-        if (m_last_time && time <= *m_last_time)
-            return; // e.g. a paused or rewound rosbag
+        // Not newer: e.g. a paused or rewound rosbag. Too close (a tick that ran late, then the
+        // next on time): node rows that close make the prior ill-conditioned, as in
+        // Interface::EstimationSchedule::next.
+        if (m_last_time && time < *m_last_time + Interface::EstimationSchedule::kMinGap * m_options.period)
+            return;
         try
         {
             mp_driver->step(time);

@@ -234,7 +234,7 @@ namespace Spacetime::Interface::Standalone
                 // Offline, the clock just jumps to the next time. In real time, the next estimate
                 // is at whatever the clock reads once the wait is over, or at the time waited for
                 // if the clock stamps on the schedule (PacingClockBase::stampsOnSchedule).
-                const double wake_time = schedule.next(mp_clock->now());
+                const double wake_time = schedule.next(mp_clock->now(), time);
                 // In real time, end once the next estimate would be past the end time, rather than
                 // wait for the clock to get there: an ExternalClock's source may stop at the end.
                 if (schedule.isRealTime() && schedule.isDone(wake_time))

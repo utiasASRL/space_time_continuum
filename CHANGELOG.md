@@ -8,6 +8,8 @@ All notable changes to this repository will be documented here, with possible br
 - Python's `SessionOptions` takes every option by keyword: `SessionOptions(start_time=..., end_time=..., period=..., real_time=..., clock=...)`.
 - A real-time standalone session now ends right after its last estimate, instead of waiting out one more period. Its first estimate also waits for the clock to reach the start time.
 - New `PacingClockBase::stampsOnSchedule()`, which says whether estimates take their schedule time or the clock's reading after each wait. The default keeps today's behaviour for `SteppedClock` and `WallClock`.
+- Fixed: a real-time run could fail at random with `IndeterminateLinearSystemException`, or diverge before it, on a slow or loaded machine. An estimate that woke late, just before the next schedule boundary (or just past it), was followed by another right away. That put two node rows a fraction of a millisecond apart, which leaves the prior's time factors ill-conditioned. Real-time estimates are now at least half a period apart, in the standalone interface (`EstimationSchedule::kMinGap`) and in the ROS2 one, which skips a timer tick that comes too soon after the last estimate.
+  - **Breaking:** `Interface::EstimationSchedule::next(now)` is now `next(now, last)`, `last` being the time of the estimate just made.
 
 ## Dec 9, 2026
 

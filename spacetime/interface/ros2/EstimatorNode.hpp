@@ -29,7 +29,8 @@ namespace Spacetime::Interface::Ros2
      *        reads non-zero. Ends on the first tick past the end time (as
      *        Interface::EstimationSchedule::isDone: the last estimate is at most at it), on
      *        the first error, or never if the end time is negative. Ticks whose time is not newer
-     *        than the last estimate (a paused or rewound bag) are skipped. Does nothing else on
+     *        than the last estimate (a paused or rewound bag), or less than
+     *        Interface::EstimationSchedule::kMinGap periods after it, are skipped. Does nothing else on
      *        its executor thread, which the session never lowers in priority (see Session).
      */
     class EstimatorNode : public rclcpp::Node
