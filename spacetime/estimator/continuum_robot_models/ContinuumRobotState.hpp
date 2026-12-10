@@ -48,8 +48,9 @@ namespace Spacetime::ContinuumRobots
      *        arclengths) per addStateAtTime call. Nodes are indexed by a flat index (order
      *        of creation) and by their (spatial, temporal) grid index.
      *
-     * The estimator thread alone extends and reads the state; a visualizer thread reads
-     * it only through snapshotEstimationNodes.
+     * The estimator thread alone extends the state and reads it freely; any other thread
+     * (a visualizer, a query on a snapshot) reads it through snapshotEstimationNodes or
+     * while holding lockNodes.
      *
      * @tparam NodeT The node type of every grid point (e.g. WNOA::Node<gtsam::Pose3>).
      */
@@ -170,7 +171,6 @@ namespace Spacetime::ContinuumRobots
         void addStateAtTime(Types::KeyManager &km, double time) override
         {
             const unsigned int temporal_index = m_time_values.size();
-            m_time_values.push_back(time);
 
             for (auto &lock : m_locks)
             {
@@ -182,37 +182,39 @@ namespace Spacetime::ContinuumRobots
                 }
             }
 
-            for (unsigned int spatial_index = 0; spatial_index < arclengths.size(); spatial_index++)
+            std::vector<std::shared_ptr<NodeT>> row;
+            row.reserve(arclengths.size());
+            for (const double arclength : arclengths)
+                row.push_back(std::make_shared<NodeT>(km, arclength, time));
+
             {
-                double arclength = arclengths.at(spatial_index);
-                auto new_node = std::make_shared<NodeT>(km, arclength, time);
+                // The whole row at once, under the lock a query from another thread holds
+                // while it reads the grid (see lockNodes), so it never sees half a row.
+                std::lock_guard<std::mutex> lock(m_nodes_mutex);
+                m_time_values.push_back(time);
+                for (unsigned int spatial_index = 0; spatial_index < row.size(); spatial_index++)
                 {
-                    // Locked because in online-visualization mode a visualizer thread
-                    // concurrently calls snapshotEstimationNodes() while this (the
-                    // estimator thread) appends here -- every other reader of
-                    // estimation_nodes/m_node_mapping* below is only ever called
-                    // synchronously from this same estimator thread, so it needs no
-                    // lock of its own.
-                    std::lock_guard<std::mutex> lock(m_nodes_mutex);
-                    this->estimation_nodes.push_back(new_node);
+                    this->estimation_nodes.push_back(row[spatial_index]);
+                    const unsigned int flat_node_index = this->estimation_nodes.size() - 1;
+                    const NodeGridIndex node_grid_index{spatial_index, temporal_index};
+                    m_node_mapping[node_grid_index] = flat_node_index;
+                    m_node_mapping_inverse[flat_node_index] = node_grid_index;
+                    m_node_pointer_to_flat_index[row[spatial_index].get()] = flat_node_index;
                 }
-                // internal::debug() << "Added node at arclength: " << arclength << ", time: " << time;
+            }
 
-                const unsigned int flat_node_index = this->estimation_nodes.size() - 1;
-                const NodeGridIndex node_grid_index{spatial_index, temporal_index};
-                m_node_mapping[node_grid_index] = flat_node_index;
-                m_node_mapping_inverse[flat_node_index] = node_grid_index;
-                m_node_pointer_to_flat_index[new_node.get()] = flat_node_index;
-
+            for (unsigned int spatial_index = 0; spatial_index < row.size(); spatial_index++)
+            {
+                const NodeT &new_node = *row[spatial_index];
                 for (auto &lock : m_locks)
                 {
                     if (lock.spatial_index != spatial_index || (lock.time && std::abs(*lock.time - time) >= TOLERANCE))
                         continue;
-                    const gtsam::Key key = new_node->key(lock.type);
+                    const gtsam::Key key = new_node.key(lock.type);
                     if (!this->locked_values_.exists(key))
                     {
                         if (lock.insert)
-                            lock.insert(*new_node, this->locked_values_);
+                            lock.insert(new_node, this->locked_values_);
                         else
                             this->pending_initial_locks_.push_back(key); // see resolveLocks
                     }
@@ -221,7 +223,7 @@ namespace Spacetime::ContinuumRobots
             }
         }
 
-        /// Times of the node rows, ascending. Like estimation_nodes, only for the estimator thread.
+        /// Times of the node rows, ascending. Like estimation_nodes, for the estimator thread (or under lockNodes).
         const std::vector<double> &times() const override { return m_time_values; }
 
         /// Thread-safe copy of estimation_nodes for a visualizer thread to read concurrently with the estimator thread's addStateAtTime.
@@ -230,6 +232,14 @@ namespace Spacetime::ContinuumRobots
             std::lock_guard<std::mutex> lock(m_nodes_mutex);
             return estimation_nodes;
         }
+
+        /**
+         * @brief Holds off addStateAtTime while the returned lock lives, so a thread other than
+         *        the estimator's can read the grid (estimation_nodes, the get*Node lookups, times())
+         *        as GridPriorBase::query does. The estimator thread, the only writer, needs no lock;
+         *        don't call snapshotEstimationNodes while holding it.
+         */
+        [[nodiscard]] std::unique_lock<std::mutex> lockNodes() const { return std::unique_lock<std::mutex>(m_nodes_mutex); }
 
         /// The next node along the robot, or nullptr at the tip. @throws std::runtime_error if `node` is not in the state.
         std::shared_ptr<NodeT> getNextSpatialNode(const std::shared_ptr<Types::Node> &node) const { return getShiftedNode(node, 1, 0); }

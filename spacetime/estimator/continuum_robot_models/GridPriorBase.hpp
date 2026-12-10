@@ -378,8 +378,13 @@ namespace Spacetime::ContinuumRobots
             Eigen::MatrixXd *posteriorCovariance) const
         {
             std::shared_ptr<NodeType> node00, node01, node10, node11;
-            if (!selectCorners(time, arclength, node00, node01, node10, node11))
-                return nullptr;
+            {
+                // A query may come from any thread (e.g. on a snapshot), while the estimator
+                // thread adds rows: the nodes themselves never change once added.
+                const auto lock = this->state()->lockNodes();
+                if (!selectCorners(time, arclength, node00, node01, node10, node11))
+                    return nullptr;
+            }
 
             // The bordering nodes exist in the state's topology but their variables may
             // already have been marginalized out of `values` by a fixed-lag smoother (the

@@ -106,6 +106,34 @@ namespace Spacetime
         EXPECT_GT(reads.load(), 0);
     }
 
+    // A query on a snapshot from another thread (tutorial 3's reader) reads the prior's node
+    // grid while the estimating thread appends rows to it: it must never see the grid
+    // mid-append (a reallocating node vector, a row with its time but not its nodes).
+    TEST(EstimatorSnapshot, ConcurrentEstimateAndQueryOnTheSnapshot)
+    {
+        auto prior = makePrior(4);
+        Estimator estimator(Testing::estimatorOptions(0.5));
+        estimator.addPrior(prior);
+
+        std::atomic<bool> stop{false};
+        std::thread writer([&]()
+                           {
+            for (int k = 0; k < 500; k++)
+                estimator.estimate(0.01 * k);
+            stop = true; });
+
+        int resolved = 0;
+        while (!stop)
+            if (const auto snapshot = estimator.getSnapshot())
+                if (const auto values = prior->query(snapshot->time, 0.5, *snapshot))
+                {
+                    EXPECT_TRUE(values->pose().translation().allFinite());
+                    resolved++;
+                }
+        writer.join();
+        EXPECT_GT(resolved, 0);
+    }
+
     TEST(EstimatorSnapshot, WaitForSnapshotNewerThanTimesOutWithoutAnEstimate)
     {
         Estimator estimator(Testing::estimatorOptions(0.0));
