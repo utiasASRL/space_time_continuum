@@ -28,9 +28,9 @@ namespace Spacetime::Interface::Standalone
     class Session
     {
     public:
-        /// Real time on a WallClock, otherwise as fast as possible on a SteppedClock.
+        /// On an ExternalClock following SessionOptions::clock if set; else in real time on a WallClock, or as fast as possible on a SteppedClock.
         explicit Session(const Interface::SessionOptions &options = Interface::SessionOptions())
-            : m_options(options), mp_clock(makeClock(options.real_time)) {}
+            : m_options(options), mp_clock(makeClock(options)) {}
 
         Session(const Session &) = delete;
         Session &operator=(const Session &) = delete;
@@ -99,7 +99,7 @@ namespace Spacetime::Interface::Standalone
         }
         /// The clock's current time, in seconds. Safe from any thread.
         double now() const { return mp_clock->now(); }
-        /// Whether SessionOptions::real_time selected a WallClock.
+        /// Whether the run is live: on SessionOptions::clock, or in real time (SessionOptions::real_time).
         bool isRealTime() const { return mp_clock->isRealTime(); }
 
     private:
@@ -110,9 +110,15 @@ namespace Spacetime::Interface::Standalone
         bool m_stop_requested = false;
         std::unique_ptr<EstimatorRunner> mp_runner; // built by start()
 
-        static std::shared_ptr<PacingClockBase> makeClock(bool real_time)
+        static std::shared_ptr<PacingClockBase> makeClock(const Interface::SessionOptions &options)
         {
-            if (real_time)
+            if (options.clock)
+            {
+                if (options.real_time)
+                    internal::info() << "Session: following SessionOptions::clock; real_time is ignored.";
+                return std::make_shared<ExternalClock>(options.clock);
+            }
+            if (options.real_time)
                 return std::make_shared<WallClock>();
             return std::make_shared<SteppedClock>();
         }

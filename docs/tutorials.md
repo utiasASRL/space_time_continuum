@@ -15,7 +15,7 @@ Tutorials 5 and 7 use the files in `assets/examples/`: an RViz configuration and
 
 | # | Topic | What it shows |
 |---|---|---|
-| 1 | A simple robot | A WNOA prior with a fixed base and a free tip, a pose sensor, a tendon (the KinematicTendon actuation model), and a batch run. |
+| 1 | A minimal example | A WNOA prior with a fixed base and a free tip, a pose sensor, a tendon (the KinematicTendon actuation model), and a batch run. |
 | 2 | Online estimation | A real-time session that runs until it is stopped (`SessionOptions::UNTIL_STOPPED`). Its tendon measurements come from a thread of the user's own (`drive(t)`), into a sliding-window estimator. |
 | 3 | Querying the estimator | Snapshots; the state and its covariance at any (time, arclength); the variables themselves. Then an online run, where the robot keeps moving until the window is closed and another thread waits for each new estimate. |
 | 4 | Options | Every field of `SessionOptions`, `EstimatorOptions` and `VisualizerOptions`, with when to change it. |

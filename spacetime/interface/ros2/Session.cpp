@@ -13,11 +13,20 @@ namespace Spacetime::Interface::Ros2
     {
         /// How long an executor thread waits for work before checking for a stop.
         constexpr auto kSpinTimeout = std::chrono::milliseconds(50);
+
+        /// `options`, unless they set SessionOptions::clock: the ROS2 session follows /clock (use_sim_time) instead.
+        const Interface::SessionOptions &rejectClock(const Interface::SessionOptions &options)
+        {
+            if (options.clock)
+                throw std::invalid_argument("Ros2::Session: SessionOptions::clock is for the standalone interface; "
+                                            "a ROS2 session follows /clock (SessionRosOptions::use_sim_time).");
+            return options;
+        }
     } // namespace
 
     Session::Session(const Interface::SessionOptions &options, const SessionRosOptions &ros_options)
         : m_ros_options(ros_options),
-          mp_estimator_node(std::make_shared<EstimatorNode>(options, ros_options.node_options, ros_options.node_prefix + "_estimator"))
+          mp_estimator_node(std::make_shared<EstimatorNode>(rejectClock(options), ros_options.node_options, ros_options.node_prefix + "_estimator"))
     {
         mp_estimator_node->setDoneCallback([this](std::exception_ptr error)
                                            {

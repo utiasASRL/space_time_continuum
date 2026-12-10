@@ -212,6 +212,10 @@ namespace Spacetime::Interface::Standalone
         void estimateLoop(Interface::EstimationSchedule &schedule, Interface::EstimatorDriver &driver, bool synchronize, std::stop_token stop)
         {
             std::optional<double> previous_time;
+            // In real time, the first estimate waits for the clock too: a WallClock starts there, but
+            // an ExternalClock's source may not have reached it yet.
+            if (schedule.isRealTime())
+                mp_clock->sleepUntil(schedule.firstTime(), stop);
             for (double time = schedule.firstTime(); !schedule.isDone(time) && !stop.stop_requested();)
             {
                 if (previous_time && schedule.isLate(*previous_time, time))
@@ -227,11 +231,16 @@ namespace Spacetime::Interface::Standalone
 
                 driver.step(time);
 
-                // Offline, the clock just jumps to the next time; in real time, the next
-                // estimate is at whatever the clock reads once the wait is over.
+                // Offline, the clock just jumps to the next time. In real time, the next estimate
+                // is at whatever the clock reads once the wait is over, or at the time waited for
+                // if the clock stamps on the schedule (PacingClockBase::stampsOnSchedule).
                 const double wake_time = schedule.next(mp_clock->now());
+                // In real time, end once the next estimate would be past the end time, rather than
+                // wait for the clock to get there: an ExternalClock's source may stop at the end.
+                if (schedule.isRealTime() && schedule.isDone(wake_time))
+                    break;
                 mp_clock->sleepUntil(wake_time, stop);
-                time = schedule.isRealTime() ? mp_clock->now() : wake_time;
+                time = mp_clock->stampsOnSchedule() ? wake_time : mp_clock->now();
             }
         }
     };

@@ -64,6 +64,11 @@ namespace SpacetimePython
 
         py::class_<SessionOptions>(m, "SessionOptions", "What every interface's Session is constructed with.")
             .def(py::init<>())
+            .def(py::init([](double start_time, double end_time, double period, bool real_time, std::function<double()> clock)
+                          { return SessionOptions{start_time, end_time, period, real_time, std::move(clock)}; }),
+                 py::kw_only(), py::arg("start_time") = 0.0, py::arg("end_time") = -1.0, py::arg("period") = 1.0 / 30.0,
+                 py::arg("real_time") = false, py::arg("clock") = py::none(),
+                 "Every option by keyword, e.g. SessionOptions(end_time=10.0, period=0.05, clock=sim.time).")
             .def_readwrite("start_time", &SessionOptions::start_time, "Time of the first estimate [s].")
             .def_readonly_static("UNTIL_STOPPED", &SessionOptions::UNTIL_STOPPED,
                                  "An end_time that never comes (infinity): estimate until the session is stopped (requestStop(), or "
@@ -73,7 +78,13 @@ namespace SpacetimePython
             .def_readwrite("real_time", &SessionOptions::real_time,
                            "Paced by the wall clock, or as fast as possible (deterministic). The one place a run's mode is set: the "
                            "session's viewer follows it, playing back live in real time and replaying the finished run otherwise.")
-            .def_readwrite("period", &SessionOptions::period, "Between estimates, and so between node rows [s].");
+            .def_readwrite("period", &SessionOptions::period, "Between estimates, and so between node rows [s].")
+            .def_readwrite("clock", &SessionOptions::clock,
+                           "An external clock to follow, e.g. a simulator's time: a callable returning the current time [s], or None "
+                           "(the default: real_time decides). When set, the session estimates as it passes each period and waits while "
+                           "it stands still, so a paused simulator pauses estimation. The run is live, as in real time (the viewer plays "
+                           "back live; batch estimators are rejected), and real_time is ignored. Called from the session's threads, so it "
+                           "should be cheap. Default interface only: a ROS2 session follows /clock, and raises ValueError.");
 
         using Spacetime::Interface::RunInfo;
         py::class_<RunInfo>(m, "RunInfo",

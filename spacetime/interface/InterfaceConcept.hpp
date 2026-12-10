@@ -50,6 +50,7 @@
 #define SPACETIME_INTERFACE_INTERFACECONCEPT_HPP
 
 #include <concepts>
+#include <functional>
 #include <limits>
 #include <string_view>
 
@@ -80,6 +81,15 @@ namespace Spacetime::Interface
         double end_time = -1.0;     ///< Time to stop estimating at. If negative: until the data ends (see resolveEndTime); UNTIL_STOPPED: until stopped.
         double period = 1.0 / 30.0; ///< Time between estimates, and so between nodes.
         bool real_time = false;     ///< Follow a real-time clock, rather than estimate as fast as possible.
+        /**
+         * @brief An external clock to follow, e.g. a simulator's time: called for the current
+         *        time [s]. When set, the session estimates as it passes each period, and waits
+         *        while it stands still (a paused simulator pauses estimation). The run is live,
+         *        as in real time (its viewer plays back live; batch estimators are rejected), and
+         *        real_time is ignored. Empty (the default): real_time decides. Standalone
+         *        interface only (the ROS2 one follows /clock). Called from the session's threads.
+         */
+        std::function<double()> clock;
     };
 
     /**

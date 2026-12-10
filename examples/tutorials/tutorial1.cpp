@@ -1,6 +1,6 @@
 /**
  * @file tutorial1.cpp
- * @brief Tutorial 1: a simple robot.
+ * @brief Tutorial 1: a minimal example.
  *
  * We estimate the shape of one continuum robot over time from two kinds of data: a pose sensor
  * at its tip, and the length of a tendon routed along it. This walks through the parts every

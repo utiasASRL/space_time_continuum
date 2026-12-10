@@ -87,6 +87,7 @@ namespace Spacetime::Interface::Ros2
         /**
          * @brief Creates the estimator node (nothing runs until start()).
          *        SessionOptions::real_time is ignored (always real time); a negative end_time runs until stopped.
+         *        SessionOptions::clock must be empty (std::invalid_argument): the session follows /clock.
          */
         explicit Session(const Interface::SessionOptions &options = Interface::SessionOptions(), const SessionRosOptions &ros_options = SessionRosOptions());
         /// Requests a stop and joins both executor threads.

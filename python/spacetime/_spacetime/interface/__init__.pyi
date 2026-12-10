@@ -13,7 +13,21 @@ class SessionOptions:
     What every interface's Session is constructed with.
     """
     UNTIL_STOPPED: typing.ClassVar[float]
+    @typing.overload
     def __init__(self) -> None:
+        ...
+    @typing.overload
+    def __init__(self, *, start_time: typing.SupportsFloat | typing.SupportsIndex = 0.0, end_time: typing.SupportsFloat | typing.SupportsIndex = -1.0, period: typing.SupportsFloat | typing.SupportsIndex = 0.03333333333333333, real_time: bool = False, clock: collections.abc.Callable[[], float] = None) -> None:
+        """
+        Every option by keyword, e.g. SessionOptions(end_time=10.0, period=0.05, clock=sim.time).
+        """
+    @property
+    def clock(self) -> collections.abc.Callable[[], float]:
+        """
+        An external clock to follow, e.g. a simulator's time: a callable returning the current time [s], or None (the default: real_time decides). When set, the session estimates as it passes each period and waits while it stands still, so a paused simulator pauses estimation. The run is live, as in real time (the viewer plays back live; batch estimators are rejected), and real_time is ignored. Called from the session's threads, so it should be cheap. Default interface only: a ROS2 session follows /clock, and raises ValueError.
+        """
+    @clock.setter
+    def clock(self, arg0: collections.abc.Callable[[], float]) -> None:
         ...
     @property
     def end_time(self) -> float:

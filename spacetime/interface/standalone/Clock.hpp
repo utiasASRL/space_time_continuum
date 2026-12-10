@@ -1,7 +1,8 @@
 /**
  * @file Clock.hpp
  * @brief The standalone interface's clocks, which its threads also sleep on: SteppedClock
- *        for offline playback as fast as possible, WallClock for real-time playback.
+ *        for offline playback as fast as possible, WallClock for real-time playback, and
+ *        ExternalClock to follow another clock (SessionOptions::clock), e.g. a simulator's.
  * @author Spencer Teetaert
  */
 
@@ -12,7 +13,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
+#include <stdexcept>
 #include <stop_token>
 
 #include <spacetime/interface/ClockBase.hpp>
@@ -26,6 +29,12 @@ namespace Spacetime::Interface::Standalone
         virtual void start(double time) = 0;
         /// Blocks until now() >= `time`, or a stop is requested on `stop`.
         virtual void sleepUntil(double time, std::stop_token stop) = 0;
+        /**
+         * @brief Whether each estimate is stamped with its schedule time (true), or with what the
+         *        clock reads once the wait for it is over (false). By default, offline clocks
+         *        stamp on the schedule and real-time ones with the clock's reading.
+         */
+        virtual bool stampsOnSchedule() const { return !isRealTime(); }
     };
 
     /**
@@ -90,6 +99,64 @@ namespace Spacetime::Interface::Standalone
         std::condition_variable_any m_stop;
         double m_start_time = 0.0;
         SteadyClock::time_point m_start_wall_time;
+    };
+
+    /**
+     * @brief Follows an external time source (SessionOptions::clock), e.g. a simulator's time:
+     *        now() reads it, and sleepUntil() polls it until it gets there, so a run on this clock
+     *        waits while the source stands still (a paused simulator) and never gets ahead of it.
+     *        It is a live clock (isRealTime()), as the source runs on its own. All methods are
+     *        safe from any thread; the source is called from each one that uses the clock.
+     */
+    class ExternalClock : public PacingClockBase
+    {
+    public:
+        /**
+         * @param source Returns the current time [s]; it should never go backwards.
+         * @param poll_interval How often sleepUntil() reads the source while it waits.
+         * @throws std::invalid_argument if `source` is empty or `poll_interval` is not positive.
+         */
+        explicit ExternalClock(std::function<double()> source, std::chrono::microseconds poll_interval = std::chrono::milliseconds(1))
+            : m_source(std::move(source)), m_poll_interval(poll_interval)
+        {
+            if (!m_source)
+                throw std::invalid_argument("ExternalClock: the time source is empty.");
+            if (m_poll_interval.count() <= 0)
+                throw std::invalid_argument("ExternalClock: the poll interval must be positive.");
+        }
+        /// Does nothing: the source owns the time.
+        void start(double) override {}
+        /// The source's time.
+        double now() const override { return m_source(); }
+        /// Times within this of each other are the same (e.g. a source's 0.3 and a schedule's 3 * 0.1).
+        static constexpr double kTolerance = 1e-9;
+
+        /// Blocks until the source reads `time` or later, to within kTolerance (returns at once if it already does), or a stop is requested.
+        void sleepUntil(double time, std::stop_token stop) override
+        {
+            // The source is read without the mutex held: it may take a lock of its own (e.g. Python's GIL).
+            while (!stop.stop_requested() && m_source() < time - kTolerance)
+            {
+                std::unique_lock<std::mutex> lock(m_mutex);
+                // Wakes early only on a stop request; nothing else notifies m_stop.
+                m_stop.wait_for(lock, stop, m_poll_interval, []()
+                                { return false; });
+            }
+        }
+        /// Always true: the source runs on its own.
+        bool isRealTime() const override { return true; }
+        /**
+         * @brief Always true: an estimate is stamped with its schedule time, which is when its
+         *        measurements are stamped too, even when the source steps past it (e.g. a
+         *        simulator stepping a frame at a time). After an overrun, it is the source's time.
+         */
+        bool stampsOnSchedule() const override { return true; }
+
+    private:
+        std::function<double()> m_source;
+        std::chrono::microseconds m_poll_interval;
+        std::mutex m_mutex;
+        std::condition_variable_any m_stop;
     };
 } // namespace Spacetime::Interface::Standalone
 

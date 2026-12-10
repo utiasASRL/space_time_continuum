@@ -225,3 +225,69 @@ def test_dropping_an_unjoined_session_closes_its_viewer():
     session.start(estimator, viewer)
     del session
     assert viewer.log == ["open", "close", "run"]
+
+
+class ManualTime:
+    """A clock source advanced by hand, like a simulator's time."""
+
+    def __init__(self):
+        self.time = 0.0
+
+    def __call__(self):
+        return self.time
+
+
+def test_session_options_take_every_option_by_keyword():
+    source = ManualTime()
+    options = st.SessionOptions(start_time=1.0, end_time=2.0, period=0.25, real_time=True, clock=source)
+    assert (options.start_time, options.end_time, options.period, options.real_time) == (1.0, 2.0, 0.25, True)
+    source.time = 1.5
+    assert options.clock() == 1.5
+    assert st.SessionOptions().clock is None
+    with pytest.raises(TypeError):
+        st.SessionOptions(1.0)  # keywords only
+
+
+def test_a_session_follows_an_external_clock_and_waits_while_it_stands_still():
+    _, prior = make_wnoa_robot()
+    estimator = st.Estimator(estimator_options(0.5))  # fixed-lag: a live run cannot be batch
+    estimator.addModel(prior)
+    source = ManualTime()
+    session = st.Session(st.SessionOptions(end_time=0.5, period=0.1, clock=source))
+    ticks = []  # (estimate time, the source's time then)
+    session.setTickCallback(lambda t: ticks.append((t, source.time)))
+    viewer = RunInfoViewer()
+    session.start(estimator, viewer)
+    assert viewer.run_info.real_time and viewer.online  # a live run: the viewer plays along
+
+    def advance_to(t):
+        source.time = t
+        deadline = time.monotonic() + 2.0
+        while not (ticks and ticks[-1][0] >= t - 1e-9):
+            assert time.monotonic() < deadline, f"no estimate at t = {t}"
+            time.sleep(0.001)
+
+    for t in (0.0, 0.1, 0.2):
+        advance_to(t)
+    held = len(ticks)
+    time.sleep(0.15)  # the source stands still, e.g. a paused simulator
+    assert len(ticks) == held
+    assert session.now() == pytest.approx(0.2)
+    for t in (0.3, 0.4, 0.5):
+        advance_to(t)
+    session.join()
+    assert [t for t, _ in ticks] == pytest.approx([0.0, 0.1, 0.2, 0.3, 0.4, 0.5])  # on the schedule
+    assert all(t <= source_time + 1e-9 for t, source_time in ticks)  # never ahead of the source
+
+
+def test_request_stop_ends_a_session_waiting_on_an_external_clock():
+    _, prior = make_wnoa_robot()
+    estimator = st.Estimator(estimator_options(0.5))
+    estimator.addModel(prior)
+    session = st.Session(st.SessionOptions(end_time=st.SessionOptions.UNTIL_STOPPED, clock=lambda: 0.0))
+    session.start(estimator)
+    time.sleep(0.05)
+    assert not session.finished()
+    session.requestStop()
+    session.join()
+    assert session.finished()

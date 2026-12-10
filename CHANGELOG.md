@@ -2,6 +2,13 @@
 
 All notable changes to this repository will be documented here, with possible breaking changes highlighted. This repository is still under development, with breaking changes occurring semi-regularly. We hope to solidify the user-facing API and reduce the number of breaking changes moving forward.
 
+## Dec 10, 2026
+
+- `SessionOptions::clock` (Python: `SessionOptions(clock=...)`): a session can follow an external clock, e.g. a simulator's time, given as a function (any callable in Python) returning the current time. The session estimates as the clock passes each period, stamps each estimate with its schedule time, and waits while the clock stands still, so pausing the simulator pauses estimation and its viewer. The run is live, as in real time: the viewer plays back live, batch estimators are rejected, and `real_time` is ignored. It is backed by the new `Interface::Standalone::ExternalClock`. Standalone interface only: the ROS2 session already follows `/clock`, and rejects a clock with `std::invalid_argument` (Python: `ValueError`).
+- Python's `SessionOptions` takes every option by keyword: `SessionOptions(start_time=..., end_time=..., period=..., real_time=..., clock=...)`.
+- A real-time standalone session now ends right after its last estimate, instead of waiting out one more period. Its first estimate also waits for the clock to reach the start time.
+- New `PacingClockBase::stampsOnSchedule()`, which says whether estimates take their schedule time or the clock's reading after each wait. The default keeps today's behaviour for `SteppedClock` and `WallClock`.
+
 ## Dec 9, 2026
 
 - Tutorials: fourteen short programs, one idea each, in `examples/tutorials/tutorialN.cpp` and `python/examples/tutorials/tutorialN.py`, listed in [docs/tutorials.md](docs/tutorials.md). They cover a first robot, joints and end effectors, covariance overrides, options, online estimation, custom sensors, actuators, priors and nodes, ROS2, the visualizer, queries, a constant estimated with a constant bias, and an unknown estimated with a bias model. `python/tests/test_tutorials.py` runs them all. Their files are in the new `assets/examples/` folder: two STL meshes and an RViz configuration (`spacetime.rviz`).
