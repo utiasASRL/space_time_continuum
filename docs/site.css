@@ -9,3 +9,46 @@
     max-width: 100%;
     height: auto;
 }
+
+/* The GitHub link next to the project name on every page (docs/header.html). */
+#projectgithub {
+    vertical-align: middle;
+    padding-left: var(--spacing-large, 16px);
+}
+#projectgithub a {
+    display: inline-block;
+    line-height: 0;
+    color: var(--page-foreground-color);
+    opacity: 0.75;
+}
+#projectgithub a:hover {
+    opacity: 1;
+    text-decoration: none;
+}
+
+/* The home page's "Try it now" button and the live demo it opens in place of the title figure
+   (docs/header.html). */
+a.try-demo {
+    display: inline-block;
+    margin: 4px 0 8px;
+    padding: 8px 22px;
+    border-radius: 6px;
+    background: var(--primary-color);
+}
+a.try-demo:hover {
+    background: var(--primary-dark-color);
+    text-decoration: none;
+}
+a.try-demo,
+a.try-demo * {
+    color: var(--on-primary-color);
+}
+iframe.live-demo {
+    display: block;
+    width: 100%;
+    max-width: 1000px;
+    height: 640px;
+    margin: 0 auto 8px;
+    border: 1px solid var(--separator-color);
+    border-radius: 6px;
+}

@@ -1,14 +1,19 @@
 
 <div align="center">
 
-<img src="docs/images/title_figure.png" alt="A continuum robot pushed by hand above the estimated shape and uncertainty at each instant" width="800" height="auto" />
+<a href="https://claude.ai/artifact/AZYpoXRnZ4NCVYHYMGLjMM"><img src="docs/images/title_figure.png" alt="A continuum robot pushed by hand above the estimated shape and uncertainty at each instant (opens the live demo)" width="800" height="auto" /></a>
+
+<a href="https://utiasasrl.github.io/space_time_continuum/#live-demo"><b>Try it now</b></a>
+
 <h1>Space-Time Continuum</h1>
 
 A continuous-time-and-space state estimation framework for real-time dynamic state estimation of continuum robots.
 
-**[Publications](#publications) · [Documentation](https://utiasasrl.github.io/space_time_continuum/) · [Demo](https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4)**
+**[Publications](#publications) · [Documentation](https://utiasasrl.github.io/space_time_continuum/) · [Video](https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4)**
 
-**[Installation](INSTALL.md) · [Getting Started](docs/getting_started.md) · [Tutorials](docs/tutorials.md) · [Changelog](CHANGELOG.md)**
+**[Installation](INSTALL.md) · [Getting Started](docs/getting_started.md) · [Tutorials](docs/tutorials.md) · [Contributing](docs/contributing.md) · [Changelog](CHANGELOG.md)**
+
+**Try it in Colab:** Tendon-driven robot [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/utiasASRL/space_time_continuum/blob/main/python/examples/demos/tdcr.ipynb) · Spiral robot [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/utiasASRL/space_time_continuum/blob/main/python/examples/demos/spirob.ipynb) · Robotic fish [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/utiasASRL/space_time_continuum/blob/main/python/examples/demos/fish.ipynb)
 
 </div>
 
@@ -19,7 +24,6 @@ A continuous-time-and-space state estimation framework for real-time dynamic sta
 
 - [About](#about)
 - [Quick Start](#quick-start)
-- [Contributing](#contributing)
 - [FAQ](#faq)
 - [Publications](#publications)
 - [Contact](#contact)
@@ -52,7 +56,7 @@ Two ways of solving are supported: a batch solver and a sliding-window. The filt
 <img src="docs/images/factor_graph_sliding_window.png" alt="Sliding-window factor graph that marginalizes old states" width="1067" height="auto" />
 </p>
 
-The batch solver does not marginalize. Instead, it estimates over a fixed time period in one Levenberg-Marquardt solve. Because the estimator is a factor graph, users can add custom factors for sensors and measurement models this package does not include (see [contributing](#contributing)). For a complete description of the implementation, please see our [publications](#publications).
+The batch solver does not marginalize. Instead, it estimates over a fixed time period in one Levenberg-Marquardt solve. Because the estimator is a factor graph, users can add custom factors for sensors and measurement models this package does not include (see [Contributing](docs/contributing.md)). For a complete description of the implementation, please see our [publications](#publications).
 
 ### When to Use Each Solver
 
@@ -119,40 +123,6 @@ session.join()                  # estimates, then shows the window until it is c
 - In Colab, prefix the command with `%` or `!`, and restart the session if `spacetime` was imported before.
 
 Next, [Getting Started](docs/getting_started.md) walks through a first estimate, and the [Tutorials](docs/tutorials.md) take it one idea at a time. To use the C++ library, or to build the Python bindings from source, see [Installation](INSTALL.md).
-
-<br>
-
-
-## Contributing
-
-We are open to contributions from third parties!
-
-### Adding a new sensor or measurement factor
-
-If you have developed a new sensor model that you think others would find useful, feel free to open a pull request with it! A sensor derives from `Spacetime::Sensors::SensorBase` (`spacetime/estimator/sensor_models/SensorBase.hpp`) and implements `getFactor(measurement)`. This returns a GTSAM factor on the interpolated keys of the node type it measures (e.g. `ValuesT::InterpolatedKeys::Pose()`), and the prior handles the interpolation. Take an optional covariance R in the constructor (`SensorBase(stateful, covariance)`) and weight the factor with `noiseModel(measurement, dim)`, which uses R or else the measurement's covariance. See `PoseSensor`, `GyroSensor` and `StrainSensor` in `spacetime/estimator/sensor_models/` for reference. Check your factor's Jacobians numerically; `tests/NumericalDifferentiation.hpp` helps with this. In your pull request please include:
-
-- The sensor, with its factor, in a single `spacetime/estimator/sensor_models/<SensorName>.hpp` file
-- Docstrings, including at the top of the file a description of what the sensor is for, and any requirements on the data format, hardware, etc.
-- Unit tests in `tests/<SensorName>Tests.cpp`
-- \[Optional\] Information at the top of the file on how to cite you
-
-### Adding a new actuator
-
-An actuator derives from `Spacetime::Actuators::ActuatorBase` (`spacetime/estimator/actuation_models/ActuatorBase.hpp`) and overrides one method, `getFactors(measurement, input_key)`. Each measurement becomes an input variable (`input_key`), and `getFactors` returns its inner factors: each on the prior's interpolated keys at any of the actuator's arclengths, through the point-indexed keys (`Keys::Pose(i)` is the pose at `arclengths()[i]`), and on the input. One factor per point acts at each point independently; one factor on several points acts on all of them at once, as `KinematicTendon`'s tendon length does over its routing disks; the base interpolates them for you. In Python:
-
-```python
-class StrainActuator(actuators.ActuatorBase):
-    def getFactors(self, measurement, input_key):
-        noise = gtsam.noiseModel.Isotropic.Sigma(6, 1e-3)
-        return [gtsam.CustomFactor(noise, [wnoa.InterpolatedKeys.Strain(i), input_key], strain_minus_input)
-                for i in range(len(self.arclengths()))]
-```
-
-Put it in `spacetime/estimator/actuation_models/<ActuatorName>.hpp` (and add it to that folder's `actuation_models` aggregation header), with unit tests in `tests/<ActuatorName>Tests.cpp`, as for a sensor.
-
-### Other contributions
-
-Please [open an issue](https://github.com/utiasASRL/space_time_continuum/issues) to raise collaboration ideas and feature requests.
 
 <br>
 

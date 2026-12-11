@@ -1,6 +1,6 @@
 # Tutorials
 
-Fourteen short programs, one idea each, in C++ (`examples/tutorials/tutorialN.cpp`) and Python (`python/examples/tutorials/tutorialN.py`). The two versions of a tutorial do the same thing and print the same results. Each one makes its own synthetic data, runs it in the default session and shows it in the default visualizer. Read them in order: later tutorials reuse the robot from tutorial 1 and explain only what is new.
+Fourteen short programs, one idea each, in C++ ([examples/tutorials on GitHub](https://github.com/utiasASRL/space_time_continuum/tree/main/examples/tutorials)) and Python ([python/examples/tutorials on GitHub](https://github.com/utiasASRL/space_time_continuum/tree/main/python/examples/tutorials)). The two versions of a tutorial do the same thing and print the same results. Each one makes its own synthetic data, runs it in the default session and shows it in the default visualizer. Read them in order: later tutorials reuse the robot from tutorial 1 and explain only what is new.
 
 The C++ tutorials are built with the demos, into `build/examples/` (see [Installation](../INSTALL.md)). Tutorial 7 is built only with `-DInterfaceROS2=ON`. The Python tutorials need the `spacetime` package (see the [Python quick start](../README.md)). Every tutorial takes `--headless`, which runs the estimation without a window and prints the results:
 
@@ -32,7 +32,7 @@ Tutorials 5 and 7 use the files in `assets/examples/`: an RViz configuration and
 
 ## Extension points used by the tutorials
 
-The tutorials use a few hooks that the rest of the documentation only mentions:
+The tutorials use a few hooks that the rest of the documentation only mentions. [Contributing](contributing.md) has more worked examples of sensors, actuators and priors of your own:
 
 - **Factor hooks of the WNOA prior (tutorials 9 and 12).** `WNOA::Prior` builds its factors through four virtual functions. Override one to change part of the prior without copying the rest. Python can override them too.
   - `unaryFactors(base)`: the base node's unary factor. With `PriorOptions::remove_unary` it is used for the first row only.

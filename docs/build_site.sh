@@ -12,7 +12,7 @@
 # Linux x86_64 the official release binary is downloaded once into local_testing/tools/ (which
 # git ignores). Doxygen 1.17.0 renders [text](#section) links with their text twice, and
 # versions before 1.10 lack the GitHub-style heading anchors the README's links use.
-# Graphviz (dot) is needed for the graphs.
+# Graphviz (dot) is needed for the graphs. Run web/build.sh first to include the live demo (demo/).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,6 +71,14 @@ mkdir -p "$out/html/docs"
 cp -r "$root/docs/images" "$out/html/docs/"
 cp "$root/LICENSE" "$out/html/LICENSE"
 touch "$out/html/.nojekyll"
+# The live demo (web/build.sh's output), which the home page shows in place of its title figure
+# (docs/header.html); without a build of it, the figure stays.
+if [[ -f "$root/web/dist/spacetime_demo.wasm" ]]; then
+    mkdir -p "$out/html/demo"
+    cp "$root"/web/dist/{index.html,worker.js,spacetime_demo.js,spacetime_demo.wasm,spacetime_demo.data} "$out/html/demo/"
+else
+    echo "note: web/dist/ is not built (web/build.sh), so the site has no live demo" >&2
+fi
 # Doxygen titles a link to a directory's README with its absolute path: drop the checkout's.
 { grep -rlF "$root/" "$out/html" --include="*.html" || true; } | while read -r f; do
     sed -i.bak "s|$root/||g" "$f" && rm -f "$f.bak"

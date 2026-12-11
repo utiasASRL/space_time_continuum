@@ -1,0 +1,132 @@
+<!-- HTML header for doxygen 1.16.1 (docs/build_site.sh pins it): doxygen's default, from
+     `doxygen -w html header.html footer.html style.css`, plus the GitHub link (#projectgithub)
+     after the project name, styled in docs/site.css. Regenerate it the same way when
+     the pinned version changes, and add the link back. -->
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "https://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="$langISO">
+<head>
+<meta http-equiv="Content-Type" content="text/xhtml;charset=UTF-8"/>
+<meta http-equiv="X-UA-Compatible" content="IE=11"/>
+<meta name="generator" content="Doxygen $doxygenversion"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<!--BEGIN PROJECT_NAME--><title>$projectname: $title</title><!--END PROJECT_NAME-->
+<!--BEGIN !PROJECT_NAME--><title>$title</title><!--END !PROJECT_NAME-->
+<!--BEGIN PROJECT_ICON-->
+<link rel="icon" href="$relpath^$projecticon" type="image/x-icon" />
+<!--END PROJECT_ICON-->
+<link href="$relpath^tabs.css" rel="stylesheet" type="text/css"/>
+<!--BEGIN FULL_SIDEBAR-->
+<script type="text/javascript">var page_layout=1;</script>
+<!--END FULL_SIDEBAR-->
+<script type="text/javascript" src="$relpath^jquery.js"></script>
+<script type="text/javascript" src="$relpath^dynsections.js"></script>
+<!--BEGIN COPY_CLIPBOARD-->
+<script type="text/javascript" src="$relpath^clipboard.js"></script>
+<!--END COPY_CLIPBOARD-->
+$treeview
+$search
+$mathjax
+$darkmode
+<link href="$relpath^$stylesheet" rel="stylesheet" type="text/css" />
+$extrastylesheet
+<!-- On the home page (README.md), the "Try it now" link under the title figure becomes a button
+     that swaps the figure for the live demo (demo/, web/build.sh's output, copied in by
+     docs/build_site.sh), and then reads "Hide demo" and swaps it back. On github.com the link
+     opens this page at #live-demo, which opens the demo at once. A site built without the
+     demo hides the link, which would only reload the page. -->
+<script type="text/javascript">
+document.addEventListener('DOMContentLoaded', function () {
+  var img = document.querySelector('img[src$="title_figure.png"]');
+  var links = Array.prototype.slice.call(document.querySelectorAll('a'));
+  var tryIt = links.filter(function (a) { return a.textContent.trim() === 'Try it now'; })[0];
+  if (!img || !tryIt) return;
+  var hide = function () { tryIt.style.display = 'none'; };
+  if (!window.fetch) return hide();
+  fetch('demo/index.html', { method: 'HEAD' }).then(function (response) {
+    if (!response.ok) return hide();
+    tryIt.classList.add('try-demo');
+    tryIt.setAttribute('role', 'button');
+    var figure = img.closest('a') || img;
+    var label = tryIt.querySelector('b') || tryIt;
+    var tryText = label.textContent;
+    var frame = null;
+    var toggle = function () {
+      if (frame) {
+        // Hide: the figure back, and the demo's frame (and its estimator) gone.
+        frame.parentNode.replaceChild(figure, frame);
+        frame = null;
+        label.textContent = tryText;
+        return;
+      }
+      frame = document.createElement('iframe');
+      frame.src = 'demo/index.html';
+      frame.className = 'live-demo';
+      frame.title = 'Space-Time Continuum live demo: the estimator running in the browser';
+      frame.allow = 'fullscreen';
+      figure.parentNode.replaceChild(frame, figure);
+      label.textContent = 'Hide demo';
+    };
+    tryIt.addEventListener('click', function (event) {
+      event.preventDefault();
+      toggle();
+    });
+    if (location.hash === '#live-demo') {
+      toggle();
+      frame.scrollIntoView({ block: 'start' });
+    }
+  }, hide);
+});
+</script>
+</head>
+<body>
+<!--BEGIN FULL_SIDEBAR-->
+<div id="side-nav" class="ui-resizable side-nav-resizable"><!-- do not remove this div, it is closed by doxygen! -->
+<!--END FULL_SIDEBAR-->
+
+<div id="top"><!-- do not remove this div, it is closed by doxygen! -->
+
+<!--BEGIN TITLEAREA-->
+<div id="titlearea">
+<table cellspacing="0" cellpadding="0">
+ <tbody>
+ <tr id="projectrow">
+  <!--BEGIN PROJECT_LOGO-->
+  <td id="projectlogo"><img alt="Logo" src="$relpath^$projectlogo"$logosize/></td>
+  <!--END PROJECT_LOGO-->
+  <!--BEGIN PROJECT_NAME-->
+  <td id="projectalign">
+   <div id="projectname">$projectname<!--BEGIN PROJECT_NUMBER--><span id="projectnumber">&#160;$projectnumber</span><!--END PROJECT_NUMBER-->
+   </div>
+   <!--BEGIN PROJECT_BRIEF--><div id="projectbrief">$projectbrief</div><!--END PROJECT_BRIEF-->
+  </td>
+  <!--END PROJECT_NAME-->
+  <!--BEGIN !PROJECT_NAME-->
+   <!--BEGIN PROJECT_BRIEF-->
+    <td>
+    <div id="projectbrief">$projectbrief</div>
+    </td>
+   <!--END PROJECT_BRIEF-->
+  <!--END !PROJECT_NAME-->
+  <td id="projectgithub">
+   <a href="https://github.com/utiasASRL/space_time_continuum" title="Source code on GitHub" aria-label="Source code on GitHub">
+    <svg viewBox="0 0 16 16" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+   </a>
+  </td>
+  <!--BEGIN DISABLE_INDEX-->
+   <!--BEGIN SEARCHENGINE-->
+     <!--BEGIN !FULL_SIDEBAR-->
+    <td>$searchbox</td>
+     <!--END !FULL_SIDEBAR-->
+   <!--END SEARCHENGINE-->
+  <!--END DISABLE_INDEX-->
+ </tr>
+  <!--BEGIN SEARCHENGINE-->
+   <!--BEGIN FULL_SIDEBAR-->
+   <tr><td colspan="2">$searchbox</td></tr>
+   <!--END FULL_SIDEBAR-->
+  <!--END SEARCHENGINE-->
+ </tbody>
+</table>
+</div>
+<!--END TITLEAREA-->
+<!-- end header part -->

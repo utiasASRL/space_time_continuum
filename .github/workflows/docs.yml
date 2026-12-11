@@ -35,6 +35,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends graphviz
 
+      # The live demo on the home page (demo/): the estimator compiled to WebAssembly by
+      # web/build.sh. Its emsdk and dependencies (GTSAM, jsoncpp) are cached on their pinned
+      # versions: the first build takes ~10 minutes, a cached one about a minute.
+      - name: Live demo dependency versions
+        id: web-deps
+        run: echo "key=web-deps-$(grep -E '^(EMSDK|GTSAM|JSONCPP)_VERSION=' web/build.sh | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            local_testing/tools/emsdk
+            local_testing/web_deps/install
+          key: ${{ steps.web-deps.outputs.key }}
+
+      - name: Build the live demo
+        run: web/build.sh
+        env:
+          JOBS: 4
+
       - name: Build the site
         run: docs/build_site.sh --out "$RUNNER_TEMP/docs_site"
 
