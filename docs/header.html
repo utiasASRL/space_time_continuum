@@ -29,6 +29,44 @@ $mathjax
 $darkmode
 <link href="$relpath^$stylesheet" rel="stylesheet" type="text/css" />
 $extrastylesheet
+<!-- On the home page (README.md), the "Try it now" link under the title figure becomes a button
+     that swaps the figure for the live demo (demo/, web/build.sh's output, copied in by
+     docs/build_site.sh), if the site has it, and then reads "Hide demo" and swaps it back.
+     Without it, and on github.com, the link opens the demo's claude.ai artifact. -->
+<script type="text/javascript">
+document.addEventListener('DOMContentLoaded', function () {
+  var img = document.querySelector('img[src$="title_figure.png"]');
+  var links = Array.prototype.slice.call(document.querySelectorAll('a'));
+  var tryIt = links.filter(function (a) { return a.textContent.trim() === 'Try it now'; })[0];
+  if (!img || !tryIt || !window.fetch) return;
+  fetch('demo/index.html', { method: 'HEAD' }).then(function (response) {
+    if (!response.ok) return;
+    tryIt.classList.add('try-demo');
+    tryIt.setAttribute('role', 'button');
+    var figure = img.closest('a') || img;
+    var label = tryIt.querySelector('b') || tryIt;
+    var tryText = label.textContent;
+    var frame = null;
+    tryIt.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (frame) {
+        // Hide: the figure back, and the demo's frame (and its estimator) gone.
+        frame.parentNode.replaceChild(figure, frame);
+        frame = null;
+        label.textContent = tryText;
+        return;
+      }
+      frame = document.createElement('iframe');
+      frame.src = 'demo/index.html';
+      frame.className = 'live-demo';
+      frame.title = 'Space-Time Continuum live demo: the estimator running in the browser';
+      frame.allow = 'fullscreen';
+      figure.parentNode.replaceChild(frame, figure);
+      label.textContent = 'Hide demo';
+    });
+  }, function () {});
+});
+</script>
 </head>
 <body>
 <!--BEGIN FULL_SIDEBAR-->

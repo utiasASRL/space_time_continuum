@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space-Time Continuum live demo</title>
+<meta name="claude:search" content="An interactive demo of a continuum robot state estimator running live in the browser: a tendon-driven robot pushed by hand, estimated online from a tip pose sensor and two gyroscopes, drawn in 3D against motion-capture ground truth. Sliders tune the prior and measurement noise and the sliding window, and check boxes switch covariance, locks and sensors. It resembles a robotics visualizer or a factor-graph estimation playground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#666,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--panel:light-dark(#f4f4f4,#171717);--red:#e4002b;--scene:light-dark(#ffffff,#1b1b1b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip;height:100vh;display:flex;flex-direction:column}
+main{flex:1;min-height:360px;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr)}
+#stage{position:relative;background:var(--scene);overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#runtime{position:absolute;left:10px;top:10px;width:228px;padding:8px 10px;background:light-dark(rgba(255,255,255,.92),rgba(20,20,20,.9));border:1px solid var(--line);font-size:12.5px;line-height:1.35;font-variant-numeric:tabular-nums}
+#runtime h2{margin:0 0 4px;font-size:13px;font-weight:700}
+#runtime table{width:100%;border-collapse:collapse}
+#runtime td{padding:1px 0}#runtime td+td{text-align:right}
+#runtime th{font-weight:400;color:var(--mute);text-align:right;font-size:11.5px}
+#runtime small{display:block;color:var(--mute);font-size:11px;margin-top:4px}
+#spark{display:block;width:100%;height:34px;margin-top:5px}
+#runtime .h2b{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+#runtime h2 span,#runtime .dim{font-weight:400;color:var(--mute);font-size:11.5px}
+#legend{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute);text-align:right}
+#legend span::after{content:"";display:inline-block;width:10px;height:10px;margin-left:6px;vertical-align:-1px;border-radius:50%;background:var(--c)}
+#timeline{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
+#bar{flex:1;height:4px;background:var(--line)}#bar i{display:block;height:100%;width:0;background:var(--red)}
+#veil{position:absolute;inset:0;display:grid;place-content:center;gap:10px;background:var(--scene);text-align:center;font-size:14px}
+#veil[hidden]{display:none}
+#veil .p{width:240px;height:4px;background:var(--line)}#veil .p i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+#busy{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:4px 10px;background:var(--ink);color:var(--bg);font-size:12.5px}
+#busy[hidden]{display:none}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:6px 14px 14px;overflow-y:auto}
+fieldset{border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:8px 0 0}
+fieldset:first-child{border-top:0}
+legend{font-weight:700;font-size:13px;padding:0}
+.s{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin:4px 0}
+.s label{font-size:13.5px}.s output{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.s input{grid-column:1/-1;width:100%;height:24px;margin:0;accent-color:var(--red)}
+.c{display:flex;align-items:center;gap:8px;min-height:30px;font-size:13.5px;cursor:pointer}
+.c input{width:18px;height:18px;margin:0;accent-color:var(--red)}
+.c.off{opacity:.45;cursor:default}
+.note{font-size:12px;color:var(--mute);margin:2px 0 0}
+button{font:inherit;font-size:13.5px;margin-top:12px;width:100%;min-height:40px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+#err{color:var(--red)}
+@media(max-width:720px){body{height:auto}main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}aside{border-left:0;border-top:1px solid var(--line);max-height:none;columns:2 220px;column-gap:20px}fieldset{break-inside:avoid}#stage{height:clamp(320px,62vh,520px)}#runtime{width:190px;font-size:11.5px}}
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <div id="runtime" aria-live="off">
+      <h2>Runtime</h2>
+      <table>
+        <tr><th></th><th>last</th><th>mean</th></tr>
+        <tr><td>Graph construction</td><td id="r-gc">–</td><td id="r-gcm">–</td></tr>
+        <tr><td>Solve</td><td id="r-so">–</td><td id="r-som">–</td></tr>
+        <tr><td>Covariance</td><td id="r-co">–</td><td id="r-com">–</td></tr>
+        <tr><td>Whole step</td><td id="r-st">–</td><td id="r-stm">–</td></tr>
+      </table>
+      <canvas id="spark" aria-hidden="true"></canvas>
+      <small id="r-info">ms per row · rows at 30 Hz</small>
+      <small>WebAssembly, one thread: slower than native.</small>
+      <h2 class="h2b">Accuracy <span>last 1 s, vs Vicon</span></h2>
+      <table>
+        <tr><td>Position RMSE</td><td id="a-rmse">–</td></tr>
+        <tr><td>Pose NEES <span class="dim">(expect 6)</span></td><td id="a-nees">–</td></tr>
+      </table>
+      <small id="a-info">no samples yet</small>
+    </div>
+    <div id="legend"><span style="--c:#7f7f7f">Estimate</span><span style="--c:#3a5bff">Covariance (99.7%)</span><span style="--c:#e4002b">Ground truth (Vicon)</span></div>
+    <div id="timeline"><span id="clock">t = 10.00 s</span><div id="bar"><i></i></div><span>20 s</span></div>
+    <div id="busy" hidden>Rebuilding the estimator…</div>
+    <div id="veil"><div id="veil-text">Loading the estimator…</div><div class="p"><i id="veil-bar"></i></div><div id="err"></div></div>
+  </div>
+  <aside id="controls">
+    <fieldset id="f-prior"><legend>Prior: Q (×tuned)</legend></fieldset>
+    <fieldset id="f-window"><legend>Sliding window</legend></fieldset>
+    <fieldset id="f-meas"><legend>Measurements: R (×tuned)</legend></fieldset>
+    <fieldset id="f-est"><legend>Estimator</legend></fieldset>
+    <fieldset id="f-sensors"><legend>Sensors</legend></fieldset>
+    <fieldset id="f-view"><legend>View</legend></fieldset>
+    <button id="reset" type="button">Reset to the paper's tuning</button>
+    <p class="note">Q and R scale the paper's diagonals. Larger Q trusts the prior less; larger R trusts that sensor less.</p>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+
+// ---- Controls ----
+const sliders = [
+  { id: 'Q1', group: 'f-prior', label: 'Q1, time: pose and velocity', log: true },
+  { id: 'Q2', group: 'f-prior', label: 'Q2, arclength: pose and strain', log: true },
+  { id: 'Q3', group: 'f-prior', label: 'Q3, time: strain random walk', log: true },
+  { id: 'Q4', group: 'f-prior', label: 'Q4, arclength: velocity random walk', log: true },
+  { id: 'window', group: 'f-window', label: 'Window length', min: 0.1, max: 2, step: 0.05, value: 0.1, unit: ' s' },
+  { id: 'R_pose_rot', group: 'f-meas', label: 'Tip pose, rotation', log: true },
+  { id: 'R_pose_trans', group: 'f-meas', label: 'Tip pose, position', log: true },
+  { id: 'R_gyro', group: 'f-meas', label: 'Gyroscopes', log: true },
+];
+const checks = [
+  { id: 'covariance', group: 'f-est', label: 'Estimate covariance', value: true },
+  { id: 'lockBase', group: 'f-est', label: 'Lock base pose', value: false },
+  { id: 'lockTip', group: 'f-est', label: 'Lock tip strain', value: false },
+  { id: 'aurora1', group: 'f-sensors', label: 'Tip pose (Aurora)', value: true },
+  { id: 'gyro_ee', group: 'f-sensors', label: 'Gyroscope, tip', value: true },
+  { id: 'gyro_mid', group: 'f-sensors', label: 'Gyroscope, middle', value: true },
+  { id: 'play', group: 'f-view', label: 'Play', value: true, view: true },
+  { id: 'showCov', group: 'f-view', label: 'Show covariance', value: true, view: true },
+  { id: 'showTruth', group: 'f-view', label: 'Show ground truth', value: true, view: true },
+];
+
+const fmt = (x) => x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(2) : x.toPrecision(2);
+for (const s of sliders) {
+  const el = document.createElement('div');
+  el.className = 's';
+  const range = s.log ? 'min="-2" max="2" step="0.05" value="0"' : `min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}"`;
+  el.innerHTML = `<label for="${s.id}">${s.label}</label><output id="${s.id}-o"></output><input type="range" id="${s.id}" ${range}>`;
+  $(s.group).append(el);
+}
+for (const c of checks) {
+  const el = document.createElement('label');
+  el.className = 'c';
+  el.id = c.id + '-l';
+  el.innerHTML = `<input type="checkbox" id="${c.id}"${c.value ? ' checked' : ''}><span>${c.label}</span>`;
+  $(c.group).append(el);
+}
+
+const sliderValue = (s) => s.log ? 10 ** +$(s.id).value : +$(s.id).value;
+function showSliders() {
+  for (const s of sliders) $(s.id + '-o').textContent = s.log ? '×' + fmt(sliderValue(s)) : sliderValue(s).toFixed(2) + s.unit;
+}
+function settings() {
+  const out = {};
+  for (const s of sliders) out[s.id] = sliderValue(s);
+  for (const c of checks) if (!c.view) out[c.id] = $(c.id).checked;
+  return out;
+}
+function syncCovToggle() {
+  const on = $('covariance').checked;
+  $('showCov').disabled = !on;
+  $('showCov-l').classList.toggle('off', !on);
+}
+
+// ---- Worker ----
+const worker = new Worker('worker.js');
+let debounce = null;
+function sendSettings(now) {
+  clearTimeout(debounce);
+  const go = () => worker.postMessage({ type: 'configure', settings: settings() });
+  if (now) go(); else debounce = setTimeout(go, 300);
+}
+for (const s of sliders) {
+  $(s.id).addEventListener('input', () => { showSliders(); sendSettings(false); });
+}
+for (const c of checks) {
+  if (!c.view) $(c.id).addEventListener('change', () => { syncCovToggle(); sendSettings(false); });
+}
+$('play').addEventListener('change', () => worker.postMessage({ type: 'play', playing: $('play').checked }));
+$('showCov').addEventListener('change', () => applyFrame(lastFrame));
+$('showTruth').addEventListener('change', () => applyFrame(lastFrame));
+$('reset').addEventListener('click', () => {
+  for (const s of sliders) $(s.id).value = s.log ? 0 : s.value;
+  for (const c of checks) if (!c.view) $(c.id).checked = c.value;
+  showSliders(); syncCovToggle(); sendSettings(true);
+});
+showSliders(); syncCovToggle();
+sendSettings(true);
+
+let trial = { start: 10, end: 20, period: 1 / 30 };
+worker.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === 'progress') {
+    $('veil-bar').style.width = (100 * m.loaded / Math.max(m.total, 1)) + '%';
+    $('veil-text').textContent = `Loading the trial data… ${(m.loaded / 1e6).toFixed(1)} of ${(m.total / 1e6).toFixed(1)} MB`;
+  } else if (m.type === 'ready') {
+    trial = m;
+    $('veil-text').textContent = 'Starting the estimator…';
+    $('veil-bar').style.width = '100%';
+  } else if (m.type === 'busy') {
+    $('busy').hidden = !m.busy;
+  } else if (m.type === 'frame') {
+    $('veil').hidden = true;
+    lastFrame = m;
+    applyFrame(m);
+    showRuntime(m);
+    showAccuracy(m);
+  } else if (m.type === 'error') {
+    $('veil').hidden = false;
+    $('err').textContent = 'Error: ' + m.message;
+  }
+};
+worker.onerror = (e) => { $('veil').hidden = false; $('err').textContent = 'Error: ' + (e.message || 'the estimator stopped'); };
+
+// ---- Runtime panel ----
+const steps = [];
+const ms = (x) => x == null ? '–' : x < 10 ? x.toFixed(1) : x.toFixed(0);
+function showRuntime(m) {
+  const s = m.stats;
+  if (!s) return;
+  if (m.warmup) steps.length = 0; // new settings: a new history
+  else if (typeof m.stepMs === 'number') { steps.push(m.stepMs); if (steps.length > 150) steps.shift(); }
+  const mean = steps.length ? steps.reduce((a, b) => a + b, 0) / steps.length : null;
+  $('r-gc').textContent = ms(s.construction); $('r-gcm').textContent = ms(s.constructionMean);
+  $('r-so').textContent = ms(s.solve); $('r-som').textContent = ms(s.solveMean);
+  $('r-co').textContent = ms(s.covariance); $('r-com').textContent = ms(s.covarianceMean);
+  $('r-st').textContent = ms(m.stepMs); $('r-stm').textContent = ms(mean);
+  const budget = 1000 * trial.period;
+  $('r-info').textContent = `ms per row · ${s.variables} variables in the window · ${m.skipped} rows skipped`;
+  drawSpark(budget);
+}
+// Accuracy over the last second of trial time: every Vicon sample the window's tail scored
+// (time, arclength, squared position error, pose NEES).
+let scored = [];
+function showAccuracy(m) {
+  if (m.warmup || (scored.length && m.time < scored[scored.length - 1][0] - 1)) scored = []; // new settings, or the loop restarted
+  const a = m.accuracy;
+  if (a) for (let i = 0; i < a.length; i += 4) scored.push([a[i], a[i + 2], a[i + 3]]);
+  scored = scored.filter((x) => x[0] > m.time - 1);
+  if (!scored.length) {
+    $('a-rmse').textContent = $('a-nees').textContent = '–';
+    $('a-info').textContent = 'no Vicon samples in the last second';
+    return;
+  }
+  const rmse = Math.sqrt(scored.reduce((sum, x) => sum + x[1], 0) / scored.length);
+  const nees = scored.filter((x) => Number.isFinite(x[2]));
+  $('a-rmse').textContent = (1000 * rmse).toFixed(1) + ' mm';
+  $('a-nees').textContent = nees.length ? (nees.reduce((sum, x) => sum + x[2], 0) / nees.length).toFixed(1) : 'needs covariance';
+  $('a-info').textContent = `${scored.length} samples over all markers, estimate at each sample's time`;
+}
+
+function drawSpark(budget) {
+  const c = $('spark'), dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const top = Math.max(budget * 1.5, ...steps);
+  const y = (v) => h - 2 - (h - 4) * v / top;
+  g.strokeStyle = '#e4002b'; g.setLineDash([3, 3]); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, y(budget)); g.lineTo(w, y(budget)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = getComputedStyle(document.body).color; g.font = '10px Archivo, sans-serif';
+  g.textAlign = 'right';
+  g.fillText('real time', w - 2, Math.min(h - 1, y(budget) + 10));
+  g.strokeStyle = g.fillStyle; g.lineWidth = 1.25; g.beginPath();
+  steps.forEach((v, i) => { const x = w * i / 149; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+  g.stroke();
+}
+
+// ---- Scene (the visualizer's look: white, grey backbone, RGB frames, blue ellipsoids) ----
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 10); // VTK's default view angle
+// The paper config's camera: position [0, 1, 0.233], looking at [0, 0, 0.233], up -z.
+camera.up.set(0, 0, -1);
+camera.position.set(0, 1, 0.233);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0.233);
+controls.enableDamping = true;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+sun.position.set(0.6, 1, -0.8);
+scene.add(sun);
+
+// Ground plane: the config's, normal z at z = 0, 0.7071 m.
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.7071, 0.7071),
+  new THREE.MeshLambertMaterial({ color: 0xe6e6e6, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+scene.add(plane);
+const grid = new THREE.GridHelper(0.7071, 14, 0xbdbdbd, 0xd0d0d0);
+grid.rotation.x = Math.PI / 2;
+grid.position.z = 0.0005;
+scene.add(grid);
+
+const RADIUS = 0.003; // the config's 0.002 m robot, thickened to read at this size
+const shades = [110, 150].map((v) => new THREE.MeshStandardMaterial({ color: new THREE.Color(v / 255, v / 255, v / 255), roughness: 0.55, metalness: 0.1 }));
+const robot = new THREE.Group();
+scene.add(robot);
+
+function makeFrame() {
+  const g = new THREE.Group();
+  g.matrixAutoUpdate = false;
+  const L = 0.025, r = 0.0012;
+  [[0xff0000, [0, 0, -Math.PI / 2]], [0x00b000, [0, 0, 0]], [0x0000ff, [Math.PI / 2, 0, 0]]].forEach(([color, rot]) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 8), new THREE.MeshLambertMaterial({ color }));
+    m.position.y = L / 2;
+    const holder = new THREE.Group();
+    holder.rotation.set(...rot);
+    holder.add(m);
+    g.add(holder);
+  });
+  return g;
+}
+const frames = [];
+const sphere = new THREE.SphereGeometry(1, 24, 16);
+const ellMat = new THREE.MeshPhongMaterial({ color: 0x3a5bff, transparent: true, opacity: 0.09, depthWrite: false, shininess: 10 });
+const ellipsoids = [];
+// Drawn over the ellipsoids, as they would hide the markers.
+const truthMat = new THREE.MeshBasicMaterial({ color: 0xe4002b, depthTest: false, transparent: true });
+const truthDots = [];
+const truthLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xe4002b, depthTest: false, transparent: true }));
+truthLine.renderOrder = 4;
+scene.add(truthLine);
+
+const m4 = new THREE.Matrix4();
+const rowMajor = (a, i) => m4.set(...Array.from(a.subarray(16 * i, 16 * i + 16)));
+let lastFrame = null;
+
+function applyFrame(f) {
+  if (!f) return;
+  $('clock').textContent = `t = ${f.time.toFixed(2)} s`;
+  $('bar').firstChild.style.width = (100 * (f.time - trial.start) / (trial.end - trial.start)) + '%';
+
+  // Backbone: one tube per node-to-node segment, in alternating shades.
+  for (const c of robot.children.slice()) { robot.remove(c); c.geometry.dispose(); }
+  if (f.poses) {
+    const n = f.poses.length / 16, pps = f.pointsPerSegment;
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(f.poses[16 * i + 3], f.poses[16 * i + 7], f.poses[16 * i + 11]));
+    for (let s = 0; s * pps < n - 1; s++) {
+      const seg = pts.slice(s * pps, s * pps + pps + 1);
+      const curve = new THREE.CatmullRomCurve3(seg);
+      robot.add(new THREE.Mesh(new THREE.TubeGeometry(curve, pps * 4, RADIUS, 10, false), shades[s % 2]));
+    }
+    // Node frames at the true nodes.
+    const nodes = Math.floor((n - 1) / pps) + 1;
+    while (frames.length < nodes) { const g = makeFrame(); frames.push(g); scene.add(g); }
+    frames.forEach((g, k) => {
+      g.visible = k < nodes;
+      if (g.visible) { rowMajor(f.poses, k * pps); g.matrix.copy(m4); }
+    });
+    // Covariance ellipsoids, one per backbone point.
+    const show = f.ellipsoids && $('showCov').checked && $('covariance').checked;
+    while (ellipsoids.length < n) {
+      const e = new THREE.Mesh(sphere, ellMat);
+      e.matrixAutoUpdate = false; e.renderOrder = 2;
+      ellipsoids.push(e); scene.add(e);
+    }
+    ellipsoids.forEach((e, k) => {
+      e.visible = !!show && k < n;
+      if (e.visible) { rowMajor(f.ellipsoids, k); e.matrix.copy(m4); }
+    });
+  }
+
+  // Ground truth: the Vicon markers nearest in time.
+  const showTruth = $('showTruth').checked && f.truth;
+  const k = showTruth ? f.truth.length / 4 : 0;
+  while (truthDots.length < k) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 16, 12), truthMat);
+    d.renderOrder = 5;
+    truthDots.push(d); scene.add(d);
+  }
+  const line = [];
+  truthDots.forEach((d, i) => {
+    d.visible = i < k;
+    if (d.visible) { d.position.set(f.truth[4 * i], f.truth[4 * i + 1], f.truth[4 * i + 2]); line.push(d.position.clone()); }
+  });
+  truthLine.visible = k > 1;
+  if (k > 1) truthLine.geometry.setFromPoints(line);
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+const ro = new ResizeObserver(resize);
+ro.observe(stage);
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+function themeColors() {
+  const bg = getComputedStyle(stage).backgroundColor;
+  renderer.setClearColor(new THREE.Color(bg));
+  const isDark = new THREE.Color(bg).getHSL({}).l < 0.5;
+  plane.material.color.set(isDark ? 0x2a2a2a : 0xe6e6e6);
+}
+new MutationObserver(themeColors).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+dark.addEventListener('change', themeColors);
+themeColors();
+
+(function loop() {
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
+}
+</script>
+</body>
+</html>
