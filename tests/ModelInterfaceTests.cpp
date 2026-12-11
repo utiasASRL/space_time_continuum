@@ -11,7 +11,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/types/MeasurementQueue.hpp>
 #include <spacetime/estimator/types/Model.hpp>
 #include "TestEstimatorOptions.hpp"
@@ -21,22 +21,18 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
         using Factors = std::vector<std::shared_ptr<gtsam::NonlinearFactor>>;
 
         /// A WNOA prior that logs its extendState calls into `log`.
-        class RecordingPrior : public Priors::WNOA::Prior<Pose>
+        class RecordingPrior : public ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>
         {
         public:
-            RecordingPrior(std::shared_ptr<StateType> state, std::vector<std::string> &log)
-                : Priors::WNOA::Prior<Pose>(state, ValueType()), m_log(log) {}
+            explicit RecordingPrior(std::vector<std::string> &log) : ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>(1.0, 2), m_log(log) {}
 
-            Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+            Factors extendState(Spacetime::Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
             {
                 m_log.push_back("extend:prior");
-                return Priors::WNOA::Prior<Pose>::extendState(km, time, current_values, new_values);
+                return ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::extendState(km, time, current_values, new_values);
             }
 
             Factors getNewFactors(double, gtsam::Values &) override
@@ -55,7 +51,7 @@ namespace Spacetime
         public:
             RecordingModel(std::string name, std::vector<std::string> &log) : m_name(std::move(name)), m_log(log) {}
 
-            Factors extendState(KeyManager &, double, const gtsam::Values &, gtsam::Values &) override
+            Factors extendState(Spacetime::Types::KeyManager &, double, const gtsam::Values &, gtsam::Values &) override
             {
                 m_log.push_back("extend:" + m_name);
                 return {};
@@ -76,13 +72,11 @@ namespace Spacetime
             std::vector<std::string> &m_log;
         };
 
-        std::shared_ptr<StateType> makeState() { return std::make_shared<StateType>(1.0, 2); }
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior() { return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2); }
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior() { return std::make_shared<Priors::WNOA::Prior<Pose>>(makeState(), ValueType()); }
-
-        std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time)
+        std::shared_ptr<Types::Measurement> makeMeasurement(double time)
         {
-            return std::make_shared<Types::MeasurementBase>(0.0, time, Eigen::Vector2d(1.0, 2.0), Eigen::Matrix2d::Identity());
+            return std::make_shared<Types::Measurement>(0.0, time, Eigen::Vector2d(1.0, 2.0), Eigen::Matrix2d::Identity());
         }
     } // namespace
 
@@ -95,7 +89,7 @@ namespace Spacetime
         public:
             explicit ScalarModel(bool lock) : m_lock(lock) {}
 
-            Factors extendState(KeyManager &km, double time, const gtsam::Values &, gtsam::Values &new_values) override
+            Factors extendState(Spacetime::Types::KeyManager &km, double time, const gtsam::Values &, gtsam::Values &new_values) override
             {
                 if (m_key)
                     return {};
@@ -157,7 +151,7 @@ namespace Spacetime
     {
         std::vector<std::string> log;
         auto first = std::make_shared<RecordingModel>("a", log);
-        auto prior = std::make_shared<RecordingPrior>(makeState(), log);
+        auto prior = std::make_shared<RecordingPrior>(log);
         auto second = std::make_shared<RecordingModel>("b", log);
 
         Estimator estimator(Testing::estimatorOptions(0.0));

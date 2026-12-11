@@ -14,12 +14,12 @@ import numpy as np
 
 import spacetime as st
 from spacetime import joints, types, visualizer
-from spacetime.priors import wnoa
+from spacetime.continuum_robots import wnoa
 
 
 @dataclass
 class DemoRobot:
-    """A WNOA robot's grid state, its prior, and its initial base pose."""
+    """A WNOA robot's prior, the grid state it owns, and its initial base pose."""
     state: wnoa.ContinuumRobotState
     prior: wnoa.Prior
     base: gtsam.Pose3
@@ -58,14 +58,14 @@ def make_robot(length, nodes, base, strain, lock_base=True, elongation=None, she
         Q2[i, i] = scale.arclength
         Q3[i, i] = scale.time
 
-    state = wnoa.ContinuumRobotState(length, nodes)
-    reference = wnoa.NodeValues()
-    reference.pose(base)
-    reference.epsilon(strain)
-    prior = wnoa.Prior(state, reference, Q0, np.eye(6), Q2, Q3, np.eye(6))
+    options = wnoa.PriorOptions()
+    options.base_start_point.pose(base)
+    options.base_start_point.epsilon(strain)
+    options.Q0, options.Q1, options.Q2, options.Q3, options.Q4 = Q0, np.eye(6), Q2, Q3, np.eye(6)
+    prior = wnoa.Prior(length, nodes, options)
     if lock_base:
-        state.lock("pose", 0.0, base)
-    return DemoRobot(state, prior, base)
+        prior.state().lock("pose", 0.0, base)
+    return DemoRobot(prior.state(), prior, base)
 
 
 def rotation_with_x_axis(x):
@@ -81,7 +81,7 @@ def rotation_with_x_axis(x):
 
 def measure(sensor, s, t, pose, covariance):
     """Adds a 6-DoF pose measurement at arclength `s` and time `t`, with covariance `covariance` ([rot, trans])."""
-    sensor.addMeasurement(types.MeasurementBase(s, t, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32)))
+    sensor.addMeasurement(s, t, pose.matrix(), covariance, np.ones((6, 1), dtype=np.int32))
 
 
 def pose_of(prior, s, t, values):
@@ -170,9 +170,7 @@ def run(estimator, robots, robot_joints, end_effectors, start_time, end_time, pe
     video = getattr(args, "video", None)
     if not args.headless:
         vis_options = visualizer.VisualizerOptions()
-        vis_options.online = False
-        vis_options.estimator_window = st.Estimator.BATCH_LAG if estimator.isBatch() else estimator.smootherLag()
-        vis_options.estimation_period = period  # arrow keys and V step through the estimation ticks; one video frame per tick
+        # The session gives the viewer its period (the arrow keys and V step through the ticks) and the estimator's window.
         # The window, or the same views written to an mp4 with no window.
         window = visualizer.VideoRenderer(vis_options, video) if video else visualizer.Visualizer(vis_options)
     if window is not None:

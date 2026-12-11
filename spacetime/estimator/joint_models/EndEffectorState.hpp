@@ -2,6 +2,7 @@
 #define ENDEFFECTORSTATE_HPP
 
 #include <memory>
+#include <concepts>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -11,11 +12,11 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
 namespace Spacetime::Joints
@@ -26,12 +27,12 @@ namespace Spacetime::Joints
     /**
      * @brief Values of an end-effector node: pose T_ib and generalized (body) velocity
      *        varpi, in GTSAM [rotational, translational] order. Stored in that order in
-     *        Types::NodeValuesBase::values (pose as its matrix).
+     *        Types::NodeValues::values (pose as its matrix).
      */
     template <typename Pose>
-    struct EndEffectorNodeValues : public Types::NodeValuesBase
+    struct EndEffectorNodeValues : public Types::NodeValues
     {
-        using Base = Types::NodeValuesBase;                                    ///< Type-erased node values.
+        using Base = Types::NodeValues;                                    ///< Type-erased node values.
         using TangentVector = typename gtsam::traits<Pose>::TangentVector; ///< Tangent vector of Pose ([rot, trans]).
         using PoseType = Pose;                                             ///< The pose type.
         using InterpolatedKeys = EndEffectorKeys<Pose>;                    ///< Placeholder keys of an interpolated node.
@@ -71,7 +72,7 @@ namespace Spacetime::Joints
             varpi(TangentVector::Random());
         }
 
-        /// Copy from another EndEffectorNodeValues; throws std::runtime_error for any other NodeValuesBase type.
+        /// Copy from another EndEffectorNodeValues; throws std::runtime_error for any other NodeValues type.
         EndEffectorNodeValues &operator=(const Base &other) override
         {
             if (!dynamic_cast<const EndEffectorNodeValues *>(&other))
@@ -85,14 +86,14 @@ namespace Spacetime::Joints
 
     /// An end-effector node: pose ('p') and velocity ('v') variables, tangent order [pose, velocity].
     template <typename Pose>
-    struct EndEffectorNode : public Types::NodeBase
+    struct EndEffectorNode : public Types::Node
     {
         static constexpr unsigned int dim = 2 * gtsam::traits<Pose>::dimension; ///< Tangent dimension (pose + velocity).
         using ValuesType = EndEffectorNodeValues<Pose>;                        ///< The node's values.
         using TangentVector = typename gtsam::traits<Pose>::TangentVector; ///< Tangent vector of Pose ([rot, trans]).
 
         /// Register this node's pose ('p') and velocity ('v') variables with `km`.
-        EndEffectorNode(KeyManager &km, double arclength, double time) : Types::NodeBase(km, arclength, time)
+        EndEffectorNode(Types::KeyManager &km, double arclength, double time) : Types::Node(km, arclength, time)
         {
             poseKey_ = this->registerVariable<Pose>(km, "pose", 'p');
             velocityKey_ = this->registerVariable<TangentVector>(km, "velocity", 'v');
@@ -109,7 +110,7 @@ namespace Spacetime::Joints
         }
 
         /// getValues(), type-erased.
-        std::shared_ptr<Types::NodeValuesBase> getValuesBase(const gtsam::Values &values) const override
+        std::shared_ptr<Types::NodeValues> getValuesBase(const gtsam::Values &values) const override
         {
             return std::make_shared<ValuesType>(getValues(values));
         }
@@ -129,6 +130,29 @@ namespace Spacetime::Joints
     private:
         gtsam::Key poseKey_, velocityKey_;
     };
+
+    /**
+     * @brief A node EndEffectorPrior, EndEffectorInterpolator and EndEffector can build on: a
+     *        Types::Node with the end effector's pose and velocity variables and
+     *        EndEffectorNodeValues. EndEffectorNode<Pose> is one; so is a class derived from it
+     *        that registers more variables (see Types::Node::initializeVariables).
+     */
+    template <typename N>
+    concept EndEffectorNodeType = Types::NodeType<N> &&
+                                  requires { typename N::ValuesType::PoseType; } &&
+                                  std::same_as<typename N::ValuesType, EndEffectorNodeValues<typename N::ValuesType::PoseType>> &&
+                                  std::constructible_from<N, Types::KeyManager &, double, double> &&
+                                  requires(const N &node, const gtsam::Values &values, gtsam::Values &out, const typename N::ValuesType &node_values) {
+                                      { N::dim } -> std::convertible_to<unsigned int>;
+                                      { node.poseKey() } -> std::convertible_to<gtsam::Key>;
+                                      { node.velocityKey() } -> std::convertible_to<gtsam::Key>;
+                                      { node.getValues(values) } -> std::convertible_to<typename N::ValuesType>;
+                                      node.setValues(out, node_values);
+                                  };
+
+    /// The pose type of end-effector node type `N` (gtsam::Pose3 for EndEffectorNode<gtsam::Pose3>).
+    template <EndEffectorNodeType N>
+    using EndEffectorPoseOf = typename N::ValuesType::PoseType;
 
     /**
      * @brief The end effector's interpolated keys (see Types::InterpolatedKeyMap): pose and

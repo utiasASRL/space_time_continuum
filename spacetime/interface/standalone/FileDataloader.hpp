@@ -21,12 +21,12 @@
 
 #include <spacetime/estimator/types/MeasurementQueue.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
-#include <spacetime/interface/standalone/ThreadedDataloader.hpp>
+#include <spacetime/interface/standalone/ThreadedDataloaderBase.hpp>
 
 namespace Spacetime::Interface::Standalone
 {
     /// Replays the withheld contents of a set of measurement queues (see the file comment).
-    class FileDataloader : public ThreadedDataloader
+    class FileDataloader : public ThreadedDataloaderBase
     {
     public:
         /**
@@ -38,7 +38,7 @@ namespace Spacetime::Interface::Standalone
          *        subset of them (several dataloaders can share the work).
          * @param clock Paces delivery when it is real time; ignored otherwise.
          */
-        FileDataloader(const std::vector<Types::pMeasurementQueueType> &queues, std::shared_ptr<PacingClock> clock)
+        FileDataloader(const std::vector<Types::pMeasurementQueueType> &queues, std::shared_ptr<PacingClockBase> clock)
             : mp_clock(std::move(clock))
         {
             for (const auto &queue : queues)
@@ -96,7 +96,7 @@ namespace Spacetime::Interface::Standalone
             Types::MeasurementQueue::Withheld withheld;
         };
 
-        std::shared_ptr<PacingClock> mp_clock;
+        std::shared_ptr<PacingClockBase> mp_clock;
         std::vector<Entry> m_pending; // in time order
         std::size_t m_next = 0;       // index of the first undelivered entry
 

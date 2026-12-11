@@ -14,12 +14,14 @@
 #include <vtkMapper.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPolyData.h>
+#include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkSTLWriter.h>
 #include <vtkSmartPointer.h>
 
 #include <spacetime/visualizer/default/utilities.hpp>
 #include "ContinuumRobotRig.hpp"
+#include "STLFixture.hpp"
 
 namespace Spacetime
 {
@@ -28,40 +30,8 @@ namespace Spacetime
     namespace
     {
         namespace fs = std::filesystem;
-
-        /// A temporary directory holding a binary STL box of extents (0.2, 0.4, 0.6), centred at (0.1, -0.2, 0.3), removed on destruction.
-        struct STLFixture
-        {
-            fs::path directory, box;
-
-            STLFixture()
-            {
-                directory = fs::temp_directory_path() / ("spacetime_stl_tests_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "_" +
-                                                         ::testing::UnitTest::GetInstance()->current_test_info()->name());
-                fs::create_directories(directory);
-                box = directory / "box.stl";
-                vtkSmartPointer<vtkCubeSource> cube = vtkSmartPointer<vtkCubeSource>::New();
-                cube->SetXLength(0.2);
-                cube->SetYLength(0.4);
-                cube->SetZLength(0.6);
-                cube->SetCenter(0.1, -0.2, 0.3);
-                vtkSmartPointer<vtkSTLWriter> writer = vtkSmartPointer<vtkSTLWriter>::New();
-                writer->SetInputConnection(cube->GetOutputPort());
-                writer->SetFileName(box.c_str());
-                writer->SetFileTypeToBinary();
-                writer->Write();
-            }
-
-            ~STLFixture() { fs::remove_all(directory); }
-
-            /// A file holding `content` (e.g. not an STL at all).
-            std::string file(const std::string &name, const std::string &content) const
-            {
-                const fs::path path = directory / name;
-                std::ofstream(path) << content;
-                return path.string();
-            }
-        };
+        using VisualizerTests::STLFixture;
+        using Visualization::MeshOptions;
 
         Eigen::Matrix4d toEigen(vtkMatrix4x4 *matrix)
         {
@@ -130,12 +100,36 @@ namespace Spacetime
         EXPECT_THROW(rig.view->addSTL(box, rig.state->length + 0.01), std::invalid_argument);
         EXPECT_THROW(rig.view->addSTL(box, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
         for (const double scale : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
-            EXPECT_THROW(rig.view->addSTL(box, 0.5, scale), std::invalid_argument) << scale;
+            EXPECT_THROW(rig.view->addSTL(box, 0.5, MeshOptions{scale}), std::invalid_argument) << scale;
         EXPECT_TRUE(rig.view->mp_meshes.empty()) << "nothing is attached by a rejected call";
 
         EXPECT_NO_THROW(rig.view->addSTL(box, 0.0));
         EXPECT_NO_THROW(rig.view->addSTL(box, rig.state->length));
         EXPECT_EQ(rig.view->mp_meshes.size(), 2u);
+    }
+
+    // The colour and opacity are the mesh's options, checked like the scale.
+    TEST(ContinuumRobotSTL, ColourAndOpacityAreApplied)
+    {
+        STLFixture fixture;
+        Rig rig;
+        const std::string box = fixture.box.string();
+        MeshOptions options;
+        options.color = Eigen::Vector3d(0.2, 0.4, 0.8);
+        options.opacity = 0.5;
+        const auto actor = rig.view->addSTL(box, 0.5, options);
+        double rgb[3];
+        actor->GetProperty()->GetColor(rgb);
+        EXPECT_NEAR(rgb[0], 0.2, 1e-12);
+        EXPECT_NEAR(rgb[1], 0.4, 1e-12);
+        EXPECT_NEAR(rgb[2], 0.8, 1e-12);
+        EXPECT_DOUBLE_EQ(actor->GetProperty()->GetOpacity(), 0.5);
+
+        for (const double opacity : {0.0, -0.1, 1.5, std::numeric_limits<double>::quiet_NaN()})
+            EXPECT_THROW(rig.view->addSTL(box, 0.5, MeshOptions{1.0, gtsam::Pose3(), std::nullopt, opacity}), std::invalid_argument) << opacity;
+        for (const Eigen::Vector3d &color : {Eigen::Vector3d(-0.1, 0, 0), Eigen::Vector3d(0, 1.1, 0), Eigen::Vector3d(0, 0, std::nan(""))})
+            EXPECT_THROW(rig.view->addSTL(box, 0.5, MeshOptions{1.0, gtsam::Pose3(), color, 1.0}), std::invalid_argument) << color.transpose();
+        EXPECT_EQ(rig.view->mp_meshes.size(), 1u) << "nothing is attached by a rejected call";
     }
 
     // The scale and offset are applied once, to the mesh itself, so drawing it only moves its origin.
@@ -144,7 +138,7 @@ namespace Spacetime
         STLFixture fixture;
         Rig rig;
         constexpr double kScale = 2.5;
-        const auto actor = rig.view->addSTL(fixture.box.string(), 0.5, kScale, kOffset);
+        const auto actor = rig.view->addSTL(fixture.box.string(), 0.5, MeshOptions{kScale, kOffset});
         ASSERT_TRUE(actor);
         EXPECT_FALSE(actor->GetVisibility()) << "hidden until drawn";
         EXPECT_FALSE(userMatrix(actor).has_value() && !userMatrix(actor)->isIdentity());
@@ -169,7 +163,7 @@ namespace Spacetime
         Rig rig;
         rig.bindInterpolator();
         const double on_node = rig.state->arclengths[1], between = 0.5, tip = rig.state->length;
-        const auto at_node = rig.view->addSTL(fixture.box.string(), on_node, 1.0, kOffset);
+        const auto at_node = rig.view->addSTL(fixture.box.string(), on_node, MeshOptions{1.0, kOffset});
         const auto at_between = rig.view->addSTL(fixture.box.string(), between);
         const auto at_tip = rig.view->addSTL(fixture.box.string(), tip);
         rig.addRow(0.0);

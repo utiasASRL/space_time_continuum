@@ -16,9 +16,9 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/joint_models/EndEffectorPrior.hpp>
-#include <spacetime/estimator/prior_models/TwoSidedInterpolationFactor.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/TwoSidedInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
@@ -39,12 +39,11 @@ namespace Spacetime
         using Preintegration = Sensors::AccelerometerPreintegration;
         using Options = Sensors::AccelerometerOptions;
 
-        using WNOAPrior = Priors::WNOA::Prior<Pose>;
-        using WNOAState = Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>;
+        using WNOAPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using WNOAAccelerometer = Sensors::AccelerometerSensor<WNOAPrior>;
         using WNOAInterpolator = WNOAPrior::InterpolatorType;
-        using EEPrior = Joints::EndEffectorPrior<Pose>;
-        using EEState = Types::ContinuumRobotState<EEPrior::NodeType>;
+        using EEPrior = Joints::EndEffectorPrior<Joints::EndEffectorNode<Pose>>;
+        using EEState = ContinuumRobots::ContinuumRobotState<EEPrior::NodeType>;
         using EEAccelerometer = Sensors::AccelerometerSensor<EEPrior>;
 
         const gtsam::Key X0 = gtsam::Symbol('x', 0), V0 = gtsam::Symbol('w', 0);
@@ -173,22 +172,21 @@ namespace Spacetime
 
         // ---- Sensor rig -------------------------------------------------------------------
 
-        std::shared_ptr<WNOAPrior> makeWNOAPrior(std::shared_ptr<WNOAState> &state)
+        std::shared_ptr<WNOAPrior> makeWNOAPrior()
         {
-            state = std::make_shared<WNOAState>(1.0, 4); // nodes at s = 0, 1/3, 2/3, 1
-            Priors::WNOA::NodeValues<Pose> reference;
-            reference.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
-            return std::make_shared<WNOAPrior>(state, reference);
+            WNOAPrior::Options options;
+            options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+            return std::make_shared<WNOAPrior>(1.0, 4, options); // nodes at s = 0, 1/3, 2/3, 1
         }
 
-        std::shared_ptr<Types::MeasurementBase> reading(double s, double t, const Vector3 &value,
+        std::shared_ptr<Types::Measurement> reading(double s, double t, const Vector3 &value,
                                                         const Eigen::MatrixXi &mask = Eigen::MatrixXi::Ones(3, 1))
         {
-            return std::make_shared<Types::MeasurementBase>(s, t, value, kAccelCovariance, mask);
+            return std::make_shared<Types::Measurement>(s, t, value, kAccelCovariance, mask);
         }
 
         /// Adds samples every 0.01 s over [t0, t1] (both included) at arclength s.
-        void addSamples(Types::SensorBase &sensor, double s, double t0, double t1)
+        void addSamples(Sensors::SensorBase &sensor, double s, double t0, double t1)
         {
             for (int i = 0; t0 + 0.01 * i <= t1 + 1e-9; i++)
                 sensor.addMeasurement(reading(s, t0 + 0.01 * i, genericReading(t0 + 0.01 * i)));
@@ -197,7 +195,7 @@ namespace Spacetime
         /// One Estimator::estimate's phases at `time`, by hand: every model's extendState,
         /// then every sensor's getNewFactors, whose factors (concatenated) are returned.
         Types::Model::Factors step(const std::vector<Types::Model *> &models, const std::vector<Types::Model *> &sensors,
-                                   KeyManager &km, gtsam::Values &values, double time)
+                                   Spacetime::Types::KeyManager &km, gtsam::Values &values, double time)
         {
             gtsam::Values new_values;
             for (auto *model : models)
@@ -468,21 +466,20 @@ namespace Spacetime
             for (const bool bias : {true, false})
             {
                 SCOPED_TRACE(testing::Message() << "s " << s << ", bias " << bias);
-                std::shared_ptr<WNOAState> state;
-                auto prior = makeWNOAPrior(state);
+                auto prior = makeWNOAPrior();
                 Options options;
                 options.estimate_bias = bias;
                 WNOAAccelerometer accelerometer(prior, s, options);
                 addSamples(accelerometer, s, 0.0, 0.2);
 
-                KeyManager km;
+                Spacetime::Types::KeyManager km;
                 gtsam::Values values;
                 EXPECT_TRUE(step({prior.get()}, {&accelerometer}, km, values, 0.0).empty());
                 for (const double t : {0.1, 0.2})
                 {
                     const auto factors = step({prior.get()}, {&accelerometer}, km, values, t);
                     ASSERT_EQ(factors.size(), 1u);
-                    auto factor = std::dynamic_pointer_cast<Priors::TwoSidedInterpolationFactor<WNOAInterpolator, WNOAInterpolator>>(factors.front());
+                    auto factor = std::dynamic_pointer_cast<ContinuumRobots::TwoSidedInterpolationFactor<WNOAInterpolator, WNOAInterpolator>>(factors.front());
                     ASSERT_NE(factor, nullptr);
                     const bool on_grid = std::abs(s - 1.0 / 3.0) < 1e-9;
                     EXPECT_EQ(factor->keys().size(), (on_grid ? 6u : 12u) + (bias ? 2u : 0u));
@@ -496,11 +493,10 @@ namespace Spacetime
 
     TEST(AccelerometerSensor, ExtendStateAddsTheBiasStates)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer accelerometer(prior, 0.5);
         ASSERT_NE(accelerometer.biasModel(), nullptr);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         for (const double t : {0.0, 0.1, 0.2})
             step({prior.get()}, {&accelerometer}, km, values, t);
@@ -519,11 +515,10 @@ namespace Spacetime
 
     TEST(AccelerometerSensor, AnUncoveredFirstIntervalIsSkipped)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer accelerometer(prior, 0.5);
         addSamples(accelerometer, 0.5, 0.03, 0.2);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         EXPECT_TRUE(step({prior.get()}, {&accelerometer}, km, values, 0.0).empty());
         EXPECT_TRUE(step({prior.get()}, {&accelerometer}, km, values, 0.1).empty());
@@ -532,13 +527,12 @@ namespace Spacetime
 
     TEST(AccelerometerSensor, SamplesBeforeTheFirstRowCarryIntoTheFirstInterval)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer accelerometer(prior, 0.5);
         accelerometer.addMeasurement(reading(0.5, -0.5, genericReading(0.0)));
         accelerometer.addMeasurement(reading(0.5, -0.02, genericReading(0.0)));
         addSamples(accelerometer, 0.5, 0.05, 0.1);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         EXPECT_TRUE(step({prior.get()}, {&accelerometer}, km, values, 0.0).empty());
         EXPECT_EQ(step({prior.get()}, {&accelerometer}, km, values, 0.1).size(), 1u);
@@ -549,8 +543,7 @@ namespace Spacetime
     {
         // Each sensor gets the same samples as a reference one, plus samples that must be
         // ignored; their factors must then agree exactly.
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer reference(prior, 0.5, noBias()), late(prior, 0.5, noBias()), off_arclength(prior, 0.5, noBias()), masked(prior, 0.5, noBias());
         for (auto *accelerometer : {&reference, &late, &off_arclength, &masked})
             addSamples(*accelerometer, 0.5, 0.0, 0.2);
@@ -560,7 +553,7 @@ namespace Spacetime
         mask(1, 0) = 0;
         masked.addMeasurement(reading(0.5, 0.155, wild, mask));
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         const std::vector<Types::Model *> sensors = {&reference, &late, &off_arclength, &masked};
         step({prior.get()}, sensors, km, values, 0.0);
@@ -578,11 +571,10 @@ namespace Spacetime
 
     TEST(AccelerometerSensor, IntervalsStartingBeforeTheSmootherWindowAreDropped)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer accelerometer(prior, 0.5);
         addSamples(accelerometer, 0.5, 0.0, 0.2);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         step({prior.get()}, {&accelerometer}, km, values, 0.0);
         EXPECT_EQ(step({prior.get()}, {&accelerometer}, km, values, 0.1).size(), 1u);
@@ -597,12 +589,11 @@ namespace Spacetime
             for (const bool slerp : {false, true})
             {
                 SCOPED_TRACE(testing::Message() << "s " << s << ", slerp " << slerp);
-                std::shared_ptr<WNOAState> state;
-                auto prior = makeWNOAPrior(state);
+                auto prior = makeWNOAPrior();
                 Options options = withOffset(withSlerp(Options(), slerp), kOffset);
                 WNOAAccelerometer accelerometer(prior, s, options);
                 addSamples(accelerometer, s, 0.0, 0.1);
-                KeyManager km;
+                Spacetime::Types::KeyManager km;
                 gtsam::Values values;
                 step({prior.get()}, {&accelerometer}, km, values, 0.0);
                 const auto factors = step({prior.get()}, {&accelerometer}, km, values, 0.1);
@@ -622,7 +613,7 @@ namespace Spacetime
         auto prior = std::make_shared<EEPrior>(state, Pose(), Vector6::Ones());
         EEAccelerometer accelerometer(prior, 0.0);
         addSamples(accelerometer, 0.0, 0.0, 0.1);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         step({prior.get()}, {&accelerometer}, km, values, 0.0);
         const auto factors = step({prior.get()}, {&accelerometer}, km, values, 0.1);
@@ -632,8 +623,7 @@ namespace Spacetime
 
     TEST(AccelerometerSensor, HasNoPerMeasurementFactorAndValidatesItsInputs)
     {
-        std::shared_ptr<WNOAState> state;
-        auto prior = makeWNOAPrior(state);
+        auto prior = makeWNOAPrior();
         WNOAAccelerometer accelerometer(prior, 0.5);
         EXPECT_EQ(accelerometer.getFactor(reading(0.5, 0.0, Vector3::Zero())), nullptr);
         EXPECT_NEAR(accelerometer.arclength(), 0.5, 1e-15);
@@ -694,7 +684,7 @@ namespace Spacetime
             {
                 const double t = 0.1 * k;
                 if (k % pose_every == 0)
-                    pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, t, trajectory.T(t).matrix(), pose_covariance));
+                    pose_sensor->addMeasurement(0.0, t, trajectory.T(t).matrix(), pose_covariance);
                 if (accelerometer)
                     for (int i = 0; i < 10 && k < rows; i++)
                     {
@@ -780,16 +770,16 @@ namespace Spacetime
             }
 
             template <typename PriorT>
-            std::vector<std::shared_ptr<Types::SensorBase>> load(const std::string &demo_data_extra, const std::shared_ptr<PriorT> &prior) const
+            std::vector<std::shared_ptr<Sensors::SensorBase>> load(const std::string &demo_data_extra, const std::shared_ptr<PriorT> &prior) const
             {
-                std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
+                std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
                 loader(demo_data_extra).loadDemoData(sensors, gt_sensors, prior);
                 EXPECT_TRUE(gt_sensors.empty());
                 return sensors;
             }
         };
 
-        std::shared_ptr<WNOAAccelerometer> findAccelerometer(const std::vector<std::shared_ptr<Types::SensorBase>> &sensors)
+        std::shared_ptr<WNOAAccelerometer> findAccelerometer(const std::vector<std::shared_ptr<Sensors::SensorBase>> &sensors)
         {
             std::shared_ptr<WNOAAccelerometer> found;
             for (const auto &sensor : sensors)
@@ -805,7 +795,6 @@ namespace Spacetime
     TEST(AccelerometerSensor, ConfigLoaderLoadsAccelerometerSensorsAndTheirOptions)
     {
         AccelerometerDemoData data;
-        std::shared_ptr<WNOAState> state;
         const auto sensors = data.load(R"(
             "include_accelerometer": true,
             "weights": { "R_accelerometer": [1e-3, 2e-3, 3e-3], "measurement_factor": 2 },
@@ -814,7 +803,7 @@ namespace Spacetime
                 "gravity": [0, 0, -9.8],
                 "offset": [0.1, 0.2, 0.3, 0, 0, 0.5],
                 "bias": { "estimate": true, "initial": [0.01, 0.02, 0.03], "initial_sigma": [0.1, 0.2, 0.3], "random_walk_sigma": [1e-3, 2e-3, 3e-3] }
-            })", makeWNOAPrior(state));
+            })", makeWNOAPrior());
         ASSERT_EQ(sensors.size(), 2u);
         const auto accelerometer = findAccelerometer(sensors);
         ASSERT_NE(accelerometer, nullptr);
@@ -840,8 +829,7 @@ namespace Spacetime
     TEST(AccelerometerSensor, ConfigLoaderDefaultsWithoutAnAccelerometerBlock)
     {
         AccelerometerDemoData data;
-        std::shared_ptr<WNOAState> state;
-        const auto accelerometer = findAccelerometer(data.load(R"("include_accelerometer": true)", makeWNOAPrior(state)));
+        const auto accelerometer = findAccelerometer(data.load(R"("include_accelerometer": true)", makeWNOAPrior()));
         ASSERT_NE(accelerometer, nullptr);
         const Options defaults;
         const Options &options = accelerometer->options();
@@ -859,8 +847,7 @@ namespace Spacetime
     TEST(AccelerometerSensor, ConfigLoaderCanDisableTheBias)
     {
         AccelerometerDemoData data;
-        std::shared_ptr<WNOAState> state;
-        const auto accelerometer = findAccelerometer(data.load(R"("include_accelerometer": true, "accelerometer": { "bias": { "estimate": false } })", makeWNOAPrior(state)));
+        const auto accelerometer = findAccelerometer(data.load(R"("include_accelerometer": true, "accelerometer": { "bias": { "estimate": false } })", makeWNOAPrior()));
         ASSERT_NE(accelerometer, nullptr);
         EXPECT_FALSE(accelerometer->options().estimate_bias);
         EXPECT_EQ(accelerometer->biasModel(), nullptr);
@@ -869,10 +856,9 @@ namespace Spacetime
     TEST(AccelerometerSensor, ConfigLoaderSkipsDisabledAccelerometerFiles)
     {
         AccelerometerDemoData data;
-        std::shared_ptr<WNOAState> state;
         for (const std::string extra : {R"("include_accelerometer": false)", R"("include_gyro": false)"})
         {
-            const auto sensors = data.load(extra, makeWNOAPrior(state));
+            const auto sensors = data.load(extra, makeWNOAPrior());
             ASSERT_EQ(sensors.size(), 1u);
             EXPECT_EQ(findAccelerometer(sensors), nullptr);
         }
@@ -881,11 +867,12 @@ namespace Spacetime
     TEST(AccelerometerSensor, ConfigLoaderSkipsAccelerometerFilesForAPriorWithoutVelocity)
     {
         AccelerometerDemoData data;
-        using WNOVPrior = Priors::WNOV::Prior<Pose>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Priors::WNOV::Node<Pose>>>(1.0, 3);
-        auto prior = std::make_shared<WNOVPrior>(state, Pose(), Vector6::Zero());
+        using WNOVPrior = ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>;
+        WNOVPrior::Options options;
+        options.epsilon0 = Vector6::Zero();
+        auto prior = std::make_shared<WNOVPrior>(1.0, 3, options);
         const auto sensors = data.load(R"("include_accelerometer": true)", prior);
         ASSERT_EQ(sensors.size(), 1u); // the aurora only
-        EXPECT_NE(std::dynamic_pointer_cast<Sensors::PoseSensor<Priors::WNOV::NodeValues<Pose>>>(sensors.front()), nullptr);
+        EXPECT_NE(std::dynamic_pointer_cast<Sensors::PoseSensor<ContinuumRobots::WNOV::NodeValues<Pose>>>(sensors.front()), nullptr);
     }
 } // namespace Spacetime

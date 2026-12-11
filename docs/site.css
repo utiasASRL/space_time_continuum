@@ -1,0 +1,11 @@
+/* Site additions on top of doxygen-awesome.css (see HTML_EXTRA_STYLESHEET in docs/Doxyfile). */
+
+/* Doxygen drops the align="center" of the <p> wrapping each README figure (GitHub honours
+   it), so center the figures here, and shrink the wide ones to the page. */
+.contents img[src^="docs/images/"] {
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 100%;
+    height: auto;
+}

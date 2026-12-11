@@ -36,10 +36,6 @@ namespace Spacetime::Visualization::Default
     VideoRenderer::VideoRenderer(VisualizerOptions options, VideoOptions video, BuildFn build)
         : Scene(std::move(options)), m_video(std::move(video)), m_build(std::move(build))
     {
-        if (m_options.online)
-            throw std::invalid_argument("VideoRenderer: a video replays a finished run; options.online must be false.");
-        if (!(m_options.estimation_period > 0.0))
-            throw std::invalid_argument("VideoRenderer: options.estimation_period (the estimator's tick period) must be positive.");
         m_video.width &= ~1;
         m_video.height &= ~1;
         if (m_video.width <= 0 || m_video.height <= 0)
@@ -47,10 +43,33 @@ namespace Spacetime::Visualization::Default
         m_playback.pause(); // run() seeks to each tick itself
     }
 
+    VideoRenderer::VideoRenderer(Estimator &estimator, VisualizerOptions options, VideoOptions video, BuildFn build)
+        : Scene(std::move(options)), mp_estimator(&estimator), m_video(std::move(video)), m_build(std::move(build))
+    {
+        m_video.width &= ~1;
+        m_video.height &= ~1;
+        if (m_video.width <= 0 || m_video.height <= 0)
+            throw std::invalid_argument("VideoRenderer: the frame size must be at least 2 x 2 pixels.");
+        m_playback.pause(); // run() seeks to each tick itself
+    }
+
+    void VideoRenderer::setRunInfo(const RunInfo &run)
+    {
+        if (run.real_time)
+            throw std::invalid_argument("VideoRenderer: a video replays a finished run; it cannot render a real-time session "
+                                        "(SessionOptions::real_time must be false).");
+        if (m_opened)
+            throw std::logic_error("VideoRenderer::setRunInfo: already opened; the run is set before open().");
+        Scene::setRunInfo(run);
+    }
+
     void VideoRenderer::open(ClosedCallback on_closed)
     {
         if (m_opened)
             throw std::logic_error("VideoRenderer::open: already opened.");
+        if (!(m_run.period > 0.0))
+            throw std::invalid_argument("VideoRenderer: the run's period (the estimator's tick period) must be positive; "
+                                        "a session sets it from its period (see setRunInfo).");
         m_opened = true;
         m_on_closed = std::move(on_closed);
         try
@@ -62,6 +81,8 @@ namespace Spacetime::Visualization::Default
             window->SetWindowName("spacetime video");
             attachRenderWindow(window);
             initScene();
+            if (mp_estimator)
+                addModelViews(*mp_estimator);
             if (m_build)
                 m_build(*this);
             renderScene(); // surfaces an OpenGL failure now, in Session.start
@@ -73,8 +94,10 @@ namespace Spacetime::Visualization::Default
         }
     }
 
-    void VideoRenderer::open(Estimator &, ClosedCallback on_closed)
+    void VideoRenderer::open(Estimator &estimator, ClosedCallback on_closed)
     {
+        if (mp_estimator && mp_estimator != &estimator)
+            throw std::invalid_argument("VideoRenderer::open: opened on another estimator than the one it was built from.");
         open(std::move(on_closed));
     }
 
@@ -101,7 +124,7 @@ namespace Spacetime::Visualization::Default
         try
         {
             const auto [start, end] = *m_range;
-            VideoWriter writer(m_video.path, m_video.width, m_video.height, 1.0 / m_options.estimation_period); // first: fails at once without ffmpeg
+            VideoWriter writer(m_video.path, m_video.width, m_video.height, 1.0 / m_run.period); // first: fails at once without ffmpeg
             if (m_options.cameras.empty())
                 fitCameraToRun(start, end);
             vtkNew<vtkWindowToImageFilter> grab;
@@ -111,7 +134,7 @@ namespace Spacetime::Visualization::Default
             grab->ShouldRerenderOff();
             for (std::size_t k = 0; !m_close_requested; k++)
             {
-                const std::optional<double> time = tickTime(start, end, m_options.estimation_period, k);
+                const std::optional<double> time = tickTime(start, end, m_run.period, k);
                 if (!time)
                     break;
                 m_playback.seek(*time);
@@ -127,7 +150,7 @@ namespace Spacetime::Visualization::Default
                 m_frames_written++;
             }
             writer.finish();
-            info() << "Video saved: " << m_video.path << " (" << m_frames_written << " frames)";
+            internal::info() << "Video saved: " << m_video.path << " (" << m_frames_written << " frames)";
         }
         catch (...)
         {
@@ -144,7 +167,7 @@ namespace Spacetime::Visualization::Default
         double bounds[6] = {1, -1, 1, -1, 1, -1};
         for (std::size_t k = 0;; k++)
         {
-            const std::optional<double> time = tickTime(start, end, m_options.estimation_period, k);
+            const std::optional<double> time = tickTime(start, end, m_run.period, k);
             if (!time)
                 break;
             m_playback.seek(*time);

@@ -7,7 +7,7 @@ import pytest
 
 import spacetime as st
 from spacetime import sensors
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import POSE_COVARIANCE, STRAIGHT, batch_estimator, bent_tip, make_wnoa_robot, pose_measurement, run_session
 
@@ -57,10 +57,10 @@ def test_query_jacobians_on_a_node_is_the_identity(solved):
 
 
 def test_every_grid_prior_has_query_jacobians():
-    state = wnov.ContinuumRobotState(LENGTH, NODES)
-    assert wnov.Prior(state, gtsam.Pose3(), STRAIGHT).queryJacobians(0.0, 0.0, gtsam.Values()) == (None, {})
-    state = wnoa_quasi_static.ContinuumRobotState(LENGTH, NODES)
-    prior = wnoa_quasi_static.Prior(state, wnoa_quasi_static.NodeValues(gtsam.Pose3(), STRAIGHT), np.eye(12), np.eye(6))
+    assert wnov.Prior(LENGTH, NODES).queryJacobians(0.0, 0.0, gtsam.Values()) == (None, {})
+    options = wnoa_quasi_static.PriorOptions()
+    options.Q0, options.Q2 = np.eye(12), np.eye(6)
+    prior = wnoa_quasi_static.Prior(LENGTH, NODES, options)
     assert prior.queryJacobians(0.0, 0.0, gtsam.Values()) == (None, {})
 
 

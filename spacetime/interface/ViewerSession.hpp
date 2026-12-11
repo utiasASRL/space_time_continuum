@@ -1,6 +1,6 @@
 /**
  * @file ViewerSession.hpp
- * @brief Interface::ViewerSession: runs a Viewer (e.g. the default visualizer's window) along
+ * @brief Interface::ViewerSession: runs a ViewerBase (e.g. the default visualizer's window) along
  *        with any interface's session, so a run with a window is
  *        @code
  *        Spacetime::Session session(options);
@@ -24,12 +24,12 @@
 #include <stdexcept>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 
 namespace Spacetime::Interface
 {
     /**
-     * @brief `Base` (a session, see InterfaceType) that can also run a Viewer: start(estimator,
+     * @brief `Base` (a session, see InterfaceType) that can also run a ViewerBase: start(estimator,
      *        viewer), joinEstimation() and join() (see the file comment). Without a viewer it
      *        behaves exactly as `Base`.
      * @tparam Base The interface's session type.
@@ -71,10 +71,11 @@ namespace Spacetime::Interface
          * @throws std::logic_error if already started with a viewer; whatever the viewer's open()
          *         or the session's start() throws (the viewer is then closed).
          */
-        void start(Estimator &estimator, Viewer &viewer)
+        void start(Estimator &estimator, ViewerBase &viewer)
         {
             if (mp_viewer)
                 throw std::logic_error("Session::start: already started with a viewer.");
+            viewer.setRunInfo(runInfo(estimator, this->period(), this->isRealTime()));
             viewer.open(estimator, [this]()
                         { this->requestStop(); });
             mp_viewer = &viewer;
@@ -150,11 +151,11 @@ namespace Spacetime::Interface
             }
         }
 
-        /// The viewer's exit code (see Viewer::run), once join() has run it; 0 before or without one.
+        /// The viewer's exit code (see ViewerBase::run), once join() has run it; 0 before or without one.
         int viewerExitCode() const { return m_viewer_exit_code; }
 
     private:
-        Viewer *mp_viewer = nullptr;      ///< Set by start(estimator, viewer); cleared if the viewer is destroyed first.
+        ViewerBase *mp_viewer = nullptr;      ///< Set by start(estimator, viewer); cleared if the viewer is destroyed first.
         bool m_viewer_ran = false;        ///< Whether its run() has been called (it then needs no closing).
         bool m_estimation_joined = false; ///< Whether joinEstimation() has run (with a viewer).
         int m_viewer_exit_code = 0;

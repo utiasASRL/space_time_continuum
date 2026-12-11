@@ -9,7 +9,7 @@ import gtsam
 import pytest
 
 import spacetime as st
-from spacetime.priors import wnoa
+from spacetime.continuum_robots import wnoa
 
 from conftest import estimator_options
 
@@ -101,7 +101,7 @@ def test_star_import_session_follows_set_interface(restore_interface):
     exec("from spacetime import *", namespace)
     assert namespace["Session"] is st.Session
     assert namespace["SessionOptions"] is st.SessionOptions
-    for name in ("Estimator", "priors", "sensors", "actuators", "types"):
+    for name in ("Estimator", "continuum_robots", "sensors", "actuators", "types"):
         assert name in namespace, name
     session = namespace["Session"](namespace["SessionOptions"]())
     assert isinstance(session, st.interface.Session)

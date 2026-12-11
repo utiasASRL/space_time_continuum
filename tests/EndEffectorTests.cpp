@@ -15,9 +15,9 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/joint_models/EndEffector.hpp>
-#include <spacetime/estimator/prior_models/InterpolationFactor.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/InterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
@@ -32,18 +32,18 @@ namespace Spacetime
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
-        using EndEffector = Joints::EndEffector<Pose>;
-        using EEPrior = Joints::EndEffectorPrior<Pose>;
+        using EndEffector = Joints::EndEffector<Joints::EndEffectorNode<Pose>>;
+        using EEPrior = Joints::EndEffectorPrior<Joints::EndEffectorNode<Pose>>;
         using EENode = Joints::EndEffectorNode<Pose>;
         using EEValues = Joints::EndEffectorNodeValues<Pose>;
         using EEKeys = Joints::EndEffectorKeys<Pose>;
-        using EEInterpolator = Joints::EndEffectorInterpolator<Pose>;
-        using EEState = Types::ContinuumRobotState<EENode>;
+        using EEInterpolator = Joints::EndEffectorInterpolator<Joints::EndEffectorNode<Pose>>;
+        using EEState = ContinuumRobots::ContinuumRobotState<EENode>;
 
-        using RobotNode = Priors::WNOA::Node<Pose>;
-        using RobotValues = Priors::WNOA::NodeValues<Pose>;
-        using RobotPrior = Priors::WNOA::Prior<Pose>;
-        using RobotState = Types::ContinuumRobotState<RobotNode>;
+        using RobotNode = ContinuumRobots::WNOA::Node<Pose>;
+        using RobotValues = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using RobotPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using RobotState = ContinuumRobots::ContinuumRobotState<RobotNode>;
 
         constexpr double kPeriod = 0.1;
         constexpr double kLength = 0.3;
@@ -61,11 +61,11 @@ namespace Spacetime
 
             explicit UprightRobot(const Eigen::Vector3d &position) : base(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(position))
             {
-                state = std::make_shared<RobotState>(kLength, 5);
-                RobotValues reference;
-                reference.pose(base);
-                reference.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
-                prior = std::make_shared<RobotPrior>(state, reference);
+                RobotPrior::Options options;
+                options.base_start_point.pose(base);
+                options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
+                prior = std::make_shared<RobotPrior>(kLength, 5, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -77,7 +77,7 @@ namespace Spacetime
         {
             std::shared_ptr<EndEffector> ee = std::make_shared<EndEffector>(eePose(), qPsd());
             gtsam::Values values;
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
 
             EERig()
             {
@@ -116,7 +116,7 @@ namespace Spacetime
         }
 
         /// A factor on the end effector's interpolated pose (or velocity) at `time`.
-        Priors::InterpolationFactor<EEInterpolator> interpolatedFactor(const EERig &rig, double time, bool on_velocity = false)
+        ContinuumRobots::InterpolationFactor<EEInterpolator> interpolatedFactor(const EERig &rig, double time, bool on_velocity = false)
         {
             gtsam::NoiseModelFactor::shared_ptr inner;
             if (on_velocity)
@@ -126,7 +126,7 @@ namespace Spacetime
             const auto state = rig.ee->state();
             const auto n00 = state->getClosestShiftedNode(0.0, time, -1, -1);
             const auto n01 = std::abs(time - n00->time) > 1e-9 ? state->getNextTemporalNode(n00) : nullptr;
-            return Priors::InterpolationFactor<EEInterpolator>(inner, rig.ee->endEffectorPrior()->interpolator(), time, 0.0, n00, n01, nullptr, nullptr);
+            return ContinuumRobots::InterpolationFactor<EEInterpolator>(inner, rig.ee->endEffectorPrior()->interpolator(), time, 0.0, n00, n01, nullptr, nullptr);
         }
 
         EEValues query(const EERig &rig, double time, Eigen::MatrixXd *conditional = nullptr)
@@ -163,7 +163,7 @@ namespace Spacetime
     TEST(EndEffectorPrior, FirstRowIsUnanchoredAndLaterRowsAreLinkedByWnoaMotion)
     {
         EERig rig;
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         auto ee = std::make_shared<EndEffector>(eePose(), qPsd());
         gtsam::Values values, new_values;
         EXPECT_TRUE(ee->endEffectorPrior()->extendState(km, 0.0, values, new_values).empty()); // no anchor in time
@@ -249,7 +249,7 @@ namespace Spacetime
     TEST(EndEffector, EstimatingWithoutAttachedRobotsThrows)
     {
         auto ee = std::make_shared<EndEffector>(eePose(), qPsd());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values new_values;
         EXPECT_THROW(ee->extendState(km, 0.0, gtsam::Values(), new_values), std::runtime_error);
     }
@@ -272,7 +272,7 @@ namespace Spacetime
         ee->attach(a.prior, kLength, Matrix6::Identity() * 1e-6);
         ee->attach(b.prior, kLength, Matrix6::Identity() * 1e-6);
 
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         for (double t : {0.0, kPeriod})
         {
@@ -319,7 +319,7 @@ namespace Spacetime
                 for (int k = 0; k < ticks; k++)
                 {
                     const Pose measured = a.tip() * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0));
-                    sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(kLength, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(kLength, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
                 }
                 estimator.addSensor(sensor);
             }
@@ -357,13 +357,15 @@ namespace Spacetime
     TEST(EndEffector, HoldsAnAttachedQuasiStaticRobot)
     {
         // Robot A (WNOA) is measured moving sideways; robot B (quasi-static) is only held by the end effector.
-        using QSPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
+        using QSPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
         constexpr int ticks = 4;
         UprightRobot a(Eigen::Vector3d(-0.05, 0, 0));
         const Pose base_b(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0.05, 0, 0));
         const Pose tip_b0 = base_b * Pose(gtsam::Rot3(), gtsam::Point3(kLength, 0, 0));
-        auto state_b = std::make_shared<QSPrior::StateType>(kLength, 5);
-        auto prior_b = std::make_shared<QSPrior>(state_b, QSPrior::ValuesType(base_b, (Vector6() << 0, 0, 0, 1, 0, 0).finished()));
+        QSPrior::Options prior_options_b;
+        prior_options_b.base_start_point = QSPrior::ValuesType(base_b, (Vector6() << 0, 0, 0, 1, 0, 0).finished());
+        auto prior_b = std::make_shared<QSPrior>(kLength, 5, prior_options_b);
+        auto state_b = prior_b->state();
         state_b->lock("pose", 0.0, base_b);
 
         const Pose ee0(a.tip().rotation(), gtsam::Point3(0, 0, kLength));
@@ -385,8 +387,7 @@ namespace Spacetime
         for (int k = 0; k < ticks; k++)
         {
             const Pose measured = a.tip() * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0));
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(kLength, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6,
-                                                                            Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(kLength, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6, Eigen::MatrixXi::Ones(6, 1));
         }
         estimator.addSensor(sensor);
         for (int k = 0; k < ticks; k++)
@@ -424,7 +425,7 @@ namespace Spacetime
         { return ee0 * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.01 * k, 0)); };
         auto sensor = std::make_shared<Sensors::PoseSensor<EEValues>>(ee); // measures the end effector itself
         for (int k = 0; k < ticks; k++)
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, k * kPeriod, measured(k).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(0.0, k * kPeriod, measured(k).matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
         estimator.addSensor(sensor);
 
         for (int k = 0; k < ticks; k++)

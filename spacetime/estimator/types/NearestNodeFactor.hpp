@@ -19,11 +19,11 @@ namespace Spacetime::Types
      * @class NearestNodeFactor
      * @brief Evaluates an inner factor, built on a node type's well-known "interpolated" keys
      *        (see Types::InterpolatedKeyMap), directly on one estimated node, i.e. an off-node
-     *        query snapped to the nearest node (see StatefulModel::getOuterFactor's default).
+     *        query snapped to the nearest node (see StatefulBase::getOuterFactor's default).
      *
      * Snapping is the identity map from the node to the "interpolated" one, so the inner
      * factor's error and Jacobian blocks are this factor's own, key for key, and no conditional
-     * covariance is added to its noise model (unlike Priors::InterpolationFactor). Inner keys
+     * covariance is added to its noise model (unlike ContinuumRobots::InterpolationFactor). Inner keys
      * that are not interpolated keys (e.g. a landmark) are passed through unchanged.
      *
      * This does the same job as gtsam's NonlinearFactor::rekey, which is not used because it
@@ -42,7 +42,7 @@ namespace Spacetime::Types
          * @param inner_factor Factor on (a subset of) the interpolated keys in `key_map`, plus
          *        optionally other keys, which are passed through.
          * @param key_map (interpolated key, node key) pairs of the snapped node (see
-         *        NodeBase::interpolatedKeys).
+         *        Node::interpolatedKeys).
          * @throws std::runtime_error if `inner_factor` is null, or if remapping would give this
          *         factor the same key twice.
          */

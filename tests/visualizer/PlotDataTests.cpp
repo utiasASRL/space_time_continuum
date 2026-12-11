@@ -12,8 +12,8 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/PlotData.hpp>
 
@@ -24,14 +24,14 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using WNOANode = Priors::WNOA::Node<Pose>;
-        using WNOVNode = Priors::WNOV::Node<Pose>;
+        using WNOANode = ContinuumRobots::WNOA::Node<Pose>;
+        using WNOVNode = ContinuumRobots::WNOV::Node<Pose>;
         constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
         /// A pose plus an extra 3-vector, standing in for a future node type with an actuation state.
-        struct PoseActuationNode : public Types::NodeBase
+        struct PoseActuationNode : public Types::Node
         {
-            PoseActuationNode(KeyManager &km, double arclength, double time) : Types::NodeBase(km, arclength, time)
+            PoseActuationNode(Spacetime::Types::KeyManager &km, double arclength, double time) : Types::Node(km, arclength, time)
             {
                 pose_key = registerVariable<Pose>(km, "pose", 'p');
                 actuation_key = registerVariable<gtsam::Vector3>(km, "actuation", 'a');
@@ -40,9 +40,9 @@ namespace Spacetime
         };
 
         /// A node holding a type with no built-in plotter.
-        struct UnitNode : public Types::NodeBase
+        struct UnitNode : public Types::Node
         {
-            UnitNode(KeyManager &km, double arclength, double time) : Types::NodeBase(km, arclength, time)
+            UnitNode(Spacetime::Types::KeyManager &km, double arclength, double time) : Types::Node(km, arclength, time)
             {
                 direction_key = registerVariable<gtsam::Unit3>(km, "direction", 'u');
             }
@@ -53,7 +53,7 @@ namespace Spacetime
         template <typename NodeT>
         struct Grid
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             unsigned int spatial_dim;
             std::vector<std::shared_ptr<NodeT>> nodes;
 
@@ -120,7 +120,7 @@ namespace Spacetime
 
         Types::MeasurementQueue::pMeasurementType poseMeasurement(double arclength, double time, double z)
         {
-            return std::make_shared<Types::MeasurementBase>(arclength, time, poseAtHeight(z).matrix(), Eigen::MatrixXd::Identity(6, 6));
+            return std::make_shared<Types::Measurement>(arclength, time, poseAtHeight(z).matrix(), Eigen::MatrixXd::Identity(6, 6));
         }
     } // namespace
 
@@ -206,7 +206,7 @@ namespace Spacetime
 
         const auto groups = history.sliceAtTime(0);
         ASSERT_EQ(groups.size(), 3u);
-        // NodeBase::names() order (alphabetical).
+        // Node::names() order (alphabetical).
         EXPECT_EQ(groups[0].name, "pose");
         EXPECT_EQ(groups[1].name, "strain");
         EXPECT_EQ(groups[2].name, "velocity");

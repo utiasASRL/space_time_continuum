@@ -9,13 +9,15 @@
  *        - In real time, estimates are paced to the fixed schedule start + k * period. If
  *          an estimate overruns, the next one runs immediately and the schedule resumes at
  *          the next future boundary: there is no catch-up burst, and the late estimate is
- *          reported by isLate.
+ *          reported by isLate. Two estimates are never less than kMinGap periods apart,
+ *          even when one wakes late, just before (or past) the next boundary.
  * @author Spencer Teetaert
  */
 
 #ifndef SPACETIME_INTERFACE_ESTIMATIONSCHEDULE_HPP
 #define SPACETIME_INTERFACE_ESTIMATIONSCHEDULE_HPP
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -45,25 +47,37 @@ namespace Spacetime::Interface
         bool isDone(double time) const { return time > m_end_time; }
 
         /**
-         * @brief Advances past the estimate just made, given the current clock time `now`.
-         * @return Offline: the time of the next estimate. In real time: the time to wait
-         *         until before reading the clock for the next estimate -- the next schedule
-         *         boundary, or `now` itself if the estimate just made overran it.
+         * @brief Advances past the estimate just made at `last`, given the current clock time `now`.
+         * @return Offline: the time of the next estimate (`now` and `last` are ignored). In real
+         *         time: the time to wait until before reading the clock for the next estimate --
+         *         the next schedule boundary, or `now` itself if the estimate just made overran
+         *         it, but never less than kMinGap periods after `last`.
          */
-        double next(double now)
+        double next(double now, double last)
         {
             ++m_tick;
             if (!m_real_time)
                 return boundary(m_tick);
 
+            double wake;
             const double elapsed = now - m_start_time;
             if (elapsed < m_tick * m_period)
-                return boundary(m_tick);
-            // Overran: move the schedule to the latest boundary already passed, so the
-            // following wait lands on a future one.
-            m_tick = static_cast<long long>(std::floor(elapsed / m_period));
-            return now;
+                wake = boundary(m_tick);
+            else
+            {
+                // Overran: move the schedule to the latest boundary already passed, so the
+                // following wait lands on a future one.
+                m_tick = static_cast<long long>(std::floor(elapsed / m_period));
+                wake = now;
+            }
+            // An estimate that woke late, just before a boundary (or just past it, which
+            // counts as an overrun), would otherwise be followed by one right away: node rows
+            // that close make the prior's time factors ill-conditioned and the solve fails.
+            return std::max(wake, last + kMinGap * m_period);
         }
+
+        /// Least time between two real-time estimates, as a multiple of the period (see next()).
+        static constexpr double kMinGap = 0.5;
 
         /**
          * @brief Whether an estimate at `time`, after one at `previous_time`, came later than

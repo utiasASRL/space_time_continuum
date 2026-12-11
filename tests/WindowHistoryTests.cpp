@@ -11,7 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/GroundTruthExport.hpp>
@@ -24,9 +24,9 @@ namespace Spacetime::Utilities
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
         constexpr unsigned int kSpatialDim = 3;
         constexpr double kPeriod = 0.1;
@@ -58,8 +58,8 @@ namespace Spacetime::Utilities
         /// sensor at three arclengths, on and between the node times.
         struct Problem
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior;
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior;
+            std::shared_ptr<StateType> state;
             std::shared_ptr<Sensors::PoseSensor<ValueType>> ground_truth;
             Estimator estimator;
             WindowHistory history;
@@ -68,9 +68,10 @@ namespace Spacetime::Utilities
 
             explicit Problem(double lag) : estimator(options(lag))
             {
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, reference);
+                ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options prior_options;
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, kSpatialDim, prior_options);
+                state = prior->state();
                 estimator.addPrior(prior);
 
                 const Eigen::Matrix<double, 6, 6> R = Eigen::Matrix<double, 6, 6>::Identity() * 1e-4;
@@ -80,11 +81,11 @@ namespace Spacetime::Utilities
                 {
                     Eigen::Matrix4d tip = Eigen::Matrix4d::Identity();
                     tip(2, 3) = 1.0 + 0.02 * k;
-                    sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(1.0, k * kPeriod, tip, R, Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(1.0, k * kPeriod, tip, R, Eigen::MatrixXi::Ones(6, 1));
                     for (double s : {0.0, 0.5, 1.0})
                         for (double dt : {0.0, 0.05})
                             if (k * kPeriod + dt <= (kTicks - 1) * kPeriod)
-                                ground_truth->addMeasurement(std::make_shared<Types::MeasurementBase>(s, k * kPeriod + dt, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1)));
+                                ground_truth->addMeasurement(s, k * kPeriod + dt, Eigen::Matrix4d::Identity(), R, Eigen::MatrixXi::Ones(6, 1));
                 }
                 estimator.addSensor(sensor);
             }

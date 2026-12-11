@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 
@@ -18,17 +18,14 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
-        std::shared_ptr<PriorType> makePrior(std::shared_ptr<StateType> &state)
+        std::shared_ptr<PriorType> makePrior()
         {
-            state = std::make_shared<StateType>(1.0, 3);
-            ValueType reference;
-            reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            return std::make_shared<PriorType>(state, reference);
+            PriorType::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            return std::make_shared<PriorType>(1.0, 3, options);
         }
 
         std::string writeFile(const std::filesystem::path &path, const std::string &contents)
@@ -58,9 +55,8 @@ namespace Spacetime
 
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(config));
-        std::shared_ptr<StateType> state;
-        std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
-        EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior(state)));
+        std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
+        EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior()));
 
         ASSERT_EQ(sensors.size(), 1u);
         ASSERT_EQ(gt_sensors.size(), 1u);
@@ -89,9 +85,8 @@ namespace Spacetime
 
         Utilities::ConfigLoader loader;
         ASSERT_TRUE(loader.loadConfig(config));
-        std::shared_ptr<StateType> state;
-        std::vector<std::shared_ptr<Types::SensorBase>> sensors, gt_sensors;
-        EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior(state)));
+        std::vector<std::shared_ptr<Sensors::SensorBase>> sensors, gt_sensors;
+        EXPECT_NO_THROW(loader.loadDemoData(sensors, gt_sensors, makePrior()));
 
         ASSERT_EQ(sensors.size(), 2u);
         for (const auto &sensor : sensors)

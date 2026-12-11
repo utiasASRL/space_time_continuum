@@ -21,6 +21,7 @@
 #include <spacetime/visualizer/default/objects/PlotWidget.hpp>
 #include <spacetime/visualizer/default/objects/PoseSensor.hpp>
 #include <spacetime/visualizer/default/objects/RuntimeWidget.hpp>
+#include <spacetime/visualizer/default/objects/SceneMesh.hpp>
 #include <spacetime/visualizer/default/objects/SensorViews.hpp>
 #include <spacetime/visualizer/default/objects/TimelineWidget.hpp>
 

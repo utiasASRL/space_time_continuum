@@ -2,6 +2,110 @@
 
 All notable changes to this repository will be documented here, with possible breaking changes highlighted. This repository is still under development, with breaking changes occurring semi-regularly. We hope to solidify the user-facing API and reduce the number of breaking changes moving forward.
 
+## Dec 10, 2026
+
+- `SessionOptions::clock` (Python: `SessionOptions(clock=...)`): a session can follow an external clock, e.g. a simulator's time, given as a function (any callable in Python) returning the current time. The session estimates as the clock passes each period, stamps each estimate with its schedule time, and waits while the clock stands still, so pausing the simulator pauses estimation and its viewer. The run is live, as in real time: the viewer plays back live, batch estimators are rejected, and `real_time` is ignored. It is backed by the new `Interface::Standalone::ExternalClock`. Standalone interface only: the ROS2 session already follows `/clock`, and rejects a clock with `std::invalid_argument` (Python: `ValueError`).
+- Python's `SessionOptions` takes every option by keyword: `SessionOptions(start_time=..., end_time=..., period=..., real_time=..., clock=...)`.
+- A real-time standalone session now ends right after its last estimate, instead of waiting out one more period. Its first estimate also waits for the clock to reach the start time.
+- New `PacingClockBase::stampsOnSchedule()`, which says whether estimates take their schedule time or the clock's reading after each wait. The default keeps today's behaviour for `SteppedClock` and `WallClock`.
+- Fixed: a real-time run could fail at random with `IndeterminateLinearSystemException`, or diverge before it, on a slow or loaded machine. An estimate that woke late, just before the next schedule boundary (or just past it), was followed by another right away. That put two node rows a fraction of a millisecond apart, which leaves the prior's time factors ill-conditioned. Real-time estimates are now at least half a period apart, in the standalone interface (`EstimationSchedule::kMinGap`) and in the ROS2 one, which skips a timer tick that comes too soon after the last estimate.
+  - **Breaking:** `Interface::EstimationSchedule::next(now)` is now `next(now, last)`, `last` being the time of the estimate just made.
+
+## Dec 9, 2026
+
+- Tutorials: fourteen short programs, one idea each, in `examples/tutorials/tutorialN.cpp` and `python/examples/tutorials/tutorialN.py`, listed in [docs/tutorials.md](docs/tutorials.md). They cover a first robot, joints and end effectors, covariance overrides, options, online estimation, custom sensors, actuators, priors and nodes, ROS2, the visualizer, queries, a constant estimated with a constant bias, and an unknown estimated with a bias model. `python/tests/test_tutorials.py` runs them all. Their files are in the new `assets/examples/` folder: two STL meshes and an RViz configuration (`spacetime.rviz`).
+- `Biases::ConstantBias<T>` (`spacetime/estimator/bias_models/ConstantBias.hpp`; Python: `sensors.ConstantBias3`, `sensors.ConstantBiasPose3`, with `ConstantBiasOptions3`/`ConstantBiasOptionsPose3`): a bias that does not change, e.g. a sensor's extrinsic found by calibration. It adds one variable, with a prior, at the first estimate, and none after; `key()` gives it to a sensor's factors, and `query(values)` and `covariance(posterior)` read it without a time or arclength. `Types::KeyManager::restamp` moves its key to each estimate's time, so a fixed-lag smoother never marginalizes it.
+- `Sensors::RelativePointFactor` (Python: `sensors.RelativePointFactor`): a point seen from a pose, error T^-1 p - measured, for sensors of one's own.
+- A `PlotWidget` built from named states draws each state's ground truth: `NamedState::ground_truth`, (time, components) pairs drawn over the state's first variable. In Python, `addBiasPlot(bias, name, ground_truth)` plots a `BiasModel3` or `BiasModelPose3` this way.
+- Python: `sensors.BiasModelPose3`, `BiasOptionsPose3` and `BiasNodeValuesPose3` (a `BiasModel<gtsam::Pose3>`). `BiasModel3` and `BiasModelPose3` can now be constructed (`options`, `arclength`) and added to an estimator as models of their own, and their `weights(time)` give a sensor the bias node keys around a time.
+- STL meshes in the scene, not attached to a robot: `Visualization::Default::SceneMesh(path, MeshOptions)`, or `addSTL(path, MeshOptions)` in Python. G toggles them together with the robots' meshes.
+- New `Visualization::MeshOptions` (`scale`, `offset`, `color`, `opacity`), shared by robot and scene meshes. In Python, `visualizer.MeshOptions(scale=..., offset=..., color=..., opacity=...)`.
+  - **Breaking:** `ContinuumRobot::addSTL(path, arclength, scale, offset)` is now `addSTL(path, arclength, MeshOptions = {})`. In Python, `addSTL(prior, stl_path, arclength, scale, offset, color)` is now `addSTL(prior, stl_path, arclength, options=MeshOptions())`.
+- The session alone declares how a run goes, and the viewer follows it.
+  - The session hands its viewer an `Interface::RunInfo` (period, `real_time`, the estimator's sliding-window length) before opening it, through the new `ViewerBase::setRunInfo`.
+  - **Breaking:** `VisualizerOptions::online`, `estimation_period` and `estimator_window` are removed, as is `ViewerBase::setEstimationPeriod`. A viewer built without a session (`Scene`, `Default::Visualizer`) takes a `RunInfo` constructor argument.
+  - `VideoRenderer` refuses a real-time session with `std::invalid_argument`, as a video replays a finished run.
+- **Breaking:** `VisualizerOptions::show_info_label` is removed. It was never read.
+- `SessionOptions::UNTIL_STOPPED` (Python too) as `end_time` runs a session until `requestStop()` or until its window closes. Without preloaded data, a real-time session would otherwise end at once.
+- Factor hooks on `WNOA::Prior` (overridable from Python too): `unaryFactors`, `timeFactors`, `spaceFactors` and `nodeFactors`. Overriding one changes part of the prior without copying `extendState`. The defaults build the same factors as before. `nodeFactors` (empty by default) is where a custom node's extra variables get their factors.
+- A batch solve ordered with METIS falls back to COLAMD, with an info message, when the graph has unlinked parts (e.g. a custom node's variables tied only to each other), which crashed METIS.
+- Typed snapshot queries on grid priors:
+  - `query(time, s, snapshot)` returns the prior's node values, or null outside the snapshot;
+  - `queryCovariance(time, s, snapshot)` returns `{values, conditional, posterior}`.
+
+  Both are in Python too, as overloads that take a snapshot.
+- New `Visualization::Default::robotView(scene, prior)`, which finds the view drawn for a prior (e.g. to attach a mesh or a plot panel to it in a `build` function), and `Scene::modelView(model)`.
+- New `Interface::Ros2::init(argc, argv)`, `shutdown()` and `ok()`, so a C++ program needs no rclcpp include of its own.
+- New visualizer defaults:
+  - Covariance ellipsoids are shown when the snapshot carries a posterior covariance (`EstimatorOptions::compute_covariance`), and hidden otherwise. C still toggles them, and after that the choice holds. New `ContinuumRobot::covarianceShown()`.
+  - Without a configured camera, the window starts at `CameraOptions`' default viewpoint, now position (0.1, -1, 0.3) looking at (0, 0, 0.1), instead of VTK's view from above. R looks from that direction, backed off to fit the scene, as the video renderer already did.
+  - `RobotOptions::spatial_interpolation_points` defaults to 3 (was 0).
+- New in Python:
+  - `addPlotWidget(prior, ground_truth_sensors)` and `addRuntimeWidget()` on `Visualizer` and `VideoRenderer`;
+  - `Visualizer.sendMessage(message, duration_ms)` and `hideMessage()`, also `VisualizerHost::sendMessage`/`hideMessage` in C++. Both are safe from any thread.
+
+## Dec 7, 2026
+
+- The Python package ships type stubs (`.pyi`, with `py.typed`), so editors and type checkers resolve `spacetime.sensors`, `spacetime.continuum_robots.wnoa` and the other submodules, and show the bindings' signatures and docstrings. They are generated by `python/generate_stubs.py` (CMake target `python-stubs`, needs `pybind11-stubgen`) and checked in; `python/tests/test_stubs.py` checks they are current.
+- Python's factories `sensors.PoseSensor`, `StrainSensor`, `GyroSensor`, `AccelerometerSensor`, `IMUSensor` and `actuators.KinematicTendon` are overloaded per prior type, so their result's class (e.g. `PoseSensorWNOA` for a `wnoa.Prior`) is known statically. Behaviour is unchanged: another prior still raises `TypeError`.
+- Python signatures (in `help()` too) no longer show C++ type names for `types.StatefulModelBase.queryCovariance` (`PosteriorCovariance`) and `utilities.ConfigLoader.loadVisualizerOptions`/`loadGroundPlaneOptions` (the visualizer's options), whose classes are now bound before them.
+
+## Dec 4, 2026
+
+- `addMeasurement` on every sensor, actuator and `MeasurementQueue` also takes a measurement's constructor arguments: `addMeasurement(arclength, time, value, covariance = {})` and `addMeasurement(arclength, time, value, covariance, mask)`, so a `Measurement` no longer needs to be built first. Python has the same two, plus the keyword-only form of `Measurement`: `tendon.addMeasurement(time=0.0, value=1.1, covariance=1.0)`.
+- Simpler set-up. The prompt's smallest program now runs: `from spacetime import *; estimator = Estimator(); session = Session(); window = Visualizer(estimator); session.start(estimator, window); session.join()`.
+  - New visualizers built from an estimator draw every model they have a view for: robots (WNOA, WNOV and quasi-static priors), end effectors, joints and pose sensors. These are `VisualizerHost(estimator, ...)`, `VideoRenderer(estimator, ...)`, `Default::Visualizer(estimator, ...)` and `Scene::addModelViews(estimator)`, and in Python `Visualizer(estimator)` and `VideoRenderer(estimator, path)`. The host and renderer build their views when the session opens them, so models added after construction are drawn too.
+  - The drawing is extensible through `Visualization::Default::ModelViewRegistry` (`ModelViews.hpp`): `add<ModelT>(pass, fn)` registers a builder for a model type, and `addRobot<PriorT>()` registers a robot view for another grid prior.
+  - New `Estimator::models()` (Python too).
+  - `Scene`, `Default::Visualizer` and `VisualizerHost` default their options. In Python, `Visualizer()` takes no arguments.
+  - A session passes its period to its viewer before opening it (new `ViewerBase::setEstimationPeriod`, and `period()` on every interface's Session and in the `InterfaceType` concept). Viewers built from an estimator fill in `estimation_period` and `estimator_window` themselves. `VisualizerHost::open(estimator, ...)` now fills in `estimator_window` in C++ too.
+  - **Breaking (custom interfaces only):** an interface's Session must provide `double period() const`.
+- Top-level names: `#include <spacetime>` (`spacetime/Types.hpp`, the one alias file) adds `Spacetime::Visualizer` (`Visualization::Default::VisualizerHost`, with the standalone interface), `Spacetime::Renderer` (`VideoRenderer`) and `Spacetime::VisualizerOptions`, next to `Spacetime::Estimator`, `Session` and `SessionOptions`. Python adds `spacetime.Visualizer`, `Renderer` and `VisualizerOptions`, so `from spacetime import *` brings all of them in.
+  - `Spacetime::Visualizer` names the host (the viewer a session runs), not `Visualization::Visualizer` (the window class).
+- Every sensor optionally takes its measurement covariance R, as a trailing `covariance` argument: `PoseSensor`, `StrainSensor`, `GyroSensor`, `AccelerometerSensor` (3x3), and `IMUSensor` (6x6, whose diagonal blocks go to its gyroscope and accelerometer). In Python it is `covariance=None`.
+  - With R, every factor is weighted by R⁻¹, and `Measurement::covariance` is optional and ignored. Without R, each measurement's own covariance is used, as before.
+  - New `SensorBase::covariance()`, `measurementCovariance(measurement)` and `noiseModel(measurement, dim)`, for custom sensors too. A sensor built with neither covariance, or with one of the wrong size, throws `std::invalid_argument` (Python: `ValueError`) instead of failing inside GTSAM.
+  - `Measurement(arclength, time, value)` needs no covariance (Python: `covariance` defaults to `None`).
+  - Actuators take one too: `ActuatorBase(stateful, arclengths, input_dim, input_symbol, covariance)` and `KinematicTendon(..., covariance)`, where R (input_dim x input_dim, 1x1 for a tendon's length variance) ties every input to its measurement. In Python it is `covariance=None`, and a tendon also accepts a number. New `ActuatorBase::covariance()` and `measurementCovariance(measurement)`.
+- **Breaking:** `prior_models/` is renamed `continuum_robot_models/` (with its aggregation header), the `Priors::` namespace `ContinuumRobots::`, and Python's `spacetime.priors` `spacetime.continuum_robots`. New short names: `ContinuumRobots::WNOAModel<N>`, `WNOVModel<N>` and `WNOAQuasiStaticModel<N>` (Python: `continuum_robots.WNOAModel`, etc.).
+- **Breaking:** model base classes moved to their kind's folder and namespace:
+  - `Types::SensorBase` → `Sensors::SensorBase` (`sensor_models/SensorBase.hpp`)
+  - `Types::ActuatorBase` and `Types::ActuatorState` (with `InputKeys`, `InputNode`, `InputNodeValues`) → `Actuators::` (`actuation_models/`)
+  - `Types::ContinuumRobotState` and `nodeIndexAt` → `ContinuumRobots::` (`continuum_robot_models/ContinuumRobotState.hpp`)
+  - Python: `types.SensorBase` → `sensors.SensorBase`, `types.ActuatorBase` → `actuators.ActuatorBase`.
+  - `Measurement`, `MeasurementQueue` and `InterpolatedKeys` stay in `Types`, since the core `StatefulModelBase` uses them.
+- **Breaking:** the untyped stateful model base `Types::StatefulModelBase<>` (an explicit specialization of the template) is now its own class, `Types::StatefulBase`, which `StatefulModelBase<StateT>` derives from. Replace `StatefulModelBase<>` with `StatefulBase`; the template no longer has a default argument, so old uses fail to compile. Python's `types.StatefulModelBase` is unchanged. The documentation's inheritance graphs now connect `Model` to every prior, bias, end effector and actuator.
+- **Breaking:** renamed so that a `Base` suffix means abstract:
+  - `Types::MeasurementBase` → `Measurement`, `NodeBase` → `Node`, `NodeValuesBase` → `NodeValues`
+  - `Types::StatefulModel` → `StatefulModelBase`, `ContinuumRobots::GridPrior` → `GridPriorBase`
+  - `Interface::Clock` → `ClockBase`, `Interface::Viewer` → `ViewerBase`
+  - `Standalone::PacingClock` → `PacingClockBase`, `Standalone::ThreadedDataloader` → `ThreadedDataloaderBase`
+  - The headers are renamed to match. Python names follow, with no deprecated aliases.
+- **Breaking:** `FBGSensor` → `StrainSensor` (`FBGSensorValuesType` → `StrainSensorValuesType`; Python `StrainSensorWNOA`, `StrainSensorQuasiStatic` and the `sensors.StrainSensor` factory). Config files may give the sensor type as `"strain"`, and `"fbgs"` still loads.
+- **Breaking:** nothing under `spacetime/` is in the global namespace any more. `tests/NamespaceHygieneTests.cpp` enforces this.
+  - `KeyManager` → `Types::KeyManager`.
+  - `loadCsv`, `readNumericArray`, `loadArrayData`/`saveArrayData`, `stoX`, `CSVReader` and `safeRead` → `Spacetime::Utilities`.
+  - The logger (`info()`, `warning()`, `error()`, `debug()`, `Logger`, `LogLevel`, ...), `ZERO`, `EYE`, `validate*`, `invert*`, `printSparsity` and `getFullRankProjection` → `Spacetime::internal`, which is not public API and not bound in Python. The `TOLERANCE` macro is now `Spacetime::TOLERANCE`, and `MDEG2RAD` is now `internal::MDEG2RAD`. The `COLOR_*` macros stay.
+  - The helper namespaces `detail` and `Detail`, `RuntimeFormatting` and `BayesTreeCovariance` moved into `Spacetime::internal`. `WNOA::detail::tunedCovariances` → `internal::wnoaTunedCovariances`.
+  - The sensors' value-type concepts are named concepts in `Sensors` (`PoseSensorValuesType`, `StrainSensorValuesType`, `GyroSensorValuesType`), no longer anonymous-namespace ones.
+- **Breaking:** priors, interpolators and end effectors are templated on their node type, constrained by a concept in their namespace (`WNOA::NodeType`, `WNOV::NodeType`, `WNOAQuasiStatic::NodeType`, `Joints::EndEffectorNodeType`). A node derived from a prior's own may register more variables: interpolation leaves them out, and the new `Types::Node::initializeVariables` gives them their initial guesses. See "Custom node types" in the getting-started guide and `tests/CustomNodeTests.cpp`.
+  - `WNOA::Prior<gtsam::Pose3>` becomes `WNOA::Prior<>` (or `WNOA::Prior<WNOA::Node<Pose>>`), and the same goes for `WNOV`, `WNOAQuasiStatic`, their `Interpolator`s, `Joints::EndEffector`, `EndEffectorPrior` and `EndEffectorInterpolator`.
+  - Only `Prior<CustomNode>` is accepted, not `Prior<ContinuumRobotState<CustomNode>>`. Python binds the stock Pose3 nodes only.
+  - New concepts `ContinuumRobots::GridPriorType` and `Pose3GridPriorType` constrain `Joint`, `KinematicTendon` and the accelerometer, replacing their `static_assert`s.
+  - Interpolation corners now use a node's `interpolatedKeys()` rather than all of its `keys()`. This fixes a crash with nodes that hold extra variables.
+
+- **Breaking:** the WNOA, WNOV and quasi-static priors build and own their grid state, as biases, actuators and end effectors already did. Each has two constructors, `Prior(length, nodes, options)` and `Prior(arclengths, options)` (Python: `wnoa.Prior(length, nodes, options)`, `wnoa.Prior(arclengths, options)`), and the state is reached through `prior->state()` (e.g. for locks, added before the first estimate). Constructing a `ContinuumRobotState` and passing it in is no longer possible for these priors; custom priors still pass their own state to `GridPrior` / `StatefulModel<StateT>`.
+  - **Breaking:** every other constructor argument moved into the prior's options, now `PriorOptions<Pose>` (`Prior::Options`): WNOA's `base_start_point`, `Q0`..`Q4` and `overrides`; WNOV's `T0`, `epsilon0` (default: straight), `Q0`..`Q2` and `overrides`; the quasi-static prior's `base_start_point`, `Q0`, `Q2` and `overrides`, alongside the existing flags. The covariances default to the tuned values (identity for WNOV).
+  - **Breaking:** `Prior::DefaultCovariances()` (and Python's `DefaultCovariances()`) is removed from these priors: a default `PriorOptions` holds the same values. `EndEffectorPrior::DefaultCovariances()` is unchanged.
+  - **Breaking:** `ConfigLoader::loadWNOAPriorOptions<Pose>()`, `loadWNOVPriorOptions<Pose>()` and `loadWNOAQuasiStaticPriorOptions<Pose>()` return the complete options (initial condition, weights, overrides and flags), replacing `loadWNOAPrior`, `loadWNOVPrior`, `loadWNOAQuasiStaticPrior` and the three `load*CovarianceOverrides`. A weight missing from the config now keeps the tuned default rather than the value the caller passed in. The node spacing in time is read by the new `loadPriorTimePeriod(fallback)`.
+  - `ContinuumRobotState`'s constructors throw `std::invalid_argument` (Python: `ValueError`) for fewer than 2 nodes, a non-positive length, or empty or not strictly ascending arclengths.
+
+## Dec 3, 2026
+
+- Documentation site on GitHub Pages (https://utiasasrl.github.io/space_time_continuum/): the README as its home page, the other Markdown files as pages, and the Doxygen API reference, rebuilt on every push to `main` (`.github/workflows/docs.yml`). The Doxygen settings moved from CMake to `docs/Doxyfile`; `docs/build_site.sh --serve` builds and previews the site locally. The CMake `docs` target still builds it into `build/html`.
+- The README is now a landing page with a Python Quick Start. Building from source, the tests, the documentation and the CMake package moved to `INSTALL.md`, and the core concepts, minimal examples, interfaces, visualizer and demos moved to `docs/getting_started.md`. The TRO paper's entry links to its reproduction in `papers/`.
+- The API reference documents every public namespace (`docs/namespaces.dox`), so the namespace list is complete, and the site centers the README's figures (`docs/site.css`).
+
 ## Dec 1, 2026
 
 - The visualizer no longer uses Qt. It is built on VTK alone and always built: VTK (>= 9.3, `VTKMinimumVersion`; the wheels pin 9.7.2) is now a required dependency, and Qt is no longer one.

@@ -12,9 +12,9 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/joint_models/JointBase.hpp>
 #include <spacetime/estimator/joint_models/Joint.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
@@ -33,23 +33,21 @@ namespace Spacetime
         using Matrix3 = Eigen::Matrix3d;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
 
-        using WNOVNode = Priors::WNOV::Node<Pose>;
-        using WNOVPrior = Priors::WNOV::Prior<Pose>;
-        using WNOVState = Types::ContinuumRobotState<WNOVNode>;
+        using WNOVPrior = ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>;
 
-        using QSPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
+        using QSPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
         using QSState = QSPrior::StateType;
         using QSValues = QSPrior::ValuesType;
 
         using JointType = Joints::Joint<PriorType, PriorType>;
         using MixedJointType = Joints::Joint<PriorType, WNOVPrior>;
-        using JointFactor = Priors::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>;
+        using JointFactor = ContinuumRobots::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>;
 
         constexpr double kPeriod = 0.1;
         constexpr double kLength = 0.4;
@@ -68,11 +66,11 @@ namespace Spacetime
 
             explicit WNOARobot(const Vector3 &position, unsigned int nodes = 5) : base(upright(position))
             {
-                state = std::make_shared<StateType>(kLength, nodes);
-                ValueType reference;
-                reference.pose(base);
-                reference.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
-                prior = std::make_shared<PriorType>(state, reference);
+                PriorType::Options options;
+                options.base_start_point.pose(base);
+                options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<PriorType>(kLength, nodes, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -89,8 +87,10 @@ namespace Spacetime
 
             explicit QSRobot(const Vector3 &position) : base(upright(position))
             {
-                state = std::make_shared<QSState>(kLength, 5);
-                prior = std::make_shared<QSPrior>(state, QSValues(base, (Vector6() << 0, 0, 0, 1.0, 0, 0).finished()));
+                QSPrior::Options options;
+                options.base_start_point = QSValues(base, (Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<QSPrior>(kLength, 5, options);
+                state = prior->state();
                 state->lock("pose", 0.0, base);
             }
 
@@ -101,7 +101,7 @@ namespace Spacetime
         Matrix3 sphericalCovariance() { return Matrix3::Identity() * 1e-8; }
 
         /// Extends both priors to `time` (sharing `km`), appending the new initial guesses to `values`.
-        void extend(KeyManager &km, gtsam::Values &values, double time, const std::vector<std::shared_ptr<Types::Model>> &priors)
+        void extend(Spacetime::Types::KeyManager &km, gtsam::Values &values, double time, const std::vector<std::shared_ptr<Types::Model>> &priors)
         {
             for (const auto &prior : priors)
             {
@@ -264,11 +264,9 @@ namespace Spacetime
         EXPECT_THROW(JointType(a.prior, kLength, nullptr, 0.2, rigidCovariance()), std::invalid_argument);
         EXPECT_THROW(JointType(a.prior, kLength, a.prior, 0.2, rigidCovariance()), std::invalid_argument);
 
-        // A second prior over A's own state is still the same robot.
-        auto same_state = std::make_shared<PriorType>(a.state, ValueType());
-        EXPECT_THROW(JointType(a.prior, kLength, same_state, 0.2, rigidCovariance()), std::invalid_argument);
-
-        auto wnov_prior = std::make_shared<WNOVPrior>(std::make_shared<WNOVState>(kLength, 5), Pose(), gtsam::Vector6::Zero());
+        WNOVPrior::Options wnov_options;
+        wnov_options.epsilon0 = gtsam::Vector6::Zero();
+        auto wnov_prior = std::make_shared<WNOVPrior>(kLength, 5, wnov_options);
         EXPECT_NO_THROW(MixedJointType(a.prior, kLength, wnov_prior, 0.2, rigidCovariance()));
     }
 
@@ -318,7 +316,7 @@ namespace Spacetime
     {
         WNOARobot a(Vector3::Zero()), b(Vector3(0.3, 0, 0));
         JointType joint(a.prior, kLength, b.prior, 0.2, rigidCovariance());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
 
         extend(km, values, 0.0, {a.prior, b.prior});
@@ -341,10 +339,12 @@ namespace Spacetime
     TEST(Joint, RobotWithoutVelocityGetsOnlyThePoseFactor)
     {
         WNOARobot a(Vector3::Zero());
-        auto wnov_prior = std::make_shared<WNOVPrior>(std::make_shared<WNOVState>(kLength, 5),
-                                                      upright(Vector3(0.3, 0, 0)), (Vector6() << 0, 0, 0, 1.0, 0, 0).finished());
+        WNOVPrior::Options wnov_options;
+        wnov_options.T0 = upright(Vector3(0.3, 0, 0));
+        wnov_options.epsilon0 = (Vector6() << 0, 0, 0, 1.0, 0, 0).finished();
+        auto wnov_prior = std::make_shared<WNOVPrior>(kLength, 5, wnov_options);
         MixedJointType joint(a.prior, kLength, wnov_prior, 0.2, rigidCovariance());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, wnov_prior});
         EXPECT_EQ(joint.getNewFactors(0.0, values).size(), 1u);
@@ -358,7 +358,7 @@ namespace Spacetime
         Joints::Joint<PriorType, QSPrior> mixed(a.prior, kLength, b.prior, 0.2, rigidCovariance());
         Joints::Joint<QSPrior, QSPrior> spherical(b.prior, kLength, c.prior, 0.0, sphericalCovariance(),
                                                    Joints::JointOptions{.type = Joints::JointType::Spherical});
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, b.prior, c.prior});
         EXPECT_EQ(mixed.getNewFactors(0.0, values).size(), 1u);
@@ -389,7 +389,7 @@ namespace Spacetime
     {
         WNOARobot a(Vector3::Zero()), b(Vector3(0.3, 0, 0));
         JointType joint(a.prior, kLength, b.prior, 0.2, rigidCovariance());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, b.prior});
         joint.getNewFactors(0.0, values);
@@ -405,7 +405,7 @@ namespace Spacetime
         options.velocity_sigma_floor = 2e-3;
         const double s_a = 0.35, s_b = 0.2;
         JointType joint(a.prior, s_a, b.prior, s_b, rigidCovariance(), options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, b.prior});
         perturb(values);
@@ -434,7 +434,7 @@ namespace Spacetime
         options.velocity_sigma_floor = 2e-3;
         const Matrix6 sigma = (Vector6() << 1e-3, 2e-3, 3e-3, 1e-4, 2e-4, 3e-4).finished().asDiagonal();
         JointType joint(a.prior, kLength, b.prior, 0.2, sigma, options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, b.prior});
         perturb(values);
@@ -457,7 +457,7 @@ namespace Spacetime
         const double s_a = 0.35, s_b = 0.2;
         const Matrix3 sigma = Vector3(1e-4, 2e-4, 3e-4).asDiagonal();
         JointType joint(a.prior, s_a, b.prior, s_b, sigma, options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(km, values, 0.0, {a.prior, b.prior});
         perturb(values);
@@ -507,8 +507,7 @@ namespace Spacetime
                 sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(a.prior);
                 const Pose measured = a.nominal(kLength / 2) * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.03, 0));
                 for (int k = 0; k < ticks; k++)
-                    sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(kLength / 2, k * kPeriod, measured.matrix(), covariance,
-                                                                                    Eigen::MatrixXi::Ones(6, 1)));
+                    sensor->addMeasurement(kLength / 2, k * kPeriod, measured.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
                 estimator.addSensor(sensor);
             }
 
@@ -573,8 +572,7 @@ namespace Spacetime
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(a.prior);
         const Pose measured = a.nominal(kLength / 2) * Pose(gtsam::Rot3(), gtsam::Point3(0, 0.03, 0));
         for (int k = 0; k < ticks; k++)
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(kLength / 2, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6,
-                                                                            Eigen::MatrixXi::Ones(6, 1)));
+            sensor->addMeasurement(kLength / 2, k * kPeriod, measured.matrix(), Matrix6::Identity() * 1e-6, Eigen::MatrixXi::Ones(6, 1));
         estimator.addSensor(sensor);
         for (int k = 0; k < ticks; k++)
             estimator.estimate(k * kPeriod);

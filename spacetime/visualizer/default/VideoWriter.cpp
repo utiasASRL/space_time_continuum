@@ -167,7 +167,7 @@ namespace Spacetime::Visualization::Default
         }
         catch (const std::exception &e)
         {
-            error() << e.what();
+            internal::error() << e.what();
         }
         removeQuietly(m_frame_dir);
     }

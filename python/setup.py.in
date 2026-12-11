@@ -16,7 +16,7 @@ setup(
     version="${PROJECT_VERSION}",
     description="Continuum robot state estimation in space and time, on GTSAM",
     packages=["spacetime"],
-    package_data={"spacetime": ["_spacetime*.so", "_spacetime*.pyd"]},
+    package_data={"spacetime": ["_spacetime*.so", "_spacetime*.pyd", "py.typed", "*.pyi", "*/*.pyi", "*/*/*.pyi"]},
     python_requires=">=3.10",
     install_requires=["gtsam", "numpy"],
     distclass=BinaryDistribution,

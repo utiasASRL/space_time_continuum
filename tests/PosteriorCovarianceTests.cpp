@@ -18,7 +18,7 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
@@ -31,11 +31,11 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using ValuesType = Priors::WNOA::NodeValues<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using ValuesType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         using NumDiff = Testing::NumericalDifferentiation<Pose>;
 
         constexpr int dim = gtsam::traits<Pose>::dimension;
@@ -64,16 +64,20 @@ namespace Spacetime
             }
         };
 
+        PriorType::Options straightOptions()
+        {
+            PriorType::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            return options;
+        }
+
         std::shared_ptr<PriorType> makePrior(unsigned int spatial_dim, double length = 1.0)
         {
-            auto state = std::make_shared<StateType>(length, spatial_dim);
-            ValuesType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            return std::make_shared<PriorType>(state, node_reference);
+            return std::make_shared<PriorType>(length, spatial_dim, straightOptions());
         }
 
         /// Extend `prior` directly (no estimator) with one row per requested time.
-        gtsam::Values extendRows(const std::shared_ptr<PriorType> &prior, KeyManager &km, std::initializer_list<double> times)
+        gtsam::Values extendRows(const std::shared_ptr<PriorType> &prior, Spacetime::Types::KeyManager &km, std::initializer_list<double> times)
         {
             gtsam::Values values;
             for (const double t : times)
@@ -93,10 +97,8 @@ namespace Spacetime
 
         PriorWithState makePriorWithState(unsigned int spatial_dim, double length = 1.0)
         {
-            auto state = std::make_shared<StateType>(length, spatial_dim);
-            ValuesType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            return {state, std::make_shared<PriorType>(state, node_reference)};
+            auto prior = makePrior(spatial_dim, length);
+            return {prior->state(), prior};
         }
 
         gtsam::KeyVector keysOf(std::initializer_list<std::shared_ptr<NodeType>> nodes)
@@ -172,7 +174,7 @@ namespace Spacetime
         /// A 2 x 2 (space x time) grid of corners at s in {0, 3}, t in {0, 2}.
         struct CornerGrid
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<NodeType> node00, node01, node10, node11;
             gtsam::Values values;
 
@@ -292,7 +294,7 @@ namespace Spacetime
     TEST(PosteriorCovariance, WnoaGroupsAreOneCellPerGridSquare)
     {
         auto [state, prior] = makePriorWithState(3);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         const gtsam::Values values = extendRows(prior, km, {0.0, 0.1});
         const auto &n = state->estimation_nodes; // row-major: n[row * 3 + s]
 
@@ -305,7 +307,7 @@ namespace Spacetime
     TEST(PosteriorCovariance, WnoaGroupsFallBackToArclengthPairsForASingleRow)
     {
         auto [state, prior] = makePriorWithState(3);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         const gtsam::Values values = extendRows(prior, km, {0.0});
         const auto &n = state->estimation_nodes;
 
@@ -317,8 +319,9 @@ namespace Spacetime
 
     TEST(PosteriorCovariance, WnoaGroupsAreTimePairsForASingleSpatialNode)
     {
-        auto [state, prior] = makePriorWithState(1);
-        KeyManager km;
+        auto prior = std::make_shared<PriorType>(std::vector<double>{0.0}, straightOptions());
+        auto state = prior->state();
+        Spacetime::Types::KeyManager km;
         const gtsam::Values values = extendRows(prior, km, {0.0, 0.1, 0.2});
         const auto &n = state->estimation_nodes;
 
@@ -331,7 +334,7 @@ namespace Spacetime
     TEST(PosteriorCovariance, WnoaGroupsSkipMarginalizedRows)
     {
         auto [state, prior] = makePriorWithState(2);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values = extendRows(prior, km, {0.0, 0.1, 0.2});
         const auto &n = state->estimation_nodes;
         for (const gtsam::Key key : keysOf({n[0], n[1]})) // row 0 marginalized out

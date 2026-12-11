@@ -1,4 +1,5 @@
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -9,7 +10,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/interface/standalone/Clock.hpp>
 #include <spacetime/interface/standalone/EstimatorRunner.hpp>
@@ -21,28 +22,25 @@ namespace Spacetime::Interface::Standalone
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior()
         {
-            auto state = std::make_shared<StateType>(1.0, 2);
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+            return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         }
 
-        std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time, double x = 0.0)
+        std::shared_ptr<Types::Measurement> makeMeasurement(double time, double x = 0.0)
         {
             Eigen::Matrix4d value = Eigen::Matrix4d::Identity();
             value(0, 3) = x;
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
-            return std::make_shared<Types::MeasurementBase>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
+            return std::make_shared<Types::Measurement>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
         }
 
         /// A sliding-window pose problem with one sensor.
         struct Problem
         {
-            std::shared_ptr<Priors::WNOA::Prior<Pose>> prior = makePrior();
+            std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> prior = makePrior();
             Estimator estimator{Testing::estimatorOptions(0.35)};
             std::shared_ptr<Sensors::PoseSensor<ValueType>> sensor;
 
@@ -141,6 +139,21 @@ namespace Spacetime::Interface::Standalone
         EXPECT_LT(secondsSince(stop_time), 1.0);
         EXPECT_TRUE(session.finished());
     }
+    // UNTIL_STOPPED: a real-time run with no recorded data (e.g. measurements fed live by another
+    // thread) runs until it is stopped, rather than ending with the (empty) data.
+    TEST(StandaloneInterface, UntilStoppedRunsUntilRequested)
+    {
+        Estimator estimator(Testing::estimatorOptions(0.5));
+        Spacetime::Session session(sessionOptions(0.0, Interface::SessionOptions::UNTIL_STOPPED, 0.05, /*real_time=*/true));
+        session.start(estimator);
+        EXPECT_EQ(session.endTime(), std::numeric_limits<double>::infinity());
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        EXPECT_FALSE(session.finished());
+        session.requestStop();
+        session.join();
+        EXPECT_TRUE(session.finished());
+    }
+
     // The session reads the estimator's queues in start(), so models and data added after it is
     // built are still replayed, and count towards an end time of "until the data ends".
     TEST(StandaloneInterface, ReplaysModelsAndDataAddedAfterTheSessionIsBuilt)

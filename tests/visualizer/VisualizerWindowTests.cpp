@@ -188,8 +188,7 @@ namespace Spacetime::Visualization::Default
     {
         VisualizerOptions options;
         options.show_timeline_widget = true;
-        options.online = true;
-        Visualizer visualizer(options, "", WindowMode::Offscreen);
+        Visualizer visualizer(options, "", WindowMode::Offscreen, RunInfo{-1.0, true, -1.0});
         visualizer.setTimeRange(0.0, 10.0);
         visualizer.update(0.0);
         const Rect bar = visualizer.timeline().bar();
@@ -200,9 +199,7 @@ namespace Spacetime::Visualization::Default
     // key shortcuts, e.g. q to exit, are off).
     TEST_F(VisualizerWindowTest, KeysReachTheBindings)
     {
-        VisualizerOptions options;
-        options.estimation_period = 0.1;
-        Visualizer visualizer(options, "", WindowMode::Offscreen);
+        Visualizer visualizer(VisualizerOptions(), "", WindowMode::Offscreen, RunInfo{0.1, false, -1.0});
         visualizer.setTimeRange(0.0, 1.0);
         visualizer.update(0.0);
         ASSERT_EQ(visualizer.playback().state(), PlaybackState::Playing);

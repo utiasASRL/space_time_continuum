@@ -9,25 +9,22 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 
 namespace Spacetime::Sensors
 {
-    using MeasurementType = Types::MeasurementBase; ///< Alias of Types::MeasurementBase for sensor code.
-    namespace
-    {
-        /// Node values with a pose() and an interpolated Pose() key.
-        template <typename ValuesT>
-        concept PoseSensorValuesType = Types::ValuesType<ValuesT> && requires(ValuesT n) {
-            typename ValuesT::PoseType;
-            typename ValuesT::InterpolatedKeys;
-            { n.pose() } -> std::convertible_to<typename ValuesT::PoseType>;
-            { ValuesT::InterpolatedKeys::Pose() } -> std::convertible_to<gtsam::Key>;
-        };
+    using MeasurementType = Types::Measurement; ///< Alias of Types::Measurement for sensor code.
+    /// Node values with a pose() and an interpolated Pose() key.
+    template <typename ValuesT>
+    concept PoseSensorValuesType = Types::ValuesType<ValuesT> && requires(ValuesT n) {
+        typename ValuesT::PoseType;
+        typename ValuesT::InterpolatedKeys;
+        { n.pose() } -> std::convertible_to<typename ValuesT::PoseType>;
+        { ValuesT::InterpolatedKeys::Pose() } -> std::convertible_to<gtsam::Key>;
     };
 
     /**
@@ -39,7 +36,7 @@ namespace Spacetime::Sensors
      *         providing a pose() of a gtsam Lie group type and an interpolated Pose() key.
      */
     template <PoseSensorValuesType ValuesT>
-    class PoseSensor : public Types::SensorBase
+    class PoseSensor : public Sensors::SensorBase
     {
         using Pose = ValuesT::PoseType;
         static constexpr int dim = gtsam::traits<Pose>::dimension;
@@ -65,7 +62,7 @@ namespace Spacetime::Sensors
          *        this sensor is instantiated for uses to stand in for its
          *        interpolated pose component (this sensor's error does not depend
          *        on any of the interpolated node's other components) -- evaluated
-         *        as the inner factor of a Priors::InterpolationFactor.
+         *        as the inner factor of a ContinuumRobots::InterpolationFactor.
          */
         class Factor : public gtsam::NoiseModelFactorN<Pose>
         {
@@ -103,16 +100,24 @@ namespace Spacetime::Sensors
             Eigen::MatrixXi m_mask;
         };
 
-        /// A sensor measuring the state of `stateful`. Each measurement carries its own covariance.
-        explicit PoseSensor(Types::SensorBase::pStatefulType stateful)
-            : Types::SensorBase(std::move(stateful)) {}
+        /**
+         * @brief A sensor measuring the state of `stateful`.
+         * @param stateful The stateful model (e.g. a prior) whose state this sensor measures.
+         * @param covariance R, dim x dim, weighting every measurement; std::nullopt uses each measurement's own covariance.
+         * @throws std::invalid_argument for a covariance of another size.
+         */
+        explicit PoseSensor(Sensors::SensorBase::pStatefulType stateful, std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : Sensors::SensorBase(std::move(stateful), std::move(covariance))
+        {
+            requireCovarianceSize(dim, "PoseSensor");
+        }
 
         ~PoseSensor() = default;
 
-        /// The Factor for `measurement`, with a Gaussian noise model of its covariance.
+        /// The Factor for `measurement`, with a Gaussian noise model of its covariance (see SensorBase::noiseModel).
         gtsam::NoiseModelFactor::shared_ptr getFactor(const pMeasurementType measurement) const override
         {
-            auto noise_model = gtsam::noiseModel::Gaussian::Covariance(measurement->covariance);
+            auto noise_model = noiseModel(measurement, dim);
             return std::make_shared<Factor>(noise_model, Pose(measurement->value), measurement->mask);
         }
     };

@@ -9,8 +9,8 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
 namespace Spacetime
@@ -25,7 +25,7 @@ namespace Spacetime
         template <typename NodeT>
         struct Grid
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<NodeT> n00, n01, n10, n11;
 
             Grid()
@@ -115,24 +115,24 @@ namespace Spacetime
 
     TEST(InterpolationPlan, WNOAPlansMatchFreshQueriesForEveryShape)
     {
-        using Interp = Priors::WNOA::Interpolator<Pose>;
-        expectPlansMatchFreshQueries<Interp, Priors::WNOA::Node<Pose>>(
+        using Interp = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
+        expectPlansMatchFreshQueries<Interp, ContinuumRobots::WNOA::Node<Pose>>(
             Interp(Matrix6::Identity() * 0.7, Matrix6::Identity() * 0.5, Matrix6::Identity() * 0.3, Matrix6::Identity() * 0.2));
     }
 
     TEST(InterpolationPlan, WNOVPlansMatchFreshQueriesForEveryShape)
     {
-        using Interp = Priors::WNOV::Interpolator<Pose>;
-        expectPlansMatchFreshQueries<Interp, Priors::WNOV::Node<Pose>>(
+        using Interp = ContinuumRobots::WNOV::Interpolator<ContinuumRobots::WNOV::Node<Pose>>;
+        expectPlansMatchFreshQueries<Interp, ContinuumRobots::WNOV::Node<Pose>>(
             Interp(Vector6(1, 2, 3, 4, 5, 6).asDiagonal(), Vector6(0.6, 0.5, 0.4, 0.3, 0.2, 0.1).asDiagonal(),
                    (Vector6() << 0, 0.3, 0, 0, 0, 1).finished()));
     }
 
     TEST(InterpolationPlan, InvalidQueriesAreRejectedWhenPlanned)
     {
-        using Interp = Priors::WNOA::Interpolator<Pose>;
+        using Interp = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         const Interp interp(Matrix6::Identity(), Matrix6::Identity(), Matrix6::Identity(), Matrix6::Identity());
-        Grid<Priors::WNOA::Node<Pose>> grid;
+        Grid<ContinuumRobots::WNOA::Node<Pose>> grid;
         EXPECT_THROW(interp.makePlan(0.4, 0.7, nullptr, grid.n01, grid.n10, grid.n11), std::runtime_error);
         EXPECT_THROW(interp.makePlan(0.4, 0.7, grid.n10, grid.n01, grid.n00, nullptr), std::runtime_error); // node10 behind node00
         EXPECT_THROW(interp.makePlan(-0.1, 0.0, grid.n00, grid.n01, nullptr, nullptr), std::runtime_error); // before node00

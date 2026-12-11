@@ -13,7 +13,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include "TestEstimatorOptions.hpp"
@@ -21,30 +21,27 @@
 namespace Spacetime
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
+    using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+    using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
 
     namespace
     {
-        std::shared_ptr<Types::MeasurementBase> makePoseMeasurement(double time)
+        std::shared_ptr<Types::Measurement> makePoseMeasurement(double time)
         {
             Eigen::Matrix4d value = Eigen::Matrix4d::Identity();
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
-            return std::make_shared<Types::MeasurementBase>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
+            return std::make_shared<Types::Measurement>(0.0, time, value, covariance, Eigen::MatrixXi::Ones(6, 1));
         }
 
         std::shared_ptr<Sensors::PoseSensor<ValueType>> makeUnboundPoseSensor()
         {
             unsigned int spatial_dim = 2;
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim);
             Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
             return std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         }
 
-        std::vector<double> times(const std::vector<std::shared_ptr<Types::MeasurementBase>> &measurements)
+        std::vector<double> times(const std::vector<std::shared_ptr<Types::Measurement>> &measurements)
         {
             std::vector<double> result;
             for (const auto &measurement : measurements)
@@ -56,7 +53,7 @@ namespace Spacetime
     TEST(SensorBase, MeasurementCallbackSeesEveryLaterMeasurement)
     {
         auto sensor = makeUnboundPoseSensor();
-        std::vector<std::shared_ptr<Types::MeasurementBase>> seen;
+        std::vector<std::shared_ptr<Types::Measurement>> seen;
         sensor->addMeasurementCallback([&seen](const auto &measurement)
                                        { seen.push_back(measurement); });
         auto measurement = makePoseMeasurement(0.5);
@@ -74,7 +71,7 @@ namespace Spacetime
         sensor->addMeasurement(makePoseMeasurement(0.0));
         sensor->addMeasurement(makePoseMeasurement(0.1));
 
-        std::vector<std::shared_ptr<Types::MeasurementBase>> seen;
+        std::vector<std::shared_ptr<Types::Measurement>> seen;
         sensor->addMeasurementCallback([&seen](const auto &measurement)
                                        { seen.push_back(measurement); });
         EXPECT_EQ(times(seen), (std::vector<double>{0.0, 0.1}));
@@ -92,7 +89,7 @@ namespace Spacetime
         gtsam::Values new_values;
         sensor->getNewFactors(1.0, new_values); // drains the t = 0 measurement only
 
-        std::vector<std::shared_ptr<Types::MeasurementBase>> seen;
+        std::vector<std::shared_ptr<Types::Measurement>> seen;
         sensor->addMeasurementCallback([&seen](const auto &measurement)
                                        { seen.push_back(measurement); });
         EXPECT_EQ(times(seen), (std::vector<double>{5.0}));
@@ -117,17 +114,15 @@ namespace Spacetime
         // has no node after it. It must still reach the graph, by extrapolating off the
         // last row -- this is the behaviour that replaced extendState's extra off-grid node.
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-        ValueType node_reference;
-        node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
 
         Eigen::Matrix<double, 6, 6> measurement_covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
         auto pose_sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
 
         gtsam::Values current_values, new_values;
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         prior->extendState(km, 0.0, current_values, new_values);
         current_values.insert(new_values);
         new_values.clear();
@@ -135,10 +130,9 @@ namespace Spacetime
         // The only row is at t = 0; this measurement lands 0.05 past it, at an
         // arclength that coincides with a spatial node -- so the time axis extrapolates
         // and the arclength axis does not participate.
-        // NOTE: MeasurementBase takes (arclength, time, ...), in that order.
+        // NOTE: Measurement takes (arclength, time, ...), in that order.
         Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
-        pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
-            /*arclength=*/0.0, /*time=*/0.05, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+        pose_sensor->addMeasurement(/*arclength=*/0.0, /*time=*/0.05, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
 
         auto factors = pose_sensor->getNewFactors(0.05, new_values);
         ASSERT_EQ(factors.size(), 1u);
@@ -154,25 +148,22 @@ namespace Spacetime
         // still cannot be attached. It must be dropped outright: pushing a null factor
         // into the NonlinearFactorGraph segfaults on linearization.
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-        ValueType node_reference;
-        node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
 
         Eigen::Matrix<double, 6, 6> measurement_covariance = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
         auto pose_sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
 
         gtsam::Values current_values, new_values;
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         prior->extendState(km, 1.0, current_values, new_values);
         current_values.insert(new_values);
         new_values.clear();
 
-        // NOTE: MeasurementBase takes (arclength, time, ...), in that order.
+        // NOTE: Measurement takes (arclength, time, ...), in that order.
         Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
-        pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
-            /*arclength=*/0.0, /*time=*/0.5, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+        pose_sensor->addMeasurement(/*arclength=*/0.0, /*time=*/0.5, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
 
         auto factors = pose_sensor->getNewFactors(1.0, new_values);
         EXPECT_TRUE(factors.empty());
@@ -196,11 +187,9 @@ namespace Spacetime
         auto solve = [](bool add_measurement)
         {
             unsigned int spatial_dim = 4;
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
-            ValueType node_reference;
-            node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-            auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>::Options options;
+            options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+            auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim, options);
 
             Estimator estimator(Testing::estimatorOptions(1.0));
             estimator.addPrior(prior);
@@ -216,17 +205,16 @@ namespace Spacetime
             {
                 // t = 0.12 falls between the 0.1 and 0.2 ticks. It is not yet due at 0.1, and
                 // on the 0.2 tick both bordering nodes exist.
-                // NOTE: MeasurementBase takes (arclength, time, ...), in that order.
+                // NOTE: Measurement takes (arclength, time, ...), in that order.
                 Eigen::Matrix4d measurement_value = Eigen::Matrix4d::Identity();
                 measurement_value(0, 3) = 0.25; // a clear lateral offset at the robot tip
-                pose_sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(
-                    /*arclength=*/1.0, /*time=*/0.12, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1)));
+                pose_sensor->addMeasurement(/*arclength=*/1.0, /*time=*/0.12, measurement_value, measurement_covariance, Eigen::MatrixXi::Ones(6, 1));
             }
 
             estimator.estimate(0.2);
 
             gtsam::Values values = estimator.getCurrentValues();
-            auto tip = state->estimation_nodes.back();
+            auto tip = prior->state()->estimation_nodes.back();
             return tip->getValues(values).pose();
         };
 

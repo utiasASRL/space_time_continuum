@@ -11,9 +11,11 @@
 #include <string>
 #include <tuple>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include <cstdio>
+#include <Eigen/Core>
 #include <gtsam/geometry/Pose3.h>
 #include <vtkActor.h>
 #include <vtkMatrix4x4.h>
@@ -25,7 +27,7 @@
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/visualizer/MeasurementHistory.hpp>
 #include <spacetime/visualizer/PlotData.hpp>
 #include <spacetime/visualizer/default/PlotRendering.hpp>
@@ -53,7 +55,8 @@ namespace Spacetime::Visualization::Default
      *        Alternatively, built from named states with no robot view (e.g. the bias
      *        states of a robot's IMUs, see Biases::BiasModel), it plots the last spatial
      *        node of each state against time, in one panel, its groups prefixed with the
-     *        state's name. It then binds only H: no mode, selection or highlight.
+     *        state's name, with the state's ground truth (if given) drawn over its first
+     *        variable. It then binds only H: no mode, selection or highlight.
      *
      *        Reads the robot view's state and snapshot source (see
      *        ContinuumRobot::bindSnapshotSource), keeping every node's last plotted
@@ -67,7 +70,7 @@ namespace Spacetime::Visualization::Default
     {
     public:
         /// The plotted state type.
-        using StateType = Types::ContinuumRobotState<NodeT>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeT>;
         /// The snapshot to plot for an estimate time (see ContinuumRobot::bindSnapshotSource).
         using SnapshotSource = std::function<std::shared_ptr<const EstimatorSnapshot>(double)>;
 
@@ -76,6 +79,9 @@ namespace Spacetime::Visualization::Default
         {
             std::string name;                       ///< Prefix of its plot groups' headers.
             std::shared_ptr<const StateType> state; ///< The state; its last spatial node is plotted.
+            /// Ground truth drawn over the state's first variable: (time [s], value) pairs in time order, one
+            /// value entry per plotted component (e.g. a 3-vector for a gtsam::Vector3 bias). Empty: none.
+            std::vector<std::pair<double, Eigen::VectorXd>> ground_truth = {};
         };
 
         /**
@@ -86,10 +92,10 @@ namespace Spacetime::Visualization::Default
          * @throws std::invalid_argument if `robot_view` is null.
          */
         explicit PlotWidget(std::shared_ptr<const ContinuumRobot<NodeT>> robot_view,
-                            const std::vector<std::shared_ptr<Types::SensorBase>> &ground_truth_sensors = {})
+                            const std::vector<std::shared_ptr<Sensors::SensorBase>> &ground_truth_sensors = {})
             : m_selection(requireView(robot_view)->state()->spatial_dim)
         {
-            m_sources.push_back(Source{"", robot_view->state(), {}});
+            m_sources.push_back(Source{"", robot_view->state(), {}, {}});
             // Read lazily: the view's snapshot source may be bound after this is built.
             m_snapshot_source = [view = robot_view.get()](double estimate_time)
             { return view->mp_snapshot_source ? view->mp_snapshot_source(estimate_time) : nullptr; };
@@ -106,7 +112,8 @@ namespace Spacetime::Visualization::Default
          * @brief Plots the last spatial node of each named state against time (no robot view).
          * @param states          The states to plot, in panel order; each one's last spatial node is plotted against time.
          * @param snapshot_source The snapshots holding their values.
-         * @throws std::invalid_argument if `states` is empty, holds a null state, or `snapshot_source` is empty.
+         * @throws std::invalid_argument if `states` is empty, holds a null state, or `snapshot_source` is empty,
+         *         or a state's ground truth is not in time order.
          */
         PlotWidget(const std::vector<NamedState> &states, SnapshotSource snapshot_source)
             : m_snapshot_source(std::move(snapshot_source)), m_selection(0)
@@ -119,7 +126,10 @@ namespace Spacetime::Visualization::Default
             {
                 if (!named.state)
                     throw std::invalid_argument("Default::PlotWidget requires non-null states.");
-                m_sources.push_back(Source{named.name, named.state, {}});
+                if (!std::is_sorted(named.ground_truth.begin(), named.ground_truth.end(),
+                                    [](const auto &a, const auto &b) { return a.first < b.first; }))
+                    throw std::invalid_argument("Default::PlotWidget: the ground truth of state '" + named.name + "' is not in time order.");
+                m_sources.push_back(Source{named.name, named.state, {}, named.ground_truth});
             }
         }
 
@@ -225,7 +235,10 @@ namespace Spacetime::Visualization::Default
          *        snapshot's time), without ground truth: per state, its groups for its latest
          *        row at or before then, named "<state name> <variable>" for named states.
          */
-        std::vector<PlotGroup> plotGroups(double time) const
+        std::vector<PlotGroup> plotGroups(double time) const { return plotGroups(time, nullptr); }
+
+        /// As plotGroups(time), also giving, per group, its state's ground truth if it is that state's first group (else null).
+        std::vector<PlotGroup> plotGroups(double time, std::vector<const std::vector<std::pair<double, Eigen::VectorXd>> *> *ground_truth) const
         {
             const double display_time = displayTime(time);
             const bool by_time = m_selection.mode() == PlotMode::TimeAtArclength;
@@ -237,8 +250,11 @@ namespace Spacetime::Visualization::Default
                     continue;
                 auto slice = by_time ? source.history.sliceAtArclength(plottedSpatial(source), *source.history.rowTime(*row))
                                      : source.history.sliceAtTime(*row);
-                for (auto &group : slice)
+                for (std::size_t g = 0; g < slice.size(); g++)
                 {
+                    auto &group = slice[g];
+                    if (ground_truth)
+                        ground_truth->push_back(g == 0 && !source.ground_truth.empty() ? &source.ground_truth : nullptr);
                     if (!source.name.empty())
                         group.name = source.name + " " + group.name;
                     groups.push_back(std::move(group));
@@ -274,6 +290,24 @@ namespace Spacetime::Visualization::Default
         /// The selected spatial node and plot mode.
         const PlotSelection &selection() const { return m_selection; }
 
+        /// The samples of a named state's ground truth up to `until` [s], one component per value entry.
+        static GroundTruthPoints stateGroundTruth(const std::vector<std::pair<double, Eigen::VectorXd>> &samples, double until)
+        {
+            GroundTruthPoints points;
+            points.components.clear();
+            for (const auto &[time, value] : samples)
+            {
+                if (time > until + TOLERANCE)
+                    break;
+                points.x.push_back(time);
+                if (points.components.size() < static_cast<std::size_t>(value.size()))
+                    points.components.resize(value.size(), std::vector<double>(points.x.size() - 1, std::numeric_limits<double>::quiet_NaN()));
+                for (std::size_t c = 0; c < points.components.size(); c++)
+                    points.components[c].push_back(c < static_cast<std::size_t>(value.size()) ? value(c) : std::numeric_limits<double>::quiet_NaN());
+            }
+            return points;
+        }
+
     private:
         /// One plotted state and the history of its nodes.
         struct Source
@@ -281,6 +315,7 @@ namespace Spacetime::Visualization::Default
             std::string name;                       ///< Header prefix; empty for the robot view's state.
             std::shared_ptr<const StateType> state; ///< The plotted state.
             NodeHistory history;                    ///< Every node's last plotted value, across the run.
+            std::vector<std::pair<double, Eigen::VectorXd>> ground_truth; ///< See NamedState::ground_truth.
         };
 
         /// What the plots were last rendered for.
@@ -367,7 +402,8 @@ namespace Spacetime::Visualization::Default
                 return;
             }
 
-            const std::vector<PlotGroup> groups = plotGroups(display_time);
+            std::vector<const std::vector<std::pair<double, Eigen::VectorXd>> *> state_truth;
+            const std::vector<PlotGroup> groups = plotGroups(display_time, &state_truth);
             GroundTruthPoints ground_truth;
             const unsigned int spatial = m_selection.spatialIndex();
             if (!with_robot)
@@ -400,11 +436,12 @@ namespace Spacetime::Visualization::Default
                                   static_cast<int>(group.series.size())});
             mp_panel->setGroups(layout);
 
-            // Ground truth is a pose: overlay it on the first pose variable.
+            // A robot's ground truth is a pose: overlay it on the first pose variable.
             std::size_t ground_truth_group = groups.size();
-            for (std::size_t g = 0; g < groups.size() && ground_truth_group == groups.size(); g++)
-                if (groups[g].type == typeid(gtsam::Pose3))
-                    ground_truth_group = g;
+            if (with_robot)
+                for (std::size_t g = 0; g < groups.size() && ground_truth_group == groups.size(); g++)
+                    if (groups[g].type == typeid(gtsam::Pose3))
+                        ground_truth_group = g;
 
             const Size size = mp_panel->plotSize();
             const double marker = by_time || !with_robot ? std::numeric_limits<double>::quiet_NaN() : m_sources.front().state->arclengths[spatial];
@@ -414,9 +451,10 @@ namespace Spacetime::Visualization::Default
                 {
                     const std::string &label = groups[g].labels[c];
                     const std::string title = label.rfind(groups[g].name, 0) == 0 ? label : groups[g].name + " " + label;
-                    const bool with_ground_truth = g == ground_truth_group && c < ground_truth.components.size();
-                    mp_panel->setPlot(g, c, PlotView::Content{groups[g].series[c], with_ground_truth ? ground_truth.x : none,
-                                                              with_ground_truth ? ground_truth.components[c] : none,
+                    const GroundTruthPoints &truth = with_robot || !state_truth[g] ? ground_truth : stateGroundTruth(*state_truth[g], *row_time);
+                    const bool with_ground_truth = (with_robot ? g == ground_truth_group : state_truth[g] != nullptr) && c < truth.components.size();
+                    mp_panel->setPlot(g, c, PlotView::Content{groups[g].series[c], with_ground_truth ? truth.x : none,
+                                                              with_ground_truth ? truth.components[c] : none,
                                                               title, kColors[c % kColors.size()], size, marker});
                 }
         }

@@ -47,7 +47,7 @@ namespace Spacetime::Visualization::Default
          *        effector's state and prior alive.
          * @throws std::invalid_argument if `end_effector` is null.
          */
-        explicit EndEffector(std::shared_ptr<const Joints::EndEffector<Pose>> end_effector)
+        explicit EndEffector(std::shared_ptr<const Joints::EndEffector<Joints::EndEffectorNode<Pose>>> end_effector)
             : mp_poser(std::make_shared<ContinuumRobot<NodeType>>(end_effector ? end_effector->state() : nullptr))
         {
             mp_poser->bindPriorInterpolator(end_effector->endEffectorPrior());

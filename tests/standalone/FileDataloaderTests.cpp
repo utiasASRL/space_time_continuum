@@ -20,9 +20,9 @@ namespace Spacetime::Interface::Standalone
         using Types::MeasurementQueue;
         using Types::pMeasurementQueueType;
 
-        std::shared_ptr<Types::MeasurementBase> makeMeasurement(double time)
+        std::shared_ptr<Types::Measurement> makeMeasurement(double time)
         {
-            return std::make_shared<Types::MeasurementBase>(0.0, time, Eigen::Matrix4d::Identity(),
+            return std::make_shared<Types::Measurement>(0.0, time, Eigen::Matrix4d::Identity(),
                                                             Eigen::MatrixXd::Identity(6, 6), Eigen::MatrixXi::Ones(6, 1));
         }
 

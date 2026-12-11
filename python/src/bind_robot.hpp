@@ -3,7 +3,7 @@
 
 /**
  * @file bind_robot.hpp
- * @brief Binds Types::ContinuumRobotState<NodeT> for one node type (WNOA, WNOV, quasi-static,
+ * @brief Binds ContinuumRobots::ContinuumRobotState<NodeT> for one node type (WNOA, WNOV, quasi-static,
  *        end effector).
  */
 
@@ -40,7 +40,7 @@ namespace SpacetimePython
     template <typename NodeT>
     void bindContinuumRobotState(py::module_ &m, const char *name)
     {
-        using StateT = Spacetime::Types::ContinuumRobotState<NodeT>;
+        using StateT = Spacetime::ContinuumRobots::ContinuumRobotState<NodeT>;
 
         py::classh<StateT, Spacetime::Types::State>(m, name, "A robot's grid of nodes: the same arclengths at every estimation time.")
             .def(py::init<double, unsigned int>(), py::arg("length"), py::arg("spatial_dim"),

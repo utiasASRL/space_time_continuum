@@ -25,7 +25,7 @@
 #include <vtkRenderer.h>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/interface/Interfaces.hpp>
 #include <spacetime/interface/standalone/ThreadPriority.hpp>
@@ -290,10 +290,10 @@ namespace Spacetime::Visualization::Default
     HOST_TEST(LiveTimeSourceIsReadFromTheGuiThread)
     {
         VisualizerOptions options;
-        options.online = true;
         std::atomic<bool> read{false};
         std::thread::id reader;
         Host vis(options, "", [](Visualizer &) {});
+        vis.setRunInfo(RunInfo{-1.0, true, -1.0});
         vis.open();
         vis.beginPlayback(0.0, 1.0, [&]()
                           {
@@ -315,6 +315,42 @@ namespace Spacetime::Visualization::Default
             EXPECT_EQ(reader, std::this_thread::get_id());
         else
             EXPECT_NE(reader, std::this_thread::get_id());
+    }
+
+    // sendMessage is safe from any thread: the window's next tick shows the message (and hideMessage hides it).
+    HOST_TEST(MessagesFromAnotherThreadAreShown)
+    {
+        VisualizerOptions options;
+        std::atomic<bool> shown{false}, hidden{false};
+        std::string text;
+        Host vis(options, "", [&](Visualizer &visualizer)
+                 { visualizer.addTickCallback([&]()
+                                              {
+                if (!shown && visualizer.messageShown())
+                {
+                    text = visualizer.message();
+                    shown = true;
+                }
+                else if (shown && !visualizer.messageShown())
+                    hidden = true; }); });
+        vis.open();
+        vis.beginPlayback(0.0, 1.0);
+        {
+            Later sender(std::chrono::milliseconds(0), [&]()
+                         {
+                vis.sendMessage("hello from a thread");
+                const auto start = std::chrono::steady_clock::now();
+                while (!shown && secondsSince(start) < 5.0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                vis.hideMessage();
+                while (!hidden && secondsSince(start) < 5.0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                vis.requestClose(); });
+            vis.run();
+        }
+        EXPECT_TRUE(shown.load());
+        EXPECT_TRUE(hidden.load());
+        EXPECT_EQ(text, "hello from a thread");
     }
 
     HOST_TEST(DestructorQuitsAndJoins)
@@ -495,7 +531,6 @@ namespace Spacetime::Visualization::Default
             GTEST_SKIP() << "ffmpeg/ffprobe not on PATH";
         ScratchFolder output("spacetime_video_test");
         VisualizerOptions options;
-        options.estimation_period = 0.1;
         std::atomic<bool> started{false}, finished{false};
         Host vis(options, output.path.string(), [&](Visualizer &visualizer)
                              {
@@ -512,6 +547,7 @@ namespace Spacetime::Visualization::Default
                     visualizer.quit(); }); });
             visualizer.schedule(30000, [&visualizer]()
                                { visualizer.quit(); }); });
+        vis.setRunInfo(RunInfo{0.1, false, -1.0});
         vis.open();
         vis.beginPlayback(0.0, 1.0);
         vis.run();
@@ -532,14 +568,13 @@ namespace Spacetime::Visualization::Default
         for (const bool online : {false, true})
         {
             VisualizerOptions options;
-            options.online = online;
-            options.estimation_period = 0.1;
             bool bound = online;
             std::string text;
             Host vis(options, "", [&](Visualizer &visualizer)
                                  {
                 bound = isBound(visualizer, Key::V);
                 text = diagnosticsText(visualizer); });
+            vis.setRunInfo(RunInfo{0.1, online, -1.0});
             vis.open();
             vis.requestClose();
             vis.run();
@@ -556,8 +591,6 @@ namespace Spacetime::Visualization::Default
         for (const bool online : {false, true})
         {
             VisualizerOptions options;
-            options.online = online;
-            options.estimation_period = 0.1;
             std::atomic<bool> measured{false};
             bool left = online, right = online;
             double after_right = -1.0, after_left = -1.0;
@@ -578,6 +611,7 @@ namespace Spacetime::Visualization::Default
                 }
                 measured = true;
                 visualizer.quit(); }); });
+            vis.setRunInfo(RunInfo{0.1, online, -1.0});
             vis.open();
             vis.beginPlayback(0.0, 1.0);
             vis.run();
@@ -600,7 +634,6 @@ namespace Spacetime::Visualization::Default
         for (const bool online : {false, true})
         {
             VisualizerOptions options;
-            options.online = online;
             options.show_timeline_widget = true;
             std::atomic<bool> measured{false};
             bool ignores_mouse = !online;
@@ -619,6 +652,7 @@ namespace Spacetime::Visualization::Default
                 after = visualizer.playback().displayedTime();
                 measured = true;
                 visualizer.quit(); }); });
+            vis.setRunInfo(RunInfo{-1.0, online, -1.0});
             vis.open();
             vis.beginPlayback(0.0, 2.0);
             vis.run();
@@ -637,7 +671,6 @@ namespace Spacetime::Visualization::Default
     {
         VisualizerOptions options;
         options.show_timeline_widget = true;
-        options.estimator_window = 2.0;
         std::atomic<bool> measured{false};
         std::array<int, 3> in_window{}, before_window{}, after_time{};
         Host vis(options, "", [&](Visualizer &visualizer)
@@ -656,6 +689,7 @@ namespace Spacetime::Visualization::Default
                 after_time = VisualizerTests::pixel(image, x(8.0), y);
                 measured = true;
                 visualizer.quit(); }); });
+        vis.setRunInfo(RunInfo{-1.0, false, 2.0});
         vis.open();
         vis.beginPlayback(0.0, 10.0);
         vis.run();
@@ -758,10 +792,10 @@ namespace Spacetime::Visualization::Default
         for (bool online : {false, true})
         {
             VisualizerOptions options;
-            options.online = online;
             std::string text;
             Host vis(options, "", [&](Visualizer &visualizer)
                                  { text = diagnosticsText(visualizer); });
+            vis.setRunInfo(RunInfo{-1.0, online, -1.0});
             vis.open();
             vis.requestClose();
             vis.run();
@@ -777,17 +811,14 @@ namespace Spacetime::Visualization::Default
     HOST_TEST(EstimatorThreadStaysAboveTheGuiThread)
     {
         using Pose = gtsam::Pose3;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Priors::WNOA::Node<Pose>>>(1.0, 2);
-        auto prior = std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         Estimator estimator(Testing::estimatorOptions(0.35));
         estimator.addPrior(prior);
         auto sensor = std::make_shared<Sensors::PoseSensor<ValueType>>(prior);
         estimator.addSensor(sensor);
         for (int i = 0; i <= 20; i++)
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, 0.05 * i, Eigen::Matrix4d::Identity().eval(),
-                                                                            (Eigen::Matrix<double, 6, 6>::Identity() * 0.01).eval(),
-                                                                            Eigen::MatrixXi::Ones(6, 1).eval()));
+            sensor->addMeasurement(0.0, 0.05 * i, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 6, 6>::Identity() * 0.01, Eigen::MatrixXi::Ones(6, 1));
 
         Interface::SessionOptions session_options;
         session_options.start_time = 0.0;
@@ -799,8 +830,7 @@ namespace Spacetime::Visualization::Default
         session.setTickCallback([&](double)
                                 { estimator_priority = currentThreadPriority(); });
 
-        VisualizerOptions options;
-        options.online = true;
+        VisualizerOptions options; // the session makes it online (session_options.real_time)
         Host vis(options, "", [&](Visualizer &visualizer)
                  {
             visualizer.addTickCallback([&]()

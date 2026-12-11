@@ -19,8 +19,9 @@
 
 #include <spacetime/estimator/joint_models/JointBase.hpp>
 #include <spacetime/estimator/joint_models/JointFactors.hpp>
-#include <spacetime/estimator/prior_models/TwoSidedInterpolationFactor.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/TwoSidedInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 
 namespace Spacetime::Joints
@@ -38,10 +39,10 @@ namespace Spacetime::Joints
      * (plus JointOptions::velocity_sigma_floor). A zero (hard-constraint) covariance is not
      * supported.
      *
-     * @tparam PriorA Robot A's prior type (a Priors::GridPrior, e.g. WNOA::Prior<Pose3>).
+     * @tparam PriorA Robot A's prior type (a ContinuumRobots::GridPriorBase, e.g. WNOA::Prior<WNOA::Node<Pose3>>).
      * @tparam PriorB Robot B's prior type.
      */
-    template <typename PriorA, typename PriorB>
+    template <ContinuumRobots::Pose3GridPriorType PriorA, ContinuumRobots::Pose3GridPriorType PriorB>
     class Joint : public JointBase
     {
     public:
@@ -49,13 +50,9 @@ namespace Spacetime::Joints
         using InterpolatorB = typename PriorB::InterpolatorType;                             ///< Robot B's interpolator.
         using KeysA = typename InterpolatorA::InterpolatedKeys;                              ///< Placeholder keys of robot A's interpolated node.
         using KeysB = typename InterpolatorB::InterpolatedKeys;                              ///< Placeholder keys of robot B's interpolated node.
-        using StateA = Types::ContinuumRobotState<typename PriorA::NodeType>;                ///< Robot A's state.
-        using StateB = Types::ContinuumRobotState<typename PriorB::NodeType>;                ///< Robot B's state.
-        using FactorType = Priors::TwoSidedInterpolationFactor<InterpolatorA, InterpolatorB>; ///< Outer factor wrapping each residual.
-
-        static_assert(std::is_same_v<std::decay_t<decltype(std::declval<typename PriorA::ValuesType>().pose())>, gtsam::Pose3> &&
-                          std::is_same_v<std::decay_t<decltype(std::declval<typename PriorB::ValuesType>().pose())>, gtsam::Pose3>,
-                      "Joint requires both robots' poses to be gtsam::Pose3.");
+        using StateA = typename PriorA::StateType;                                           ///< Robot A's state.
+        using StateB = typename PriorB::StateType;                                           ///< Robot B's state.
+        using FactorType = ContinuumRobots::TwoSidedInterpolationFactor<InterpolatorA, InterpolatorB>; ///< Outer factor wrapping each residual.
 
         /// Whether both robots' nodes have a velocity, so the velocities are joined too.
         static constexpr bool joins_velocity = requires { KeysA::Velocity(); } && requires { KeysB::Velocity(); };
@@ -133,8 +130,8 @@ namespace Spacetime::Joints
         std::shared_ptr<PriorA> priorA() const { return m_prior_a; }
         /// The prior of robot B.
         std::shared_ptr<PriorB> priorB() const { return m_prior_b; }
-        std::shared_ptr<Types::StatefulModel<>> priorModelA() const override { return m_prior_a; }
-        std::shared_ptr<Types::StatefulModel<>> priorModelB() const override { return m_prior_b; }
+        std::shared_ptr<Types::StatefulBase> priorModelA() const override { return m_prior_a; }
+        std::shared_ptr<Types::StatefulBase> priorModelB() const override { return m_prior_b; }
         std::shared_ptr<const Types::State> stateA() const override { return m_state_a; }
         std::shared_ptr<const Types::State> stateB() const override { return m_state_b; }
         double arclengthA() const override { return m_s_a; }
@@ -164,15 +161,15 @@ namespace Spacetime::Joints
         }
 
         /// Side B's placeholders, moved to the 'r' character so they never collide with side A's.
-        static typename Priors::InterpolatedNode<InterpolatorB>::KeyMap sideBKeys()
+        static typename ContinuumRobots::InterpolatedNode<InterpolatorB>::KeyMap sideBKeys()
         {
-            typename Priors::InterpolatedNode<InterpolatorB>::KeyMap map;
+            typename ContinuumRobots::InterpolatedNode<InterpolatorB>::KeyMap map;
             for (const gtsam::Key key : KeysB::keys())
                 map[key] = gtsam::Symbol('r', gtsam::Symbol(key).index());
             return map;
         }
 
-        void addRigidFactors(const Priors::InterpolatedNode<InterpolatorA> &node_a, const Priors::InterpolatedNode<InterpolatorB> &node_b, Factors &factors) const
+        void addRigidFactors(const ContinuumRobots::InterpolatedNode<InterpolatorA> &node_a, const ContinuumRobots::InterpolatedNode<InterpolatorB> &node_b, Factors &factors) const
         {
             const gtsam::Key pose_a = node_a.innerKey(KeysA::Pose()), pose_b = node_b.innerKey(KeysB::Pose());
             factors.push_back(std::make_shared<FactorType>(
@@ -192,7 +189,7 @@ namespace Spacetime::Joints
             }
         }
 
-        void addSphericalFactors(const Priors::InterpolatedNode<InterpolatorA> &node_a, const Priors::InterpolatedNode<InterpolatorB> &node_b, Factors &factors) const
+        void addSphericalFactors(const ContinuumRobots::InterpolatedNode<InterpolatorA> &node_a, const ContinuumRobots::InterpolatedNode<InterpolatorB> &node_b, Factors &factors) const
         {
             const gtsam::Key pose_a = node_a.innerKey(KeysA::Pose()), pose_b = node_b.innerKey(KeysB::Pose());
             const Vector3 r = m_options.offset.translation();

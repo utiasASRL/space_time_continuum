@@ -7,8 +7,8 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/bias_models/Bias.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/PlotRendering.hpp>
 #include <spacetime/visualizer/default/objects/InfoWidget.hpp>
@@ -26,9 +26,9 @@ namespace Spacetime
     using VisualizerTests::hasInk;
     using VisualizerTests::renderOverlay;
 
-    static_assert(IsVisualizable<PlotWidget<Priors::WNOA::Node<gtsam::Pose3>>>);
-    static_assert(IsVisualizableWithToggle<PlotWidget<Priors::WNOA::Node<gtsam::Pose3>>>);
-    static_assert(IsVisualizable<PlotWidget<Priors::WNOV::Node<gtsam::Pose3>>>);
+    static_assert(IsVisualizable<PlotWidget<ContinuumRobots::WNOA::Node<gtsam::Pose3>>>);
+    static_assert(IsVisualizableWithToggle<PlotWidget<ContinuumRobots::WNOA::Node<gtsam::Pose3>>>);
+    static_assert(IsVisualizable<PlotWidget<ContinuumRobots::WNOV::Node<gtsam::Pose3>>>);
     static_assert(IsVisualizable<PlotWidget<Biases::BiasNode<gtsam::Vector3>>>);
 
     namespace
@@ -328,7 +328,7 @@ namespace Spacetime
         /// Two accelerometer biases sharing a key manager (as the IMUs of one estimator do), with rows at t = 0 and 0.1.
         struct TwoBiases
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::shared_ptr<Biases::BiasModel<gtsam::Vector3>> accelerometer0 = std::make_shared<Biases::BiasModel<gtsam::Vector3>>();
             std::shared_ptr<Biases::BiasModel<gtsam::Vector3>> accelerometer1 = std::make_shared<Biases::BiasModel<gtsam::Vector3>>();
             gtsam::Values values;
@@ -407,14 +407,48 @@ namespace Spacetime
         EXPECT_THROW(BiasPlotWidget(biases.states(), nullptr), std::invalid_argument);
     }
 
+    TEST(PlotWidgetStates, GroundTruthGoesWithItsStatesFirstGroup)
+    {
+        TwoBiases biases;
+        std::vector<std::pair<double, Eigen::VectorXd>> truth = {{0.0, Eigen::Vector3d(0, 0, 0)}, {0.1, Eigen::Vector3d(1, 2, 3)}};
+        auto states = biases.states();
+        states[1].ground_truth = truth;
+        BiasPlotWidget widget(states, fixedSnapshot(0.1, biases.values));
+        widget.ingest(0.1);
+        std::vector<const std::vector<std::pair<double, Eigen::VectorXd>> *> ground_truth;
+        const auto groups = widget.plotGroups(0.1, &ground_truth);
+        ASSERT_EQ(ground_truth.size(), groups.size());
+        EXPECT_EQ(ground_truth[0], nullptr); // accelerometer0 has none
+        ASSERT_NE(ground_truth[1], nullptr);
+        EXPECT_EQ(ground_truth[1]->size(), 2u);
+    }
+
+    TEST(PlotWidgetStates, GroundTruthIsDrawnUpToTheDisplayedTime)
+    {
+        const std::vector<std::pair<double, Eigen::VectorXd>> truth = {
+            {0.0, Eigen::Vector3d(0, 0, 0)}, {0.1, Eigen::Vector3d(1, 2, 3)}, {0.2, Eigen::Vector3d(2, 4, 6)}};
+        const GroundTruthPoints points = BiasPlotWidget::stateGroundTruth(truth, 0.1);
+        EXPECT_EQ(points.x, (std::vector<double>{0.0, 0.1}));
+        ASSERT_EQ(points.components.size(), 3u);
+        EXPECT_EQ(points.components[2], (std::vector<double>{0.0, 3.0}));
+    }
+
+    TEST(PlotWidgetStates, GroundTruthMustBeInTimeOrder)
+    {
+        TwoBiases biases;
+        auto states = biases.states();
+        states[0].ground_truth = {{0.1, Eigen::Vector3d::Zero()}, {0.0, Eigen::Vector3d::Zero()}};
+        EXPECT_THROW(BiasPlotWidget(states, fixedSnapshot(0.1, biases.values)), std::invalid_argument);
+    }
+
     TEST(PlotWidgetStates, RobotViewGroupsAreNotPrefixed)
     {
-        using Node = Priors::WNOA::Node<gtsam::Pose3>;
-        auto state = std::make_shared<Types::ContinuumRobotState<Node>>(1.0, 2);
-        Priors::WNOA::NodeValues<gtsam::Pose3> reference;
-        reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1, 0, 0).finished());
-        auto prior = std::make_shared<Priors::WNOA::Prior<gtsam::Pose3>>(state, reference);
-        KeyManager km;
+        using Node = ContinuumRobots::WNOA::Node<gtsam::Pose3>;
+        ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<gtsam::Pose3>>::Options options;
+        options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1, 0, 0).finished());
+        auto prior = std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<gtsam::Pose3>>>(1.0, 2, options);
+        auto state = prior->state();
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         prior->extendState(km, 0.0, gtsam::Values(), values);
 

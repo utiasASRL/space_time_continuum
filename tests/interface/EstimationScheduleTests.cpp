@@ -14,7 +14,7 @@ namespace Spacetime::Interface
         {
             EstimationSchedule schedule(start, end, period, /*real_time=*/false);
             std::vector<double> times;
-            for (double t = schedule.firstTime(); !schedule.isDone(t); t = schedule.next(t))
+            for (double t = schedule.firstTime(); !schedule.isDone(t); t = schedule.next(t, t))
                 times.push_back(t);
             return times;
         }
@@ -53,16 +53,16 @@ namespace Spacetime::Interface
     TEST(EstimationSchedule, OfflineIgnoresTheCurrentTime)
     {
         EstimationSchedule schedule(0.0, 1.0, 0.1, false);
-        EXPECT_DOUBLE_EQ(schedule.next(100.0), 0.1);
-        EXPECT_DOUBLE_EQ(schedule.next(-5.0), 0.2);
+        EXPECT_DOUBLE_EQ(schedule.next(100.0, 0.0), 0.1);
+        EXPECT_DOUBLE_EQ(schedule.next(-5.0, 0.1), 0.2);
     }
 
     // In real time, an estimate that finished early waits for the next boundary.
     TEST(EstimationSchedule, RealTimeWakesAtTheNextBoundary)
     {
         EstimationSchedule schedule(0.0, 10.0, 0.1, true);
-        EXPECT_DOUBLE_EQ(schedule.next(0.05), 0.1);
-        EXPECT_DOUBLE_EQ(schedule.next(0.12), 0.2);
+        EXPECT_DOUBLE_EQ(schedule.next(0.05, 0.0), 0.1);
+        EXPECT_DOUBLE_EQ(schedule.next(0.12, 0.1), 0.2);
         EXPECT_EQ(schedule.tick(), 2);
     }
 
@@ -71,16 +71,36 @@ namespace Spacetime::Interface
     TEST(EstimationSchedule, RealTimeOverrunDoesNotBurstToCatchUp)
     {
         EstimationSchedule schedule(0.0, 10.0, 0.1, true);
-        EXPECT_DOUBLE_EQ(schedule.next(0.05), 0.1);
-        EXPECT_DOUBLE_EQ(schedule.next(0.55), 0.55); // overran 0.2 .. 0.5: now
+        EXPECT_DOUBLE_EQ(schedule.next(0.05, 0.0), 0.1);
+        EXPECT_DOUBLE_EQ(schedule.next(0.55, 0.1), 0.55); // overran 0.2 .. 0.5: now
         EXPECT_EQ(schedule.tick(), 5);
-        EXPECT_DOUBLE_EQ(schedule.next(0.56), 0.6); // back on the schedule
+        EXPECT_DOUBLE_EQ(schedule.next(0.56, 0.55), 0.6); // back on the schedule
+    }
+
+    // An estimate that woke late, just before the next boundary, is not followed by another
+    // right away (node rows that close make the solve fail): the next waits kMinGap periods.
+    TEST(EstimationSchedule, RealTimeLateWakeBeforeABoundaryKeepsTheMinimumGap)
+    {
+        EstimationSchedule schedule(0.0, 10.0, 0.1, true);
+        EXPECT_DOUBLE_EQ(schedule.next(0.05, 0.0), 0.1);
+        EXPECT_DOUBLE_EQ(schedule.next(0.1995, 0.199), 0.249); // woke for 0.1 at 0.199: not at 0.2
+        EXPECT_DOUBLE_EQ(schedule.next(0.26, 0.249), 0.3);     // back on the schedule
+    }
+
+    // The same just past the boundary, which counts as an overrun: not at `now`.
+    TEST(EstimationSchedule, RealTimeLateWakePastABoundaryKeepsTheMinimumGap)
+    {
+        EstimationSchedule schedule(0.0, 10.0, 0.1, true);
+        EXPECT_DOUBLE_EQ(schedule.next(0.05, 0.0), 0.1);
+        EXPECT_DOUBLE_EQ(schedule.next(0.2005, 0.199), 0.249);
+        EXPECT_EQ(schedule.tick(), 2);
+        EXPECT_DOUBLE_EQ(schedule.next(0.26, 0.249), 0.3);
     }
 
     TEST(EstimationSchedule, RealTimeBoundariesAreRelativeToTheStart)
     {
         EstimationSchedule schedule(10.0, 20.0, 0.5, true);
-        EXPECT_DOUBLE_EQ(schedule.next(10.1), 10.5);
+        EXPECT_DOUBLE_EQ(schedule.next(10.1, 10.0), 10.5);
     }
 
     // A gap between estimates beyond the period (by more than 10%) means estimation is

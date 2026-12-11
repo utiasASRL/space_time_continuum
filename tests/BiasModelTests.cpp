@@ -36,7 +36,7 @@ namespace Spacetime
         }
 
         /// Extends `model` at `time`, merging the new values into `values`, and returns its factors.
-        Types::Model::Factors extend(Types::Model &model, KeyManager &km, double time, gtsam::Values &values)
+        Types::Model::Factors extend(Types::Model &model, Spacetime::Types::KeyManager &km, double time, gtsam::Values &values)
         {
             gtsam::Values new_values;
             auto factors = model.extendState(km, time, values, new_values);
@@ -55,9 +55,9 @@ namespace Spacetime
         }
 
         /// A sensor measuring a bias directly, at its placeholder key (snapped to the nearest bias node).
-        struct DirectBiasSensor : public Types::SensorBase
+        struct DirectBiasSensor : public Sensors::SensorBase
         {
-            using Types::SensorBase::SensorBase;
+            using Sensors::SensorBase::SensorBase;
             gtsam::NoiseModelFactor::shared_ptr getFactor(const pMeasurementType measurement) const override
             {
                 return std::make_shared<gtsam::PriorFactor<Vector3>>(Keys3::Bias(), Vector3(measurement->value),
@@ -69,7 +69,7 @@ namespace Spacetime
     TEST(BiasModel, ExtendStateAddsOneNodePerNewTime)
     {
         auto model = std::make_shared<Model3>(options3());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(*model, km, 0.0, values);
         extend(*model, km, 0.1, values);
@@ -89,7 +89,7 @@ namespace Spacetime
     {
         const auto options = options3();
         auto model = std::make_shared<Model3>(options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
 
         const auto first = extend(*model, km, 0.0, values);
@@ -113,7 +113,7 @@ namespace Spacetime
     TEST(BiasModel, InitialGuessCarriesTheCurrentEstimateForward)
     {
         auto model = std::make_shared<Model3>(options3());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(*model, km, 0.0, values);
         const gtsam::Key first = model->state()->estimation_nodes.front()->biasKey();
@@ -128,7 +128,7 @@ namespace Spacetime
     TEST(BiasModel, BracketAndWeights)
     {
         auto model = std::make_shared<Model3>(options3());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         for (double t : {0.0, 0.1, 0.3})
             extend(*model, km, t, values);
@@ -200,7 +200,7 @@ namespace Spacetime
     {
         const auto options = options3();
         auto model = std::make_shared<Model3>(options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(*model, km, 0.0, values);
         extend(*model, km, 0.2, values);
@@ -227,7 +227,7 @@ namespace Spacetime
     TEST(BiasModel, DefaultOuterFactorSnapsToTheNearestNode)
     {
         auto model = std::make_shared<Model3>(options3());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         extend(*model, km, 0.0, values);
         extend(*model, km, 0.1, values);
@@ -242,7 +242,7 @@ namespace Spacetime
     TEST(BiasModel, CovarianceGroupsAreOnePerLiveNode)
     {
         auto model = std::make_shared<Model3>(options3());
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         for (double t : {0.0, 0.1, 0.2})
             extend(*model, km, t, values);
@@ -262,7 +262,7 @@ namespace Spacetime
         Biases::BiasOptions<Pose> options;
         options.initial = Pose(gtsam::Rot3::Rz(0.1), gtsam::Point3(0.0, 0.1, 0.0));
         auto model = std::make_shared<Biases::BiasModel<Pose>>(options);
-        KeyManager km;
+        Spacetime::Types::KeyManager km;
         gtsam::Values values;
         ASSERT_EQ(extend(*model, km, 0.0, values).size(), 1u);
         const auto walk = extend(*model, km, 0.1, values);
@@ -286,7 +286,7 @@ namespace Spacetime
 
         const Vector3 bias(0.2, -0.1, 0.05);
         for (int k = 0; k <= 10; k++)
-            sensor->addMeasurement(std::make_shared<Types::MeasurementBase>(0.0, 0.1 * k, bias, 1e-4 * Eigen::Matrix3d::Identity()));
+            sensor->addMeasurement(0.0, 0.1 * k, bias, 1e-4 * Eigen::Matrix3d::Identity());
         for (int k = 0; k <= 10; k++)
             estimator.estimate(0.1 * k);
 

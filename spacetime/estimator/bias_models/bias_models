@@ -11,5 +11,6 @@
 #define SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_BIAS_MODELS
 
 #include <spacetime/estimator/bias_models/Bias.hpp>
+#include <spacetime/estimator/bias_models/ConstantBias.hpp>
 
 #endif // SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_BIAS_MODELS

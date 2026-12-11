@@ -29,23 +29,23 @@
 #include <json/value.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/utilities/WindowHistory.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
-#include <spacetime/estimator/sensor_models/FBGSensor.hpp>
+#include <spacetime/estimator/sensor_models/StrainSensor.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 
 namespace Spacetime::Utilities
@@ -72,7 +72,7 @@ namespace Spacetime::Utilities
          */
         bool loadConfig(std::string filename)
         {
-            // info() << "Loading configuration file: " << filename;
+            // internal::info() << "Loading configuration file: " << filename;
             std::cout << "Loading configuration file: " << filename << std::endl;
             std::ifstream config_file(filename, std::ifstream::binary);
             Json::CharReaderBuilder builder;
@@ -82,15 +82,15 @@ namespace Spacetime::Utilities
 
             if (!parseFromStream(builder, config_file, &_root, &errs))
             {
-                // error() << errs;
+                // internal::error() << errs;
                 std::cerr << errs << std::endl;
                 return false;
             }
             addConfig(_root);
             // root.append(_root); // TODO: This merging logic is wrong
-            // error() << "THIS MERGING LOGIC IS BROKEN!!!";
+            // internal::error() << "THIS MERGING LOGIC IS BROKEN!!!";
             // return false;
-            info() << "Configuration file added: " << filename;
+            internal::info() << "Configuration file added: " << filename;
             std::cout << "Configuration file added: " << filename << std::endl;
             return true;
         }
@@ -134,12 +134,12 @@ namespace Spacetime::Utilities
         {
             EstimatorOptions options;
             if (root.isMember("smootherLag") || root.isMember("lm_params"))
-                warning() << "Top-level \"smootherLag\"/\"lm_params\" are no longer read; move them into the \"estimator\" section.";
+                internal::warning() << "Top-level \"smootherLag\"/\"lm_params\" are no longer read; move them into the \"estimator\" section.";
 
             Json::Value estimator_root;
             if (!safeRead(root, "estimator", estimator_root))
             {
-                warning() << "Estimator options (estimator) not found in config. Using default values.";
+                internal::warning() << "Estimator options (estimator) not found in config. Using default values.";
                 return options;
             }
             safeRead(estimator_root, "smootherLag", options.smootherLag);
@@ -185,22 +185,22 @@ namespace Spacetime::Utilities
         /**
          * @brief Read which prior model to use, "prior.type": "wnoa", "wnov" or
          *        "wnoa_quasi_static". Each model's parameters live in its own
-         *        "prior.<type>" subsection (see loadWNOAPrior and loadWNOVPrior), except
+         *        "prior.<type>" subsection (see loadWNOAPriorOptions and loadWNOVPriorOptions), except
          *        the quasi-static prior's, which are read from "prior.wnoa" (see
-         *        loadWNOAQuasiStaticPrior), so models are swapped by editing the type alone.
+         *        loadWNOAQuasiStaticPriorOptions), so models are swapped by editing the type alone.
          * @return "wnoa" if the section or its type is missing (with a warning).
          * @throws std::invalid_argument on an unknown type.
          */
         std::string loadPriorType() const
         {
             if (root.isMember("WNOA"))
-                warning() << "The top-level \"WNOA\" section is no longer read; move it into \"prior.wnoa\" (with \"time_period\" in \"prior\").";
+                internal::warning() << "The top-level \"WNOA\" section is no longer read; move it into \"prior.wnoa\" (with \"time_period\" in \"prior\").";
 
             std::string type = "wnoa";
             Json::Value prior_root;
             if (!safeRead(root, "prior", prior_root) || !safeRead(prior_root, "type", type))
             {
-                warning() << "Prior type (prior.type) not found in config. Defaulting to \"wnoa\".";
+                internal::warning() << "Prior type (prior.type) not found in config. Defaulting to \"wnoa\".";
                 return "wnoa";
             }
             if (type != "wnoa" && type != "wnov" && type != "wnoa_quasi_static")
@@ -209,109 +209,78 @@ namespace Spacetime::Utilities
         }
 
         /**
-         * @brief Read the WNOA prior from "prior": "time_period", and from "prior.wnoa",
-         *        "weights" (diagonals "Q0" (18: [pose, epsilon, varpi]) and "Q1".."Q4" (6 each;
-         *        "Q4" defaults to "Q3"), all scaled by an optional "prior_factor") and
-         *        "initial_condition" ("T0", a row-major 4x4 T_ib, "epsilon0" and "varpi0").
-         *        Vectors are in GTSAM [rotational, translational] order. A missing section or
-         *        entry keeps the value passed in (a missing Q4 takes Q3's), so pass initialized
-         *        defaults.
-         * @throws std::invalid_argument for an entry of the wrong length (see loadArrayData).
+         * @brief Read the node spacing in time, "prior.time_period" [s].
+         * @return `fallback` if it is missing.
          */
-        template <typename Pose>
-        void loadWNOAPrior(Spacetime::Priors::WNOA::NodeValues<Pose> &base_start_point, double &time_period, Spacetime::Priors::WNOA::Prior<Pose>::Matrix3N &Q0, Spacetime::Priors::WNOA::Prior<Pose>::MatrixN &Q1, Spacetime::Priors::WNOA::Prior<Pose>::MatrixN &Q2, Spacetime::Priors::WNOA::Prior<Pose>::MatrixN &Q3, Spacetime::Priors::WNOA::Prior<Pose>::MatrixN &Q4) const
+        double loadPriorTimePeriod(double fallback) const
         {
+            double time_period = fallback;
             Json::Value prior_root;
             if (!safeRead(root, "prior", prior_root))
-                return;
+                return time_period;
             safeRead(prior_root, "time_period", time_period);
-
-            Json::Value wnoa_root;
-            if (readPriorSubsection("wnoa", wnoa_root))
-            {
-                Json::Value weights_root;
-                if (safeRead(wnoa_root, "weights", weights_root))
-                {
-                    // Prior noise
-                    double prior_factor = 1.0;
-                    safeRead(weights_root, "prior_factor", prior_factor);
-
-                    // A missing weight keeps the value passed in (Q4: Q3's); the locals start
-                    // there, so loadArrayData's warning reports the value actually kept.
-                    Eigen::Matrix<double, 6, 1> diagonal = Q1.diagonal();
-                    if (loadArrayData(weights_root, "Q1", diagonal))
-                        Q1 = prior_factor * diagonal.asDiagonal();
-                    diagonal = Q2.diagonal();
-                    if (loadArrayData(weights_root, "Q2", diagonal))
-                        Q2 = prior_factor * diagonal.asDiagonal();
-                    diagonal = Q3.diagonal();
-                    if (loadArrayData(weights_root, "Q3", diagonal))
-                        Q3 = prior_factor * diagonal.asDiagonal();
-                    if (weights_root.isMember("Q4"))
-                    {
-                        loadArrayData(weights_root, "Q4", diagonal);
-                        Q4 = prior_factor * diagonal.asDiagonal();
-                    }
-                    else
-                    {
-                        info() << "Q4 not found in config. Defaulting to Q3 values.";
-                        Q4 = Q3;
-                    }
-
-                    Eigen::Matrix<double, 18, 1> diagonal0 = Q0.diagonal();
-                    if (loadArrayData(weights_root, "Q0", diagonal0))
-                        Q0 = prior_factor * diagonal0.asDiagonal();
-                }
-
-                Json::Value initial_condition_root;
-                if (safeRead(wnoa_root, "initial_condition", initial_condition_root))
-                {
-                    // Load initial condition values
-                    // A missing entry keeps base_start_point's.
-                    Eigen::Matrix<double, 4, 4> T0 = base_start_point.pose().matrix();
-                    Eigen::Matrix<double, 6, 1> epsilon0 = base_start_point.epsilon(), varpi0 = base_start_point.varpi();
-                    if (loadMatrix4Data(initial_condition_root, "T0", T0))
-                        base_start_point.pose(Pose(T0));
-                    if (loadArrayData(initial_condition_root, "epsilon0", epsilon0))
-                        base_start_point.epsilon(epsilon0);
-                    if (loadArrayData(initial_condition_root, "varpi0", varpi0))
-                        base_start_point.varpi(varpi0);
-                }
-
-                if (wnoa_root.isMember("time_period"))
-                    warning() << "prior.wnoa.time_period is not read; set prior.time_period instead.";
-            }
+            for (const char *type : {"wnoa", "wnov"})
+                if (prior_root.isMember(type) && prior_root[type].isObject() && prior_root[type].isMember("time_period"))
+                    internal::warning() << "prior." << type << ".time_period is not read; set prior.time_period instead.";
+            return time_period;
         }
 
         /**
-         * @brief Read the WNOA prior's options from the "prior.wnoa" section: "factor_type"
-         *        ("wnoa", "legacy" or "experimental"), "fixed_noise_model", "cache_noise_model" and "remove_unary".
-         *        Missing entries keep PriorOptions' defaults.
-         * @throws std::invalid_argument on an unknown factor_type.
+         * @brief Read the WNOA prior's options (see ContinuumRobots::WNOA::PriorOptions) from
+         *        "prior.wnoa":
+         *         - "weights": diagonals "Q0" (18: [pose, epsilon, varpi]) and "Q1".."Q4" (6
+         *           each; a missing "Q4" takes the config's "Q3", if it gives one), all scaled by an optional "prior_factor";
+         *         - "initial_condition": the base_start_point's "T0" (a row-major 4x4 T_ib),
+         *           "epsilon0" and "varpi0";
+         *         - "overrides": per-arclength covariance overrides of "Q1".."Q4", each an
+         *           array of entries {"arclength": s, "diagonal": [...]} (a replacement,
+         *           scaled by the weights' prior_factor like the nominal weights) and/or
+         *           {"arclength": s, "scale": k} (a factor on the value resolved so far),
+         *           applied in order. Q1 and Q3 are keyed by a node's arclength, Q2 and Q4 by
+         *           a segment's lower node; -1 is the tip (last segment);
+         *         - "factor_type" ("wnoa", "legacy" or "experimental"), "fixed_noise_model",
+         *           "cache_noise_model" and "remove_unary".
+         *        Vectors are in GTSAM [rotational, translational] order. A missing section or
+         *        entry keeps PriorOptions' default (the tuned covariances for a weight).
+         * @throws std::invalid_argument for an entry of the wrong length (see loadArrayData),
+         *         a malformed override or an unknown factor_type.
          */
-        Spacetime::Priors::WNOA::PriorOptions loadWNOAPriorOptions() const
+        template <typename Pose = gtsam::Pose3>
+        Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose> loadWNOAPriorOptions() const
         {
-            Spacetime::Priors::WNOA::PriorOptions options;
+            Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose> options;
             Json::Value wnoa_root;
             if (!readPriorSubsection("wnoa", wnoa_root))
                 return options;
+            readWNOAWeights<Pose>(wnoa_root, options.base_start_point, options.Q0, options.Q1, options.Q2, options.Q3, options.Q4);
+
+            Json::Value overrides_root;
+            if (readPriorOverrides("wnoa", overrides_root))
+            {
+                const double prior_factor = readPriorFactor("wnoa");
+                loadCovarianceOverride(overrides_root, "Q1", "prior.wnoa.overrides", prior_factor, options.overrides.Q1);
+                loadCovarianceOverride(overrides_root, "Q2", "prior.wnoa.overrides", prior_factor, options.overrides.Q2);
+                loadCovarianceOverride(overrides_root, "Q3", "prior.wnoa.overrides", prior_factor, options.overrides.Q3);
+                loadCovarianceOverride(overrides_root, "Q4", "prior.wnoa.overrides", prior_factor, options.overrides.Q4);
+                warnUnknownOverrides(overrides_root, "prior.wnoa.overrides", {"Q1", "Q2", "Q3", "Q4"});
+            }
 
             std::string factor_type;
             if (safeRead(wnoa_root, "factor_type", factor_type))
             {
                 if (factor_type == "wnoa")
-                    options.factor_type = Spacetime::Priors::WNOA::FactorType::WNOA;
+                    options.factor_type = Spacetime::ContinuumRobots::WNOA::FactorType::WNOA;
                 else if (factor_type == "legacy")
-                    options.factor_type = Spacetime::Priors::WNOA::FactorType::Legacy;
+                    options.factor_type = Spacetime::ContinuumRobots::WNOA::FactorType::Legacy;
                 else if (factor_type == "experimental")
-                    options.factor_type = Spacetime::Priors::WNOA::FactorType::Experimental;
+                    options.factor_type = Spacetime::ContinuumRobots::WNOA::FactorType::Experimental;
                 else if (factor_type == "paper")
                     throw std::invalid_argument("prior.wnoa.factor_type \"paper\" has been renamed to \"wnoa\" (the old \"wnoa\" factors are now \"experimental\").");
                 else
                     throw std::invalid_argument("prior.wnoa.factor_type must be \"wnoa\", \"legacy\" or \"experimental\", got \"" + factor_type + "\".");
             }
             if (wnoa_root.isMember("lock_first_pose"))
-                warning() << "prior.wnoa.lock_first_pose is not read; use demo_data.locks instead.";
+                internal::warning() << "prior.wnoa.lock_first_pose is not read; use demo_data.locks instead.";
             safeRead(wnoa_root, "fixed_noise_model", options.fixed_noise_model);
             safeRead(wnoa_root, "cache_noise_model", options.cache_noise_model);
             safeRead(wnoa_root, "remove_unary", options.remove_unary);
@@ -319,68 +288,68 @@ namespace Spacetime::Utilities
         }
 
         /**
-         * @brief Read the quasi-static prior: the arclength part of the WNOA prior's section
-         *        (see loadWNOAPrior), so that one config gives both priors the same spatial
-         *        noise -- "prior.time_period", the pose and strain blocks of
-         *        "prior.wnoa.weights.Q0", "Q2", and "T0" and "epsilon0" of
-         *        "prior.wnoa.initial_condition". A missing section keeps the values passed in.
+         * @brief Read the quasi-static prior's options (see ContinuumRobots::WNOAQuasiStatic::PriorOptions)
+         *        from the arclength part of the WNOA prior's section (see
+         *        loadWNOAPriorOptions), so that one config gives both priors the same spatial
+         *        noise: the pose and strain blocks of "prior.wnoa.weights.Q0", "Q2", "T0" and
+         *        "epsilon0" of "prior.wnoa.initial_condition", the "Q2" overrides (those of
+         *        Q1, Q3 and Q4 do not apply and are ignored), "fixed_noise_model" and
+         *        "cache_noise_model". Missing entries keep PriorOptions' defaults.
+         * @throws std::invalid_argument for an entry of the wrong length or a malformed override.
          */
-        template <typename Pose>
-        void loadWNOAQuasiStaticPrior(Spacetime::Priors::WNOAQuasiStatic::NodeValues<Pose> &base_start_point, double &time_period, typename Spacetime::Priors::WNOAQuasiStatic::Prior<Pose>::Matrix2N &Q0, typename Spacetime::Priors::WNOAQuasiStatic::Prior<Pose>::MatrixN &Q2) const
+        template <typename Pose = gtsam::Pose3>
+        Spacetime::ContinuumRobots::WNOAQuasiStatic::PriorOptions<Pose> loadWNOAQuasiStaticPriorOptions() const
         {
-            using WNOAPrior = Spacetime::Priors::WNOA::Prior<Pose>;
-            Spacetime::Priors::WNOA::NodeValues<Pose> wnoa_start_point;
-            wnoa_start_point.pose(base_start_point.pose());
-            wnoa_start_point.epsilon(base_start_point.epsilon());
-            typename WNOAPrior::Matrix3N wnoa_Q0 = WNOAPrior::Matrix3N::Identity();
-            wnoa_Q0.template topLeftCorner<2 * WNOAPrior::dim, 2 * WNOAPrior::dim>() = Q0;
-            typename WNOAPrior::MatrixN unused_Q1, unused_Q3, unused_Q4;
-            loadWNOAPrior<Pose>(wnoa_start_point, time_period, wnoa_Q0, unused_Q1, Q2, unused_Q3, unused_Q4);
-
-            base_start_point = Spacetime::Priors::WNOAQuasiStatic::NodeValues<Pose>(wnoa_start_point.pose(), wnoa_start_point.epsilon());
-            Q0 = wnoa_Q0.template topLeftCorner<2 * WNOAPrior::dim, 2 * WNOAPrior::dim>();
-        }
-
-        /**
-         * @brief Read the quasi-static prior's options from the "prior.wnoa" section:
-         *        "fixed_noise_model" and "cache_noise_model" (see loadWNOAPriorOptions).
-         *        Missing entries keep PriorOptions' defaults.
-         */
-        Spacetime::Priors::WNOAQuasiStatic::PriorOptions loadWNOAQuasiStaticPriorOptions() const
-        {
-            Spacetime::Priors::WNOAQuasiStatic::PriorOptions options;
+            using WNOAOptions = Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>;
+            constexpr int dim = WNOAOptions::dim;
+            Spacetime::ContinuumRobots::WNOAQuasiStatic::PriorOptions<Pose> options;
             Json::Value wnoa_root;
-            if (readPriorSubsection("wnoa", wnoa_root))
-            {
-                safeRead(wnoa_root, "fixed_noise_model", options.fixed_noise_model);
-                safeRead(wnoa_root, "cache_noise_model", options.cache_noise_model);
-            }
+            if (!readPriorSubsection("wnoa", wnoa_root))
+                return options;
+
+            Spacetime::ContinuumRobots::WNOA::NodeValues<Pose> wnoa_start_point;
+            wnoa_start_point.pose(options.base_start_point.pose());
+            wnoa_start_point.epsilon(options.base_start_point.epsilon());
+            typename WNOAOptions::Matrix3N wnoa_Q0 = WNOAOptions::Matrix3N::Identity();
+            wnoa_Q0.template topLeftCorner<2 * dim, 2 * dim>() = options.Q0;
+            typename WNOAOptions::MatrixN unused_Q1, unused_Q3, unused_Q4;
+            unused_Q1.setIdentity(), unused_Q3.setIdentity(), unused_Q4.setIdentity();
+            readWNOAWeights<Pose>(wnoa_root, wnoa_start_point, wnoa_Q0, unused_Q1, options.Q2, unused_Q3, unused_Q4);
+            options.base_start_point = Spacetime::ContinuumRobots::WNOAQuasiStatic::NodeValues<Pose>(wnoa_start_point.pose(), wnoa_start_point.epsilon());
+            options.Q0 = wnoa_Q0.template topLeftCorner<2 * dim, 2 * dim>();
+
+            Json::Value overrides_root;
+            if (readPriorOverrides("wnoa", overrides_root))
+                loadCovarianceOverride(overrides_root, "Q2", "prior.wnoa.overrides", readPriorFactor("wnoa"), options.overrides.Q2);
+
+            safeRead(wnoa_root, "fixed_noise_model", options.fixed_noise_model);
+            safeRead(wnoa_root, "cache_noise_model", options.cache_noise_model);
             return options;
         }
 
         /**
-         * @brief Read the WNOV prior from "prior": "time_period", and from "prior.wnov",
-         *        "weights" ("Q0", "Q1", "Q2", each the diagonal of a covariance / PSD in GTSAM
-         *        [rotational, translational] order, all scaled by an optional
-         *        "prior_factor") and "initial_condition" ("T0", a row-major 4x4 T_ib, and
-         *        "epsilon0", the nominal strain). Missing entries keep the values passed in.
-         * @throws std::invalid_argument if an entry has the wrong number of values.
+         * @brief Read the WNOV prior's options (see ContinuumRobots::WNOV::PriorOptions) from
+         *        "prior.wnov":
+         *         - "weights": "Q0", "Q1", "Q2", each the diagonal of a covariance / PSD,
+         *           all scaled by an optional "prior_factor";
+         *         - "initial_condition": "T0" (a row-major 4x4 T_ib) and "epsilon0" (the
+         *           nominal strain);
+         *         - "overrides": in the format of loadWNOAPriorOptions', "Q1" (arclength
+         *           axis, keyed by a segment's lower node) and "Q2" (time axis, keyed by a node);
+         *         - "fixed_noise_model", "cache_noise_model" and "remove_unary".
+         *        Vectors are in GTSAM [rotational, translational] order. Missing entries keep
+         *        PriorOptions' defaults.
+         * @throws std::invalid_argument if an entry has the wrong number of values, or for a
+         *         malformed override.
          */
-        template <typename Pose>
-        void loadWNOVPrior(Pose &T0, typename gtsam::traits<Pose>::TangentVector &epsilon0, double &time_period,
-                           typename Spacetime::Priors::WNOV::Prior<Pose>::MatrixN &Q0,
-                           typename Spacetime::Priors::WNOV::Prior<Pose>::MatrixN &Q1,
-                           typename Spacetime::Priors::WNOV::Prior<Pose>::MatrixN &Q2) const
+        template <typename Pose = gtsam::Pose3>
+        Spacetime::ContinuumRobots::WNOV::PriorOptions<Pose> loadWNOVPriorOptions() const
         {
             using TangentVector = typename gtsam::traits<Pose>::TangentVector;
-            Json::Value prior_root;
-            if (!safeRead(root, "prior", prior_root))
-                return;
-            safeRead(prior_root, "time_period", time_period);
-
+            Spacetime::ContinuumRobots::WNOV::PriorOptions<Pose> options;
             Json::Value wnov_root;
             if (!readPriorSubsection("wnov", wnov_root))
-                return;
+                return options;
 
             Json::Value weights_root;
             if (safeRead(wnov_root, "weights", weights_root))
@@ -389,11 +358,11 @@ namespace Spacetime::Utilities
                 safeRead(weights_root, "prior_factor", prior_factor);
                 TangentVector diagonal;
                 if (loadSizedArray(weights_root, "Q0", "prior.wnov.weights", diagonal))
-                    Q0 = prior_factor * diagonal.asDiagonal();
+                    options.Q0 = prior_factor * diagonal.asDiagonal();
                 if (loadSizedArray(weights_root, "Q1", "prior.wnov.weights", diagonal))
-                    Q1 = prior_factor * diagonal.asDiagonal();
+                    options.Q1 = prior_factor * diagonal.asDiagonal();
                 if (loadSizedArray(weights_root, "Q2", "prior.wnov.weights", diagonal))
-                    Q2 = prior_factor * diagonal.asDiagonal();
+                    options.Q2 = prior_factor * diagonal.asDiagonal();
             }
 
             Json::Value initial_condition_root;
@@ -401,97 +370,28 @@ namespace Spacetime::Utilities
             {
                 Eigen::Matrix<double, 16, 1> T0_row_major;
                 if (loadSizedArray(initial_condition_root, "T0", "prior.wnov.initial_condition", T0_row_major))
-                    T0 = Pose(Eigen::Map<const Eigen::Matrix<double, 4, 4, Eigen::RowMajor>>(T0_row_major.data()).eval());
-                loadSizedArray(initial_condition_root, "epsilon0", "prior.wnov.initial_condition", epsilon0);
+                    options.T0 = Pose(Eigen::Map<const Eigen::Matrix<double, 4, 4, Eigen::RowMajor>>(T0_row_major.data()).eval());
+                loadSizedArray(initial_condition_root, "epsilon0", "prior.wnov.initial_condition", options.epsilon0);
             }
-        }
 
-        /**
-         * @brief Read the WNOA prior's per-arclength covariance overrides (see
-         *        Priors::WNOA::CovarianceOverrides) from "prior.wnoa.overrides": for each of
-         *        "Q1".."Q4", an array of entries {"arclength": s, "diagonal": [...]} (a
-         *        replacement, scaled by "prior.wnoa.weights.prior_factor" like the nominal
-         *        weights) and/or {"arclength": s, "scale": k} (a factor on the value
-         *        resolved so far), applied in order. Q1 and Q3 are keyed by a node's
-         *        arclength, Q2 and Q4 by a segment's lower node; -1 is the tip (last segment).
-         * @return No overrides if the section is absent.
-         * @throws std::invalid_argument for a malformed entry.
-         */
-        template <typename Pose>
-        Spacetime::Priors::WNOA::CovarianceOverrides<Pose> loadWNOACovarianceOverrides() const
-        {
-            Spacetime::Priors::WNOA::CovarianceOverrides<Pose> overrides;
             Json::Value overrides_root;
-            if (!readPriorOverrides("wnoa", overrides_root))
-                return overrides;
-            const double prior_factor = readPriorFactor("wnoa");
-            loadCovarianceOverride(overrides_root, "Q1", "prior.wnoa.overrides", prior_factor, overrides.Q1);
-            loadCovarianceOverride(overrides_root, "Q2", "prior.wnoa.overrides", prior_factor, overrides.Q2);
-            loadCovarianceOverride(overrides_root, "Q3", "prior.wnoa.overrides", prior_factor, overrides.Q3);
-            loadCovarianceOverride(overrides_root, "Q4", "prior.wnoa.overrides", prior_factor, overrides.Q4);
-            warnUnknownOverrides(overrides_root, "prior.wnoa.overrides", {"Q1", "Q2", "Q3", "Q4"});
-            return overrides;
-        }
-
-        /**
-         * @brief Read the quasi-static prior's Q2 overrides from "prior.wnoa.overrides.Q2"
-         *        (see loadWNOACovarianceOverrides), as loadWNOAQuasiStaticPrior shares the
-         *        WNOA section. Overrides of Q1, Q3 and Q4 do not apply to it and are ignored.
-         */
-        template <typename Pose>
-        Spacetime::Priors::WNOAQuasiStatic::CovarianceOverrides<Pose> loadWNOAQuasiStaticCovarianceOverrides() const
-        {
-            Spacetime::Priors::WNOAQuasiStatic::CovarianceOverrides<Pose> overrides;
-            Json::Value overrides_root;
-            if (!readPriorOverrides("wnoa", overrides_root))
-                return overrides;
-            loadCovarianceOverride(overrides_root, "Q2", "prior.wnoa.overrides", readPriorFactor("wnoa"), overrides.Q2);
-            return overrides;
-        }
-
-        /**
-         * @brief Read the WNOV prior's per-arclength covariance overrides (see
-         *        Priors::WNOV::CovarianceOverrides) from "prior.wnov.overrides", in the
-         *        format of loadWNOACovarianceOverrides: "Q1" (arclength axis, keyed by a
-         *        segment's lower node) and "Q2" (time axis, keyed by a node).
-         * @return No overrides if the section is absent.
-         * @throws std::invalid_argument for a malformed entry.
-         */
-        template <typename Pose>
-        Spacetime::Priors::WNOV::CovarianceOverrides<Pose> loadWNOVCovarianceOverrides() const
-        {
-            Spacetime::Priors::WNOV::CovarianceOverrides<Pose> overrides;
-            Json::Value overrides_root;
-            if (!readPriorOverrides("wnov", overrides_root))
-                return overrides;
-            const double prior_factor = readPriorFactor("wnov");
-            loadCovarianceOverride(overrides_root, "Q1", "prior.wnov.overrides", prior_factor, overrides.Q1);
-            loadCovarianceOverride(overrides_root, "Q2", "prior.wnov.overrides", prior_factor, overrides.Q2);
-            warnUnknownOverrides(overrides_root, "prior.wnov.overrides", {"Q1", "Q2"});
-            return overrides;
-        }
-
-        /**
-         * @brief Read the WNOV prior's options from the "prior.wnov" section:
-         *        "fixed_noise_model", "cache_noise_model" and "remove_unary". Missing entries keep
-         *        PriorOptions' defaults.
-         */
-        Spacetime::Priors::WNOV::PriorOptions loadWNOVPriorOptions() const
-        {
-            Spacetime::Priors::WNOV::PriorOptions options;
-            Json::Value wnov_root;
-            if (readPriorSubsection("wnov", wnov_root))
+            if (readPriorOverrides("wnov", overrides_root))
             {
-                safeRead(wnov_root, "fixed_noise_model", options.fixed_noise_model);
-                safeRead(wnov_root, "cache_noise_model", options.cache_noise_model);
-                safeRead(wnov_root, "remove_unary", options.remove_unary);
+                const double prior_factor = readPriorFactor("wnov");
+                loadCovarianceOverride(overrides_root, "Q1", "prior.wnov.overrides", prior_factor, options.overrides.Q1);
+                loadCovarianceOverride(overrides_root, "Q2", "prior.wnov.overrides", prior_factor, options.overrides.Q2);
+                warnUnknownOverrides(overrides_root, "prior.wnov.overrides", {"Q1", "Q2"});
             }
+
+            safeRead(wnov_root, "fixed_noise_model", options.fixed_noise_model);
+            safeRead(wnov_root, "cache_noise_model", options.cache_noise_model);
+            safeRead(wnov_root, "remove_unary", options.remove_unary);
             return options;
         }
 
         /**
          * @brief Apply the locks listed in "demo_data.locks" to `state` (see
-         *        Types::ContinuumRobotState::lock). Each entry is
+         *        ContinuumRobots::ContinuumRobotState::lock). Each entry is
          *        {"type": "pose" | "strain" | "velocity", "s": arclength (-1: tip),
          *         "t": time (optional; omitted: every time), "value": ...}, where the value
          *        of a pose is a row-major 4x4 T_ib (16 numbers) and that of a strain or
@@ -500,7 +400,7 @@ namespace Spacetime::Utilities
          *         type does not have (e.g. a strain lock under the pose-only WNOV prior).
          */
         template <typename NodeT>
-        void loadLocks(Spacetime::Types::ContinuumRobotState<NodeT> &state) const
+        void loadLocks(Spacetime::ContinuumRobots::ContinuumRobotState<NodeT> &state) const
         {
             using Pose = typename NodeT::ValuesType::PoseType;
             Json::Value demo_data_root;
@@ -559,7 +459,7 @@ namespace Spacetime::Utilities
          * @brief Read just the robot topology metadata (length, node count) needed
          *        to construct a robot/prior, independently of loading the sensor
          *        measurement files themselves. Sensors are now bound to their prior
-         *        model at construction (see Types::SensorBase), so callers must
+         *        model at construction (see Sensors::SensorBase), so callers must
          *        build the robot and prior from this metadata BEFORE calling
          *        loadDemoData to construct the sensor objects.
          */
@@ -590,17 +490,17 @@ namespace Spacetime::Utilities
          *        [3], "random_walk_sigma" [3]} (standard deviations, squared into the
          *        covariance and PSD).
          * @throws std::invalid_argument if an "accelerometer" or "R_accelerometer" array has the wrong length.
-         * @tparam PriorT The prior the sensors are bound to (e.g. Priors::WNOA::Prior<gtsam::Pose3>).
+         * @tparam PriorT The prior the sensors are bound to (e.g. ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<gtsam::Pose3>>).
          * @param sensors Receives the measurement sensors (appended to).
          * @param gt Receives the sensors whose file is flagged as ground truth (appended to).
-         * @param prior_model The prior every sensor resolves its state through (see Types::SensorBase).
+         * @param prior_model The prior every sensor resolves its state through (see Sensors::SensorBase).
          *        Build it, and its robot, from loadDemoMetadata first.
          */
         template <typename PriorT>
             requires requires { typename PriorT::ValuesType; }
         void loadDemoData(
-            std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> &sensors,
-            std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> &gt,
+            std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>> &sensors,
+            std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>> &gt,
             const std::shared_ptr<PriorT> &prior_model) const
         {
             Json::Value demo_data_root;
@@ -653,7 +553,7 @@ namespace Spacetime::Utilities
                 // Load each sensor file into new sensor objects and add to sensors vector
                 if (!loadData(data_dir, start_time, end_time, sensors, gt, prior_model, include_aurora, include_gyro, include_strain, R_aurora, R_gyro, R_strain,
                               include_accelerometer, R_accelerometer, accelerometer_options))
-                    warning() << "No demo data loaded from: " << data_dir;
+                    internal::warning() << "No demo data loaded from: " << data_dir;
             }
         }
 
@@ -675,7 +575,7 @@ namespace Spacetime::Utilities
             Json::Value visualizer_root;
             if (!safeRead(root, "visualizer", visualizer_root))
             {
-                warning() << "Visualizer options (visualizer) not found in config. Using default values.";
+                internal::warning() << "Visualizer options (visualizer) not found in config. Using default values.";
                 return options;
             }
 
@@ -776,12 +676,12 @@ namespace Spacetime::Utilities
             }
             if (list_error)
             {
-                error() << "Listing the CSV files in " << data_dir << " failed: " << list_error.message() << ".";
+                internal::error() << "Listing the CSV files in " << data_dir << " failed: " << list_error.message() << ".";
                 return false;
             }
             if (names.empty())
             {
-                warning() << "No CSV files found in: " << data_dir;
+                internal::warning() << "No CSV files found in: " << data_dir;
                 return false;
             }
             std::sort(names.begin(), names.end());
@@ -796,6 +696,65 @@ namespace Spacetime::Utilities
         {
             Json::Value prior_root;
             return safeRead(root, "prior", prior_root) && safeRead(prior_root, type, out);
+        }
+
+        // The "weights" and "initial_condition" of the WNOA section `wnoa_root` (see
+        // loadWNOAPriorOptions). A missing entry keeps the value passed in, except a missing Q4,
+        // which takes the config's Q3 if it gives one.
+        template <typename Pose>
+        void readWNOAWeights(const Json::Value &wnoa_root, Spacetime::ContinuumRobots::WNOA::NodeValues<Pose> &base_start_point,
+                             typename Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>::Matrix3N &Q0,
+                             typename Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>::MatrixN &Q1,
+                             typename Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>::MatrixN &Q2,
+                             typename Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>::MatrixN &Q3,
+                             typename Spacetime::ContinuumRobots::WNOA::PriorOptions<Pose>::MatrixN &Q4) const
+        {
+            Json::Value weights_root;
+            if (safeRead(wnoa_root, "weights", weights_root))
+            {
+                double prior_factor = 1.0;
+                safeRead(weights_root, "prior_factor", prior_factor);
+
+                // The locals start at the values passed in, so loadArrayData's warning reports
+                // the value actually kept.
+                Eigen::Matrix<double, 6, 1> diagonal = Q1.diagonal();
+                if (loadArrayData(weights_root, "Q1", diagonal))
+                    Q1 = prior_factor * diagonal.asDiagonal();
+                diagonal = Q2.diagonal();
+                if (loadArrayData(weights_root, "Q2", diagonal))
+                    Q2 = prior_factor * diagonal.asDiagonal();
+                diagonal = Q3.diagonal();
+                const bool has_Q3 = loadArrayData(weights_root, "Q3", diagonal);
+                if (has_Q3)
+                    Q3 = prior_factor * diagonal.asDiagonal();
+                if (weights_root.isMember("Q4"))
+                {
+                    loadArrayData(weights_root, "Q4", diagonal);
+                    Q4 = prior_factor * diagonal.asDiagonal();
+                }
+                else if (has_Q3)
+                {
+                    internal::info() << "Q4 not found in config. Defaulting to Q3 values.";
+                    Q4 = Q3;
+                }
+
+                Eigen::Matrix<double, 18, 1> diagonal0 = Q0.diagonal();
+                if (loadArrayData(weights_root, "Q0", diagonal0))
+                    Q0 = prior_factor * diagonal0.asDiagonal();
+            }
+
+            Json::Value initial_condition_root;
+            if (safeRead(wnoa_root, "initial_condition", initial_condition_root))
+            {
+                Eigen::Matrix<double, 4, 4> T0 = base_start_point.pose().matrix();
+                Eigen::Matrix<double, 6, 1> epsilon0 = base_start_point.epsilon(), varpi0 = base_start_point.varpi();
+                if (loadMatrix4Data(initial_condition_root, "T0", T0))
+                    base_start_point.pose(Pose(T0));
+                if (loadArrayData(initial_condition_root, "epsilon0", epsilon0))
+                    base_start_point.epsilon(epsilon0);
+                if (loadArrayData(initial_condition_root, "varpi0", varpi0))
+                    base_start_point.varpi(varpi0);
+            }
         }
 
         /// "prior.<type>.overrides" into `out`, if present.
@@ -827,17 +786,17 @@ namespace Spacetime::Utilities
             for (const std::string &name : overrides_root.getMemberNames())
                 if (std::none_of(known.begin(), known.end(), [&](const char *k)
                                  { return name == k; }))
-                    warning() << section << "." << name << " is not an overridable covariance of this prior; it is ignored.";
+                    internal::warning() << section << "." << name << " is not an overridable covariance of this prior; it is ignored.";
         }
 
         /**
          * @brief Read `section.key`, an array of {"arclength", "diagonal" | "scale"} entries,
-         *        into `out` (see loadWNOACovarianceOverrides); nothing if it is absent.
+         *        into `out` (see loadWNOAPriorOptions); nothing if it is absent.
          * @throws std::invalid_argument for a malformed entry.
          */
         template <typename MatrixT>
         static void loadCovarianceOverride(const Json::Value &overrides_root, const std::string &key, const std::string &section,
-                                           double prior_factor, Spacetime::Priors::CovarianceOverride<MatrixT> &out)
+                                           double prior_factor, Spacetime::ContinuumRobots::CovarianceOverride<MatrixT> &out)
         {
             if (!overrides_root.isMember(key))
                 return;
@@ -981,7 +940,7 @@ namespace Spacetime::Utilities
             }
             else
             {
-                warning() << "LM parameters (estimator.lm_params) not found in config. Using default values.";
+                internal::warning() << "LM parameters (estimator.lm_params) not found in config. Using default values.";
             }
             return params;
         }
@@ -990,8 +949,8 @@ namespace Spacetime::Utilities
          * @brief Build one sensor per CSV file in `data_dir` and fill it with the rows
          *        within [start_time, end_time] (end_time <= 0: no upper bound).
          *
-         *        File layout: "<label>,<type>" with type "vicon", "aurora", "gyro", "fbgs"
-         *        or "accelerometer"; an optional "ground truth:,<1|true>" line; a header line; then rows
+         *        File layout: "<label>,<type>" with type "vicon", "aurora", "gyro", "strain"
+         *        or "accelerometer" ("fbgs", the former name of "strain", is still read); an optional "ground truth:,<1|true>" line; a header line; then rows
          *        "time,arclength,values...". Data rows use the legacy layout: a pose is the
          *        6-vector Log(T_ib) in [translational, rotational] order, and a strain a
          *        6-vector in the same order; both are reordered to GTSAM's here. A gyro row is
@@ -1015,8 +974,8 @@ namespace Spacetime::Utilities
             std::string data_dir,
             double start_time,
             double end_time,
-            std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> &sensors,
-            std::vector<std::shared_ptr<Spacetime::Types::SensorBase>> &sensors_gt,
+            std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>> &sensors,
+            std::vector<std::shared_ptr<Spacetime::Sensors::SensorBase>> &sensors_gt,
             const std::shared_ptr<PriorT> &prior_model,
             bool include_aurora = false,
             bool include_gyro = false,
@@ -1029,7 +988,7 @@ namespace Spacetime::Utilities
             const Spacetime::Sensors::AccelerometerOptions &accelerometer_options = Spacetime::Sensors::AccelerometerOptions()) const
         {
             using ValuesT = typename PriorT::ValuesType;
-            info() << "Loading data from: " << data_dir << "/*.csv";
+            internal::info() << "Loading data from: " << data_dir << "/*.csv";
 
             std::vector<std::string> csv_files;
             if (!listCsvFiles(data_dir, csv_files))
@@ -1039,14 +998,14 @@ namespace Spacetime::Utilities
             {
 
                 CSVReader reader(file_path);
-                info() << "Opening: " << file_path;
+                internal::info() << "Opening: " << file_path;
                 std::vector<std::string> text;
 
                 // Read sensor type
                 reader.readLine(text);
                 if (text.size() < 2)
                 {
-                    warning() << "Missing the \"<label>,<sensor type>\" first line. Skipping file: " << file_path;
+                    internal::warning() << "Missing the \"<label>,<sensor type>\" first line. Skipping file: " << file_path;
                     continue;
                 }
                 std::string sensor_type = text[1];
@@ -1063,9 +1022,9 @@ namespace Spacetime::Utilities
                     is_ground_truth = (ground_truth_flag == "true" || ground_truth_flag == "1");
                     reader.burnLine(); // header line
                 }
-                info() << "Sensor type: " << sensor_type << ", Ground truth: " << is_ground_truth;
+                internal::info() << "Sensor type: " << sensor_type << ", Ground truth: " << is_ground_truth;
 
-                std::shared_ptr<Spacetime::Types::SensorBase> sensor;
+                std::shared_ptr<Spacetime::Sensors::SensorBase> sensor;
                 Eigen::MatrixXd R;
                 if (sensor_type == std::string("vicon") || sensor_type == std::string("aurora"))
                 {
@@ -1076,7 +1035,7 @@ namespace Spacetime::Utilities
                 {
                     if (!include_gyro)
                     {
-                        info() << "Gyro sensors disabled. Skipping file.";
+                        internal::info() << "Gyro sensors disabled. Skipping file.";
                         continue;
                     }
                     if constexpr (requires { typename Spacetime::Sensors::GyroSensor<ValuesT>; })
@@ -1086,25 +1045,25 @@ namespace Spacetime::Utilities
                     }
                     else
                     {
-                        warning() << "The prior's node has no velocity, so gyro data cannot be used. Skipping file: " << file_path;
+                        internal::warning() << "The prior's node has no velocity, so gyro data cannot be used. Skipping file: " << file_path;
                         continue;
                     }
                 }
-                else if (sensor_type == std::string("fbgs"))
+                else if ((sensor_type == std::string("strain") || sensor_type == std::string("fbgs")))
                 {
                     if (!include_strain)
                     {
-                        info() << "FBG sensors disabled. Skipping file.";
+                        internal::info() << "Strain sensors disabled. Skipping file.";
                         continue;
                     }
-                    if constexpr (requires { typename Spacetime::Sensors::FBGSensor<ValuesT>; })
+                    if constexpr (requires { typename Spacetime::Sensors::StrainSensor<ValuesT>; })
                     {
-                        sensor = std::make_shared<Spacetime::Sensors::FBGSensor<ValuesT>>(prior_model);
+                        sensor = std::make_shared<Spacetime::Sensors::StrainSensor<ValuesT>>(prior_model);
                         R = R_strain;
                     }
                     else
                     {
-                        warning() << "The prior's node has no strain, so FBG data cannot be used. Skipping file: " << file_path;
+                        internal::warning() << "The prior's node has no strain, so strain data cannot be used. Skipping file: " << file_path;
                         continue;
                     }
                 }
@@ -1112,19 +1071,19 @@ namespace Spacetime::Utilities
                 {
                     if (!include_accelerometer)
                     {
-                        info() << "Accelerometer sensors disabled. Skipping file.";
+                        internal::info() << "Accelerometer sensors disabled. Skipping file.";
                         continue;
                     }
                     if constexpr (!requires { typename Spacetime::Sensors::AccelerometerSensor<PriorT>; })
                     {
-                        warning() << "The prior's node has no velocity, so accelerometer data cannot be used. Skipping file: " << file_path;
+                        internal::warning() << "The prior's node has no velocity, so accelerometer data cannot be used. Skipping file: " << file_path;
                         continue;
                     }
                     R = R_accelerometer; // the sensor is built at the first row, at its arclength
                 }
                 else
                 {
-                    warning() << "Unknown sensor type: " << sensor_type << ". Skipping file.";
+                    internal::warning() << "Unknown sensor type: " << sensor_type << ". Skipping file.";
                     continue;
                 }
 
@@ -1142,7 +1101,7 @@ namespace Spacetime::Utilities
                     std::vector<double> values;
                     reader.readLine(values);
 
-                    auto measurement = std::make_shared<Spacetime::Types::MeasurementBase>();
+                    auto measurement = std::make_shared<Spacetime::Types::Measurement>();
                     measurement->arclength = arclength;
                     measurement->time = timestep; // Already in seconds
                     measurement->covariance = R;  // Set covariance based on sensor type
@@ -1151,7 +1110,7 @@ namespace Spacetime::Utilities
                     {
                         if (values.size() != 6)
                         {
-                            warning() << "Skipping the pose row at t=" << timestep << " in " << file_path << ": expected 6 pose values, got " << values.size();
+                            internal::warning() << "Skipping the pose row at t=" << timestep << " in " << file_path << ": expected 6 pose values, got " << values.size();
                             continue;
                         }
                         measurement->mask = Eigen::Matrix<int, 6, 1>::Ones(); // Assuming all components are valid
@@ -1164,7 +1123,7 @@ namespace Spacetime::Utilities
                     {
                         if (values.size() != 3)
                         {
-                            warning() << "Skipping the gyro row at t=" << timestep << " in " << file_path << ": expected 3 angular velocity values, got " << values.size();
+                            internal::warning() << "Skipping the gyro row at t=" << timestep << " in " << file_path << ": expected 3 angular velocity values, got " << values.size();
                             continue;
                         }
                         measurement->mask = Eigen::Matrix<int, 3, 1>::Ones(); // Assuming all components are valid
@@ -1175,7 +1134,7 @@ namespace Spacetime::Utilities
                     {
                         if (values.size() != 3)
                         {
-                            warning() << "Skipping the accelerometer row at t=" << timestep << " in " << file_path << ": expected 3 acceleration values, got " << values.size();
+                            internal::warning() << "Skipping the accelerometer row at t=" << timestep << " in " << file_path << ": expected 3 acceleration values, got " << values.size();
                             continue;
                         }
                         if constexpr (requires { typename Spacetime::Sensors::AccelerometerSensor<PriorT>; })
@@ -1184,11 +1143,11 @@ namespace Spacetime::Utilities
                         measurement->mask = Eigen::Matrix<int, 3, 1>::Ones();
                         measurement->value = Eigen::Vector3d(values[0], values[1], values[2]);
                     }
-                    else if (sensor_type == std::string("fbgs"))
+                    else if ((sensor_type == std::string("strain") || sensor_type == std::string("fbgs")))
                     {
                         if (values.size() != 6)
                         {
-                            warning() << "Skipping the FBG row at t=" << timestep << " in " << file_path << ": expected 6 strain values, got " << values.size();
+                            internal::warning() << "Skipping the strain row at t=" << timestep << " in " << file_path << ": expected 6 strain values, got " << values.size();
                             continue;
                         }
                         // Data strains are [translational, rotational]; GTSAM's are [rotational, translational]
@@ -1206,7 +1165,7 @@ namespace Spacetime::Utilities
 
                 if (!sensor)
                 {
-                    warning() << "No " << sensor_type << " rows within the time range. Skipping file: " << file_path;
+                    internal::warning() << "No " << sensor_type << " rows within the time range. Skipping file: " << file_path;
                     continue;
                 }
 
@@ -1219,7 +1178,7 @@ namespace Spacetime::Utilities
                     sensors.push_back(sensor);
                 }
 
-                info() << "Loaded " << sensor->size() << " measurements for sensor type: " << sensor_type;
+                internal::info() << "Loaded " << sensor->size() << " measurements for sensor type: " << sensor_type;
             }
 
             // Enforce measurements are in chronological order
@@ -1231,8 +1190,8 @@ namespace Spacetime::Utilities
             // filterMeasurements(measurements, data_options.start_time, data_options.end_time);
             // filterMeasurements(ground_truth, data_options.start_time, data_options.end_time);
 
-            // info() << "Loaded " << measurements.size() << " measurements between t=" << data_options.start_time << " and t=" << data_options.end_time;
-            // info() << "Loaded " << ground_truth.size() << " ground truth measurements between t=" << data_options.start_time << " and t=" << data_options.end_time;
+            // internal::info() << "Loaded " << measurements.size() << " measurements between t=" << data_options.start_time << " and t=" << data_options.end_time;
+            // internal::info() << "Loaded " << ground_truth.size() << " ground truth measurements between t=" << data_options.start_time << " and t=" << data_options.end_time;
 
             // warning("Removed measurement validation step. This should probably be added back in.");
 
@@ -1285,11 +1244,11 @@ namespace Spacetime::Utilities
 
     //     if (!parseFromStream(builder, config_file, &root, &errs))
     //     {
-    //         error() << errs;
+    //         internal::error() << errs;
     //         return false;
     //     }
     //     // setLogLevel(root["log"].asInt());
-    //     info() << "Configuration file: " << filename;
+    //     internal::info() << "Configuration file: " << filename;
 
     //     // Topology
     //     Json::Value topology_root;
@@ -1319,7 +1278,7 @@ namespace Spacetime::Utilities
     //         loadArrayData(topology_root, "spatial_node_positions", topology.spatial_node_positions);
     //         if (topology.spatial_node_positions.size() > 0)
     //         {
-    //             info() << "Loaded spatial node positions. N will be ignored.";
+    //             internal::info() << "Loaded spatial node positions. N will be ignored.";
     //             topology.N = topology.spatial_node_positions.size();
     //         }
     //         safeRead(topology_root, "time_nodes_on_measurements", topology.time_nodes_on_measurements);
@@ -1366,7 +1325,7 @@ namespace Spacetime::Utilities
     //         params.Q3 = prior_factor * Q3.asDiagonal();
     //         if (!loadArrayData(weights_root, "Q4", Q4))
     //         {
-    //             info() << "Q4 not found in config. Defaulting to Q3 values.";
+    //             internal::info() << "Q4 not found in config. Defaulting to Q3 values.";
     //             Q4 = Q3;
     //         }
     //         else

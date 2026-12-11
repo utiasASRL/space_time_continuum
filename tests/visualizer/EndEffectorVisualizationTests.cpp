@@ -10,7 +10,7 @@
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/joint_models/EndEffector.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include <spacetime/visualizer/default/objects/EndEffector.hpp>
@@ -23,12 +23,12 @@ namespace Spacetime
         using Pose = gtsam::Pose3;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
-        using EndEffector = Joints::EndEffector<Pose>;
+        using EndEffector = Joints::EndEffector<Joints::EndEffectorNode<Pose>>;
         using EEValues = Joints::EndEffectorNodeValues<Pose>;
         using EEView = Visualization::Default::EndEffector<Pose>;
-        using RobotNode = Priors::WNOA::Node<Pose>;
-        using RobotState = Types::ContinuumRobotState<RobotNode>;
-        using RobotPrior = Priors::WNOA::Prior<Pose>;
+        using RobotNode = ContinuumRobots::WNOA::Node<Pose>;
+        using RobotState = ContinuumRobots::ContinuumRobotState<RobotNode>;
+        using RobotPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using RobotView = Visualization::Default::ContinuumRobot<RobotNode>;
 
         constexpr double kPeriod = 0.1;
@@ -47,24 +47,25 @@ namespace Spacetime
         /// extended over rows at t = 0 and kPeriod, the end effector moving between them.
         struct Rig
         {
-            std::shared_ptr<RobotState> state = std::make_shared<RobotState>(kLength, 4);
             std::shared_ptr<RobotPrior> robot_prior;
+            std::shared_ptr<RobotState> state;
             Pose ee0 = Pose(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0, 0, kLength + 0.05));
             std::shared_ptr<EndEffector> ee = std::make_shared<EndEffector>(ee0);
-            std::shared_ptr<Joints::Joint<RobotPrior, Joints::EndEffectorPrior<Pose>>> joint;
+            std::shared_ptr<Joints::Joint<RobotPrior, Joints::EndEffectorPrior<Joints::EndEffectorNode<Pose>>>> joint;
             gtsam::Values values;
 
             Rig()
             {
-                Priors::WNOA::NodeValues<Pose> reference;
-                reference.pose(Pose(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0, 0, 0)));
-                reference.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
-                robot_prior = std::make_shared<RobotPrior>(state, reference);
+                RobotPrior::Options robot_options;
+                robot_options.base_start_point.pose(Pose(gtsam::Rot3::Ry(-M_PI / 2), gtsam::Point3(0, 0, 0)));
+                robot_options.base_start_point.epsilon((Vector6() << 0, 0, 0, 1, 0, 0).finished());
+                robot_prior = std::make_shared<RobotPrior>(kLength, 4, robot_options);
+                state = robot_prior->state();
                 Joints::JointOptions options;
                 options.offset = Pose(gtsam::Rot3(), gtsam::Point3(0.05, 0, 0));
                 joint = ee->attach(robot_prior, kLength, Matrix6::Identity() * 1e-6, options);
 
-                KeyManager km;
+                Spacetime::Types::KeyManager km;
                 for (double t : {0.0, kPeriod})
                     for (const std::shared_ptr<Types::Model> &model : std::vector<std::shared_ptr<Types::Model>>{robot_prior, ee})
                     {

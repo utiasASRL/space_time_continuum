@@ -13,8 +13,8 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
@@ -24,12 +24,12 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
-        using Factor = Priors::InterpolationFactor<InterpolatorType>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
+        using Factor = ContinuumRobots::InterpolationFactor<InterpolatorType>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
@@ -39,17 +39,19 @@ namespace Spacetime
         /// different states x and y of those corners.
         struct Rig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 4);
+            std::shared_ptr<StateType> state;
             std::shared_ptr<PriorType> prior;
             std::shared_ptr<NodeType> n00, n01, n10, n11;
             gtsam::Values x, y;
 
-            Rig()
+            explicit Rig(PriorType::Options options = PriorType::Options())
             {
                 ValueType reference;
                 reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorType>(state, reference);
-                KeyManager km;
+                options.base_start_point = reference;
+                prior = std::make_shared<PriorType>(1.0, 4, options);
+                state = prior->state();
+                Spacetime::Types::KeyManager km;
                 gtsam::Values new_values;
                 for (double t : {0.0, 0.1})
                 {
@@ -186,16 +188,15 @@ namespace Spacetime
         factor->linearize(rig.x);
         EXPECT_GT(std::abs(factor->error(rig.y) - exact.error(rig.y)), 0.0); // cached by default
 
-        Priors::WNOA::PriorOptions options;
+        PriorType::Options options;
         options.cache_noise_model = false;
-        rig.prior.reset(); // a state is managed by one prior at a time
-        auto uncached_prior = std::make_shared<PriorType>(rig.state, ValueType(), PriorType::Matrix3N::Identity(),
-                                                          PriorType::MatrixN::Identity(), PriorType::MatrixN::Identity(),
-                                                          PriorType::MatrixN::Identity(), PriorType::MatrixN::Identity(), options);
-        auto uncached = uncached_prior->getOuterFactor(kTime, kArclength, rig.inner(false));
-        const double before = uncached->error(rig.y);
-        std::dynamic_pointer_cast<gtsam::NoiseModelFactor>(uncached)->linearize(rig.x);
-        EXPECT_DOUBLE_EQ(uncached->error(rig.y), before);
+        options.Q0 = PriorType::Matrix3N::Identity();
+        options.Q1 = options.Q2 = options.Q3 = options.Q4 = PriorType::MatrixN::Identity();
+        Rig uncached_rig(options);
+        auto uncached = uncached_rig.prior->getOuterFactor(kTime, kArclength, uncached_rig.inner(false));
+        const double before = uncached->error(uncached_rig.y);
+        std::dynamic_pointer_cast<gtsam::NoiseModelFactor>(uncached)->linearize(uncached_rig.x);
+        EXPECT_DOUBLE_EQ(uncached->error(uncached_rig.y), before);
     }
 
     TEST(InterpolationFactorCache, ConfigLoaderReadsTheFlagWithDefaultTrue)

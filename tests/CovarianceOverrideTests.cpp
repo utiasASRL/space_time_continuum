@@ -14,14 +14,14 @@
 #include <gtest/gtest.h>
 #include <json/json.h>
 
-#include <spacetime/estimator/prior_models/CovarianceProfile.hpp>
-#include <spacetime/estimator/prior_models/WNOA/WNOAPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOV/WNOVPrior.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/CovarianceProfile.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV/WNOVPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic/WNOAQuasiStaticPrior.hpp>
 #include <spacetime/estimator/utilities/ConfigLoader.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
-// Per-arclength covariance overrides (Priors::CovarianceOverride / CovarianceProfile): how they
+// Per-arclength covariance overrides (ContinuumRobots::CovarianceOverride / CovarianceProfile): how they
 // resolve, and that every prior's factors and interpolation use exactly the value of their
 // node, segment or cell -- i.e. agree bit for bit with a constant-covariance prior built with
 // that value.
@@ -45,7 +45,7 @@ namespace Spacetime
         template <typename PriorT>
         std::vector<Factors> extend(PriorT &prior, gtsam::Values &values)
         {
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
             std::vector<Factors> rows;
             for (const double t : kTimes)
             {
@@ -169,13 +169,13 @@ namespace Spacetime
 
     TEST(CovarianceProfile, ResolvesNominalThenFunctionThenEntriesInOrder)
     {
-        Priors::CovarianceOverride<Matrix6> overrides;
+        ContinuumRobots::CovarianceOverride<Matrix6> overrides;
         overrides.set([](double s, const Matrix6 &nominal)
                       { return (1.0 + s) * nominal; })
             .set(1.0 / 3.0, 5.0 * Matrix6::Identity())
             .scale(1.0 / 3.0, 2.0)
             .set(-1, 7.0 * Matrix6::Identity());
-        const Priors::CovarianceProfile<Matrix6> time(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, overrides);
+        const ContinuumRobots::CovarianceProfile<Matrix6> time(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, overrides);
         ASSERT_FALSE(time.isConstant());
         ASSERT_EQ(time.size(), kNodes);
         EXPECT_TRUE(time.at(0) == Matrix6::Identity());
@@ -183,7 +183,7 @@ namespace Spacetime
         EXPECT_TRUE(time.at(2) == (1.0 + 2.0 / 3.0) * Matrix6::Identity());
         EXPECT_TRUE(time.at(3) == 7.0 * Matrix6::Identity()); // -1: the tip
 
-        const Priors::CovarianceProfile<Matrix6> space(Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, overrides);
+        const ContinuumRobots::CovarianceProfile<Matrix6> space(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, overrides);
         ASSERT_EQ(space.size(), kNodes - 1);
         EXPECT_TRUE(space.at(1) == 10.0 * Matrix6::Identity());
         EXPECT_TRUE(space.at(2) == 7.0 * Matrix6::Identity()); // -1: the last segment
@@ -198,7 +198,7 @@ namespace Spacetime
 
     TEST(CovarianceProfile, EmptyOverridesAreConstant)
     {
-        const Priors::CovarianceProfile<Matrix6> profile(2.0 * Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, {});
+        const ContinuumRobots::CovarianceProfile<Matrix6> profile(2.0 * Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, {});
         EXPECT_TRUE(profile.isConstant());
         EXPECT_TRUE(profile.at(5) == 2.0 * Matrix6::Identity());
         EXPECT_TRUE(profile.atArclength(0.5) == 2.0 * Matrix6::Identity());
@@ -206,24 +206,24 @@ namespace Spacetime
 
     TEST(CovarianceProfile, RejectsKeysThatAreNotNodes)
     {
-        Priors::CovarianceOverride<Matrix6> off_node;
+        ContinuumRobots::CovarianceOverride<Matrix6> off_node;
         off_node.set(0.5, Matrix6::Identity());
-        EXPECT_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, off_node),
+        EXPECT_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, off_node),
                      std::invalid_argument);
 
         // An arclength-axis key on the last node names no segment (-1 does: the last one).
-        Priors::CovarianceOverride<Matrix6> last_node;
+        ContinuumRobots::CovarianceOverride<Matrix6> last_node;
         last_node.set(1.0, Matrix6::Identity());
-        EXPECT_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Space, kArclengths, last_node),
+        EXPECT_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Space, kArclengths, last_node),
                      std::invalid_argument);
-        EXPECT_NO_THROW(Priors::CovarianceProfile<Matrix6>(Matrix6::Identity(), Priors::CovarianceAxis::Time, kArclengths, last_node));
+        EXPECT_NO_THROW(ContinuumRobots::CovarianceProfile<Matrix6>(Matrix6::Identity(), ContinuumRobots::CovarianceAxis::Time, kArclengths, last_node));
     }
 
     // ---- WNOA ------------------------------------------------------------------------------
 
     namespace
     {
-        using WnoaPrior = Priors::WNOA::Prior<Pose>;
+        using WnoaPrior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         WnoaPrior::ValuesType reference()
         {
@@ -232,9 +232,17 @@ namespace Spacetime
             return values;
         }
 
-        Priors::WNOA::CovarianceOverrides<Pose> wnoaOverrides()
+        /// The default options, with reference() as the base start point.
+        WnoaPrior::Options wnoaOptions()
         {
-            Priors::WNOA::CovarianceOverrides<Pose> overrides;
+            WnoaPrior::Options options;
+            options.base_start_point = reference();
+            return options;
+        }
+
+        ContinuumRobots::WNOA::CovarianceOverrides<Pose> wnoaOverrides()
+        {
+            ContinuumRobots::WNOA::CovarianceOverrides<Pose> overrides;
             overrides.overrideQ1(1.0 / 3.0, diag(5e2, 4.0))
                 .overrideQ1(0.0, diag(1e1, 2e-1))
                 .overrideQ2(0.0, diag(1e3, 2.0))
@@ -246,18 +254,19 @@ namespace Spacetime
         }
     } // namespace
 
-    class WNOACovarianceOverrides : public testing::TestWithParam<Priors::WNOA::FactorType>
+    class WNOACovarianceOverrides : public testing::TestWithParam<ContinuumRobots::WNOA::FactorType>
     {
     };
 
     TEST_P(WNOACovarianceOverrides, FactorsAndQueriesUseTheirNodeSegmentAndCell)
     {
-        Priors::WNOA::PriorOptions options;
+        WnoaPrior::Options options = wnoaOptions();
         options.factor_type = GetParam();
-        const auto [Q0, Q1, Q2, Q3, Q4] = WnoaPrior::DefaultCovariances();
-        const auto overrides = wnoaOverrides();
+        const WnoaPrior::MatrixN Q1 = options.Q1, Q2 = options.Q2, Q3 = options.Q3;
+        WnoaPrior::Options overridden_options = options;
+        overridden_options.overrides = wnoaOverrides();
 
-        WnoaPrior prior(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Q0, Q1, Q2, Q3, Q4, options, overrides);
+        WnoaPrior prior(kArclengths, overridden_options);
         const auto &profiles = prior.covarianceProfiles();
         EXPECT_TRUE(profiles.Q1.at(0) == diag(1e1, 2e-1));
         EXPECT_TRUE(profiles.Q1.at(2) == Q1);
@@ -266,99 +275,113 @@ namespace Spacetime
         EXPECT_TRUE(profiles.Q4.at(2) == diag(7.0, 2e2));
 
         expectMatchesConstantPriors(prior, [&](unsigned int node, unsigned int segment)
-                                    { return std::make_shared<WnoaPrior>(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Q0,
-                                                                         profiles.Q1.at(node), profiles.Q2.at(segment), profiles.Q3.at(node),
-                                                                         profiles.Q4.at(segment), options); });
+                                    {
+                                        WnoaPrior::Options constant = options;
+                                        constant.Q1 = profiles.Q1.at(node);
+                                        constant.Q2 = profiles.Q2.at(segment);
+                                        constant.Q3 = profiles.Q3.at(node);
+                                        constant.Q4 = profiles.Q4.at(segment);
+                                        return std::make_shared<WnoaPrior>(kArclengths, constant); });
     }
 
     INSTANTIATE_TEST_SUITE_P(FactorTypes, WNOACovarianceOverrides,
-                             testing::Values(Priors::WNOA::FactorType::WNOA, Priors::WNOA::FactorType::Legacy,
-                                             Priors::WNOA::FactorType::Experimental));
+                             testing::Values(ContinuumRobots::WNOA::FactorType::WNOA, ContinuumRobots::WNOA::FactorType::Legacy,
+                                             ContinuumRobots::WNOA::FactorType::Experimental));
 
     TEST(WNOACovarianceOverridesCompat, OverridesEqualToTheNominalChangeNothing)
     {
-        const auto [Q0, Q1, Q2, Q3, Q4] = WnoaPrior::DefaultCovariances();
-        Priors::WNOA::CovarianceOverrides<Pose> identity;
+        ContinuumRobots::WNOA::CovarianceOverrides<Pose> identity;
         const auto keep = [](double, const WnoaPrior::MatrixN &nominal)
         { return nominal; };
         identity.overrideQ1(keep).overrideQ2(keep).overrideQ3(keep).overrideQ4(keep);
+        WnoaPrior::Options options = wnoaOptions();
+        options.overrides = identity;
 
-        WnoaPrior overridden(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Q0, Q1, Q2, Q3, Q4, {}, identity);
+        WnoaPrior overridden(kArclengths, options);
         ASSERT_FALSE(overridden.covarianceProfiles().Q1.isConstant());
         expectMatchesConstantPriors(overridden, [&](unsigned int, unsigned int)
-                                    { return std::make_shared<WnoaPrior>(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Q0,
-                                                                         Q1, Q2, Q3, Q4); });
+                                    { return std::make_shared<WnoaPrior>(kArclengths, wnoaOptions()); });
     }
 
-    TEST(WNOACovarianceOverridesCompat, DefaultCovariancesConstructorTakesOverrides)
+    TEST(WNOACovarianceOverridesCompat, DefaultCovariancesTakeOverrides)
     {
-        Priors::WNOA::CovarianceOverrides<Pose> overrides;
-        overrides.overrideQ2(1.0 / 3.0, diag(1.0, 1.0));
-        WnoaPrior prior(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Priors::WNOA::PriorOptions(), overrides);
+        WnoaPrior::Options options = wnoaOptions();
+        options.overrides.overrideQ2(1.0 / 3.0, diag(1.0, 1.0));
+        WnoaPrior prior(kArclengths, options);
         EXPECT_TRUE(prior.covarianceProfiles().Q2.at(1) == diag(1.0, 1.0));
-        EXPECT_TRUE(prior.covarianceProfiles().Q2.at(0) == std::get<2>(WnoaPrior::DefaultCovariances()));
+        EXPECT_TRUE(prior.covarianceProfiles().Q2.at(0) == WnoaPrior::Options().Q2);
         EXPECT_TRUE(prior.covarianceProfiles().Q1.isConstant());
     }
 
     TEST(WNOACovarianceOverridesCompat, InvalidKeyThrowsAtConstruction)
     {
-        Priors::WNOA::CovarianceOverrides<Pose> overrides;
-        overrides.overrideQ4(1.0, diag(1.0, 1.0)); // the tip starts no segment
-        EXPECT_THROW(WnoaPrior(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Priors::WNOA::PriorOptions(), overrides),
-                     std::invalid_argument);
-        EXPECT_THROW(WnoaPrior(nullptr, reference(), Priors::WNOA::PriorOptions(), overrides), std::invalid_argument);
+        WnoaPrior::Options options = wnoaOptions();
+        options.overrides.overrideQ4(1.0, diag(1.0, 1.0)); // the tip starts no segment
+        EXPECT_THROW(WnoaPrior(kArclengths, options), std::invalid_argument);
+        EXPECT_THROW(WnoaPrior(1.0, kNodes, options), std::invalid_argument);
     }
 
     // ---- WNOV ------------------------------------------------------------------------------
 
     namespace
     {
-        using WnovPrior = Priors::WNOV::Prior<Pose>;
+        using WnovPrior = ContinuumRobots::WNOV::Prior<ContinuumRobots::WNOV::Node<Pose>>;
         const Vector6 kEpsilon0 = (Vector6() << 0.1, 0.2, -0.1, 1.0, 0.0, 0.0).finished();
     } // namespace
 
     TEST(WNOVCovarianceOverrides, FactorsAndQueriesUseTheirNodeSegmentAndCell)
     {
-        const Matrix6 Q0 = diag(1e-2, 1e-3), Q1 = diag(2.0, 0.5), Q2 = diag(3.0, 0.2);
-        Priors::WNOV::CovarianceOverrides<Pose> overrides;
-        overrides.overrideQ1(1.0 / 3.0, diag(9.0, 0.1))
+        WnovPrior::Options options;
+        options.epsilon0 = kEpsilon0;
+        options.Q0 = diag(1e-2, 1e-3);
+        options.Q1 = diag(2.0, 0.5);
+        options.Q2 = diag(3.0, 0.2);
+        const Matrix6 Q2 = options.Q2;
+        WnovPrior::Options overridden_options = options;
+        overridden_options.overrides.overrideQ1(1.0 / 3.0, diag(9.0, 0.1))
             .overrideQ2([](double s, const Matrix6 &nominal)
                         { return (1.0 + s) * nominal; })
             .overrideQ2(0.0, diag(0.5, 0.05));
 
-        WnovPrior prior(std::make_shared<WnovPrior::StateType>(kArclengths), Pose(), kEpsilon0, Q0, Q1, Q2, {}, overrides);
+        WnovPrior prior(kArclengths, overridden_options);
         const auto &profiles = prior.covarianceProfiles();
         EXPECT_TRUE(profiles.Q1.at(1) == diag(9.0, 0.1));
         EXPECT_TRUE(profiles.Q2.at(0) == diag(0.5, 0.05));
         EXPECT_TRUE(profiles.Q2.at(3) == 2.0 * Q2);
 
         expectMatchesConstantPriors(prior, [&](unsigned int node, unsigned int segment)
-                                    { return std::make_shared<WnovPrior>(std::make_shared<WnovPrior::StateType>(kArclengths), Pose(), kEpsilon0, Q0,
-                                                                         profiles.Q1.at(segment), profiles.Q2.at(node)); });
+                                    {
+                                        WnovPrior::Options constant = options;
+                                        constant.Q1 = profiles.Q1.at(segment);
+                                        constant.Q2 = profiles.Q2.at(node);
+                                        return std::make_shared<WnovPrior>(kArclengths, constant); });
     }
 
     // ---- Quasi-static -----------------------------------------------------------------------
 
     namespace
     {
-        using QuasiStaticPrior = Priors::WNOAQuasiStatic::Prior<Pose>;
+        using QuasiStaticPrior = ContinuumRobots::WNOAQuasiStatic::Prior<ContinuumRobots::WNOAQuasiStatic::Node<Pose>>;
     } // namespace
 
     TEST(WNOAQuasiStaticCovarianceOverrides, FactorsAndQueriesUseTheirSegment)
     {
-        const auto [Q0, Q2] = QuasiStaticPrior::DefaultCovariances();
-        Priors::WNOAQuasiStatic::CovarianceOverrides<Pose> overrides;
-        overrides.overrideQ2(1.0 / 3.0, diag(5.0, 0.3));
-        overrides.Q2.scale(-1, 4.0);
-        const QuasiStaticPrior::ValuesType base(Pose(), kEpsilon0);
+        QuasiStaticPrior::Options options;
+        options.base_start_point = QuasiStaticPrior::ValuesType(Pose(), kEpsilon0);
+        const QuasiStaticPrior::MatrixN Q2 = options.Q2;
+        QuasiStaticPrior::Options overridden_options = options;
+        overridden_options.overrides.overrideQ2(1.0 / 3.0, diag(5.0, 0.3));
+        overridden_options.overrides.Q2.scale(-1, 4.0);
 
-        QuasiStaticPrior prior(std::make_shared<QuasiStaticPrior::StateType>(kArclengths), base, Q0, Q2, {}, overrides);
+        QuasiStaticPrior prior(kArclengths, overridden_options);
         EXPECT_TRUE(prior.covarianceProfiles().Q2.at(1) == diag(5.0, 0.3));
         EXPECT_TRUE(prior.covarianceProfiles().Q2.at(2) == 4.0 * Q2);
 
         expectMatchesConstantPriors(prior, [&](unsigned int, unsigned int segment)
-                                    { return std::make_shared<QuasiStaticPrior>(std::make_shared<QuasiStaticPrior::StateType>(kArclengths), base, Q0,
-                                                                                prior.covarianceProfiles().Q2.at(segment)); });
+                                    {
+                                        QuasiStaticPrior::Options constant = options;
+                                        constant.Q2 = prior.covarianceProfiles().Q2.at(segment);
+                                        return std::make_shared<QuasiStaticPrior>(kArclengths, constant); });
     }
 
     // ---- Config -----------------------------------------------------------------------------
@@ -386,33 +409,33 @@ namespace Spacetime
                                    "Q2": [{"arclength": -1, "scale": 3.0}]}},
             "wnov": {"overrides": {"Q2": [{"arclength": 1.0, "diagonal": [1, 1, 1, 1, 1, 1]}, {"arclength": 1.0, "scale": 2}]}}}})");
 
-        const auto wnoa = loader.loadWNOACovarianceOverrides<Pose>();
-        const auto [Q0, Q1, Q2, Q3, Q4] = WnoaPrior::DefaultCovariances();
-        WnoaPrior prior(std::make_shared<WnoaPrior::StateType>(kArclengths), reference(), Q0, Q1, Q2, Q3, Q4, {}, wnoa);
+        WnoaPrior::Options wnoa = loader.loadWNOAPriorOptions<Pose>();
+        wnoa.base_start_point = reference();
+        WnoaPrior prior(kArclengths, wnoa);
         EXPECT_TRUE(prior.covarianceProfiles().Q1.at(0) == diag(1.0, 2.0));
-        EXPECT_TRUE(prior.covarianceProfiles().Q2.at(2) == 3.0 * Q2);
-        EXPECT_TRUE(wnoa.Q3.empty() && wnoa.Q4.empty());
+        EXPECT_TRUE(prior.covarianceProfiles().Q2.at(2) == 3.0 * wnoa.Q2);
+        EXPECT_TRUE(wnoa.overrides.Q3.empty() && wnoa.overrides.Q4.empty());
 
-        const auto quasi_static = loader.loadWNOAQuasiStaticCovarianceOverrides<Pose>();
+        const auto quasi_static = loader.loadWNOAQuasiStaticPriorOptions<Pose>().overrides;
         ASSERT_EQ(quasi_static.Q2.entries().size(), 1u);
         EXPECT_EQ(quasi_static.Q2.entries()[0].scale, 3.0);
 
-        const auto wnov = loader.loadWNOVCovarianceOverrides<Pose>();
-        WnovPrior wnov_prior(std::make_shared<WnovPrior::StateType>(kArclengths), Pose(), kEpsilon0, Matrix6::Identity(), Matrix6::Identity(),
-                             Matrix6::Identity(), {}, wnov);
+        const WnovPrior::Options wnov = loader.loadWNOVPriorOptions<Pose>();
+        ASSERT_TRUE(wnov.Q2 == Matrix6::Identity());
+        WnovPrior wnov_prior(kArclengths, wnov);
         EXPECT_TRUE(wnov_prior.covarianceProfiles().Q2.at(3) == 2.0 * Matrix6::Identity());
-        EXPECT_TRUE(wnov.Q1.empty());
+        EXPECT_TRUE(wnov.overrides.Q1.empty());
     }
 
     TEST(CovarianceOverridesConfig, AbsentSectionGivesNoOverridesAndMalformedEntriesThrow)
     {
-        EXPECT_TRUE(loaderFor(R"({"prior": {"wnoa": {}}})").loadWNOACovarianceOverrides<Pose>().empty());
-        EXPECT_TRUE(Utilities::ConfigLoader().loadWNOVCovarianceOverrides<Pose>().empty());
-        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"diagonal": [1, 1, 1, 1, 1, 1]}]}}}})").loadWNOACovarianceOverrides<Pose>(),
+        EXPECT_TRUE(loaderFor(R"({"prior": {"wnoa": {}}})").loadWNOAPriorOptions<Pose>().overrides.empty());
+        EXPECT_TRUE(Utilities::ConfigLoader().loadWNOVPriorOptions<Pose>().overrides.empty());
+        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"diagonal": [1, 1, 1, 1, 1, 1]}]}}}})").loadWNOAPriorOptions<Pose>(),
                      std::invalid_argument);
-        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"arclength": 0}]}}}})").loadWNOACovarianceOverrides<Pose>(),
+        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"arclength": 0}]}}}})").loadWNOAPriorOptions<Pose>(),
                      std::invalid_argument);
-        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"arclength": 0, "diagonal": [1, 1]}]}}}})").loadWNOACovarianceOverrides<Pose>(),
+        EXPECT_THROW(loaderFor(R"({"prior": {"wnoa": {"overrides": {"Q1": [{"arclength": 0, "diagonal": [1, 1]}]}}}})").loadWNOAPriorOptions<Pose>(),
                      std::invalid_argument);
     }
 } // namespace Spacetime

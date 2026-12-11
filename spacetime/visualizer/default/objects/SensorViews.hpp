@@ -3,7 +3,7 @@
 
 #include <memory>
 
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
 #include <spacetime/visualizer/default/objects/PoseSensor.hpp>
 
@@ -17,7 +17,7 @@ namespace Spacetime::Visualization::Default
      *        so call this before they are consumed.
      */
     template <typename ValuesT>
-    std::shared_ptr<Visualizable> makeSensorView(const std::shared_ptr<Types::SensorBase> &sensor)
+    std::shared_ptr<Visualizable> makeSensorView(const std::shared_ptr<Sensors::SensorBase> &sensor)
     {
         if constexpr (requires { typename Sensors::PoseSensor<ValuesT>; })
             if (auto pose_sensor = std::dynamic_pointer_cast<Sensors::PoseSensor<ValuesT>>(sensor))

@@ -17,7 +17,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/actuation_models/KinematicTendon.hpp>
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
@@ -39,10 +39,10 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using SensorT = Sensors::PoseSensor<ValueType>;
 
         constexpr double kLength = 0.2;
@@ -50,17 +50,18 @@ namespace Spacetime
         /// A sliding-window estimator of one straight robot along z.
         struct EstimatorRig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(kLength, 3);
             std::shared_ptr<PriorT> prior;
+            std::shared_ptr<StateType> state;
             Estimator estimator;
 
             /// @param base The reference base pose of the prior's unary factor (added to every row's base node).
             explicit EstimatorRig(double smoother_lag = 0.3, const Pose &base = Pose()) : estimator(options(smoother_lag))
             {
-                ValueType reference;
-                reference.pose(base);
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorT>(state, reference);
+                PriorT::Options prior_options;
+                prior_options.base_start_point.pose(base);
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior = std::make_shared<PriorT>(kLength, 3, prior_options);
+                state = prior->state();
                 estimator.addPrior(prior);
             }
 

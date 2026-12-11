@@ -4,23 +4,24 @@ The Python interface to the spacetime C++ library. GTSAM objects (gtsam.Pose3, g
 factors, noise models, ...) are GTSAM's own Python types, passed to and from the library as is.
 
 Running the estimator:
-    import spacetime
-    session = spacetime.Session(spacetime.SessionOptions())  # the default (standalone) interface
-    session.start(estimator)
-    session.join()
+    from spacetime import *
+    estimator = Estimator()
+    estimator.addModel(prior)        # priors, sensors, joints, end effectors, ...
+    session = Session()              # the default (standalone) interface; or Session(SessionOptions())
+    window = Visualizer(estimator)   # draws the estimator's models (robots, end effectors, joints, pose sensors)
+    session.start(estimator, window) # with a window (any interface.ViewerBase)
+    session.join()                   # estimates, and shows the window until it is closed
+                                     # (on macOS, start and join from the main thread)
 
-    window = spacetime.visualizer.Visualizer(spacetime.visualizer.VisualizerOptions())
-    window.addPrior(prior)
-    session.start(estimator, window)  # with a window (any interface.Viewer)
-    session.join()                    # estimates, and shows the window until it is closed
-                                      # (on macOS, start and join from the main thread)
-
-    options = spacetime.visualizer.VisualizerOptions()
-    options.estimation_period = session_options.period
-    video = spacetime.visualizer.VideoRenderer(options, "run.mp4")  # no window (e.g. a notebook)
-    video.addPrior(prior)
+    video = Renderer(estimator, "run.mp4")  # no window (e.g. a notebook)
     session.start(estimator, video)
-    session.join()                    # estimates, then writes run.mp4 (one frame per tick)
+    session.join()                   # estimates, then writes run.mp4 (one frame per tick)
+
+    window = Visualizer(VisualizerOptions())  # or draw only what is added to it
+    window.addPrior(prior)
+
+Top-level names: Estimator, EstimatorOptions, Session, SessionOptions, Visualizer
+(visualizer.Visualizer), Renderer (visualizer.VideoRenderer) and VisualizerOptions.
 
     spacetime.setInterface("ros2")  # "default", "ros2" or "mujoco" (not implemented yet)
     session = spacetime.Session(options, ros_options)       # now the ROS2 session
@@ -32,15 +33,15 @@ class (spacetime.interface.Session or spacetime.interface.ros2.Session); use tho
 isinstance checks.
 
 Submodules:
-    types       Base classes, each subclassable in Python: Model, StatefulModel, SensorBase,
-                ActuatorBase, State, NodeBase, NodeValuesBase; Robot (a list of models),
-                MeasurementBase, KeyManager.
-    priors.wnoa The white-noise-on-acceleration prior, its node values, nodes and grid states.
-    priors.wnov The white-noise-on-velocity prior, its node values, nodes and grid states.
-    priors.wnoa_quasi_static
+    types       Base classes, each subclassable in Python: Model, StatefulModelBase, SensorBase,
+                ActuatorBase, State, Node, NodeValues; Robot (a list of models),
+                Measurement, KeyManager.
+    continuum_robots.wnoa The white-noise-on-acceleration prior, its node values, nodes and grid states.
+    continuum_robots.wnov The white-noise-on-velocity prior, its node values, nodes and grid states.
+    continuum_robots.wnoa_quasi_static
                 The quasi-static prior (WNOA in arclength only, for EstimatorOptions.quasi_static).
     joints      Joints between robots, and end effectors.
-    sensors     Built-in sensors (pose, FBG, gyroscope, accelerometer, IMU), their options,
+    sensors     Built-in sensors (pose, strain, gyroscope, accelerometer, IMU), their options,
                 bias models and factors.
     actuators   Built-in actuators (KinematicTendon: a tendon whose measured length is compared
                 with the path through its routing disks) and their factors.
@@ -140,7 +141,7 @@ def _register(name, module):
     """Makes the extension submodule `module` importable as spacetime.<name>, recursing into its submodules.
 
     Args:
-        name: The dotted name below the package, e.g. "priors.wnoa".
+        name: The dotted name below the package, e.g. "continuum_robots.wnoa".
         module: The pybind11 submodule of _spacetime registered under that name.
     """
     sys.modules[f"{__name__}.{name}"] = module
@@ -151,19 +152,22 @@ def _register(name, module):
 
 
 types = _spacetime.types
-priors = _spacetime.priors
+continuum_robots = _spacetime.continuum_robots
 joints = _spacetime.joints
 sensors = _spacetime.sensors
 actuators = _spacetime.actuators
 interface = _spacetime.interface
 utilities = _spacetime.utilities
-_submodules = ["types", "priors", "joints", "sensors", "actuators", "interface", "utilities"]
+_submodules = ["types", "continuum_robots", "joints", "sensors", "actuators", "interface", "utilities"]
 visualizer = _spacetime.visualizer
 _submodules.append("visualizer")
 for _name in _submodules:
     _register(_name, getattr(_spacetime, _name))
 
 SessionOptions = interface.SessionOptions
+Visualizer = visualizer.Visualizer
+Renderer = visualizer.VideoRenderer
+VisualizerOptions = visualizer.VisualizerOptions
 
 _INTERFACES = ("default", "ros2", "mujoco")
 _interface = "default"

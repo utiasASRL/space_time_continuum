@@ -49,40 +49,45 @@ namespace Spacetime::Visualization
         return {t.x(), t.y(), t.z(), rpy(0), rpy(1), rpy(2)};
     }
 
-    namespace detail
+} // namespace Spacetime::Visualization
+
+namespace Spacetime::internal
+{
+    /// sqrt of a variance, clamped to be non-negative (a posterior can be very slightly indefinite numerically).
+    inline double standardDeviation(double variance) { return std::sqrt(std::max(0.0, variance)); }
+
+    /**
+     * @brief d(roll, pitch, yaw) / d(omega) for the body-frame (right) rotation
+     *        perturbation R * Exp(omega), with ZYX angles. nullopt near gimbal lock
+     *        (|cos(pitch)| < 1e-6), where roll and yaw are not defined.
+     */
+    inline std::optional<Eigen::Matrix3d> eulerRateJacobian(const gtsam::Vector3 &rpy)
     {
-        /// sqrt of a variance, clamped to be non-negative (a posterior can be very slightly indefinite numerically).
-        inline double standardDeviation(double variance) { return std::sqrt(std::max(0.0, variance)); }
+        const double cp = std::cos(rpy(1));
+        if (std::abs(cp) < 1e-6)
+            return std::nullopt;
+        const double sr = std::sin(rpy(0)), cr = std::cos(rpy(0)), tp = std::tan(rpy(1));
+        Eigen::Matrix3d E;
+        E << 1.0, sr * tp, cr * tp,
+            0.0, cr, -sr,
+            0.0, sr / cp, cr / cp;
+        return E;
+    }
 
-        /**
-         * @brief d(roll, pitch, yaw) / d(omega) for the body-frame (right) rotation
-         *        perturbation R * Exp(omega), with ZYX angles. nullopt near gimbal lock
-         *        (|cos(pitch)| < 1e-6), where roll and yaw are not defined.
-         */
-        inline std::optional<Eigen::Matrix3d> eulerRateJacobian(const gtsam::Vector3 &rpy)
-        {
-            const double cp = std::cos(rpy(1));
-            if (std::abs(cp) < 1e-6)
-                return std::nullopt;
-            const double sr = std::sin(rpy(0)), cr = std::cos(rpy(0)), tp = std::tan(rpy(1));
-            Eigen::Matrix3d E;
-            E << 1.0, sr * tp, cr * tp,
-                0.0, cr, -sr,
-                0.0, sr / cp, cr / cp;
-            return E;
-        }
+    /// 1-sigma of each roll/pitch/yaw angle of `rotation`, from the 3 x 3 covariance of its body-frame perturbation (NaN at gimbal lock).
+    inline std::array<double, 3> rpySigmas(const gtsam::Rot3 &rotation, const Eigen::Matrix3d &covariance)
+    {
+        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+        const auto E = eulerRateJacobian(rotation.rpy());
+        if (!E)
+            return {nan, nan, nan};
+        const Eigen::Matrix3d propagated = *E * covariance * E->transpose();
+        return {standardDeviation(propagated(0, 0)), standardDeviation(propagated(1, 1)), standardDeviation(propagated(2, 2))};
+    }
+} // namespace Spacetime::internal
 
-        /// 1-sigma of each roll/pitch/yaw angle of `rotation`, from the 3 x 3 covariance of its body-frame perturbation (NaN at gimbal lock).
-        inline std::array<double, 3> rpySigmas(const gtsam::Rot3 &rotation, const Eigen::Matrix3d &covariance)
-        {
-            constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-            const auto E = eulerRateJacobian(rotation.rpy());
-            if (!E)
-                return {nan, nan, nan};
-            const Eigen::Matrix3d propagated = *E * covariance * E->transpose();
-            return {standardDeviation(propagated(0, 0)), standardDeviation(propagated(1, 1)), standardDeviation(propagated(2, 2))};
-        }
-    } // namespace detail
+namespace Spacetime::Visualization
+{
 
     /**
      * @brief 1-sigma of each poseComponents() entry, propagated to first order from
@@ -90,7 +95,7 @@ namespace Spacetime::Visualization
      *        [rotation; translation] with the right (body-frame) perturbation
      *        T = T_hat * Exp(delta). The position's world covariance is R Sigma_tt R^T
      *        (as for the robot view's covariance ellipsoids) and the angles' is
-     *        E Sigma_rr E^T (see detail::eulerRateJacobian). All NaN if `covariance` is
+     *        E Sigma_rr E^T (see internal::eulerRateJacobian). All NaN if `covariance` is
      *        smaller than 6 x 6; the angles are NaN at gimbal lock.
      */
     inline std::array<double, 6> poseSigmas(const gtsam::Pose3 &pose, const Eigen::MatrixXd &covariance)
@@ -100,8 +105,8 @@ namespace Spacetime::Visualization
             return {nan, nan, nan, nan, nan, nan};
         const Eigen::Matrix3d R = pose.rotation().matrix();
         const Eigen::Matrix3d position = R * covariance.block<3, 3>(3, 3) * R.transpose();
-        const auto angles = detail::rpySigmas(pose.rotation(), covariance.block<3, 3>(0, 0));
-        return {detail::standardDeviation(position(0, 0)), detail::standardDeviation(position(1, 1)), detail::standardDeviation(position(2, 2)),
+        const auto angles = internal::rpySigmas(pose.rotation(), covariance.block<3, 3>(0, 0));
+        return {internal::standardDeviation(position(0, 0)), internal::standardDeviation(position(1, 1)), internal::standardDeviation(position(2, 2)),
                 angles[0], angles[1], angles[2]};
     }
 
@@ -117,7 +122,7 @@ namespace Spacetime::Visualization
     };
 
     /**
-     * @brief Plotters by variable C++ type (Types::NodeBase::type). Constructed with the
+     * @brief Plotters by variable C++ type (Types::Node::type). Constructed with the
      *        built-in ones: gtsam::Pose3 (x, y, z, roll, pitch, yaw; see poseComponents),
      *        gtsam::Pose2 (x, y, theta), gtsam::Rot3 (roll, pitch, yaw), double, Eigen
      *        vectors of size 1-6 and gtsam::Vector (one component each, in storage
@@ -148,8 +153,8 @@ namespace Spacetime::Visualization
                         return nanVector(3);
                     const Eigen::Matrix2d R = pose.rotation().matrix();
                     const Eigen::Matrix2d position = R * marginal.block<2, 2>(0, 0) * R.transpose();
-                    return std::vector<double>{detail::standardDeviation(position(0, 0)), detail::standardDeviation(position(1, 1)),
-                                               detail::standardDeviation(marginal(2, 2))};
+                    return std::vector<double>{internal::standardDeviation(position(0, 0)), internal::standardDeviation(position(1, 1)),
+                                               internal::standardDeviation(marginal(2, 2))};
                 });
 
             registerPlotter<gtsam::Rot3>(
@@ -161,7 +166,7 @@ namespace Spacetime::Visualization
                 {
                     if (marginal.rows() < 3 || marginal.cols() < 3)
                         return nanVector(3);
-                    const auto s = detail::rpySigmas(rotation, marginal.block<3, 3>(0, 0));
+                    const auto s = internal::rpySigmas(rotation, marginal.block<3, 3>(0, 0));
                     return std::vector<double>(s.begin(), s.end());
                 });
 
@@ -222,7 +227,7 @@ namespace Spacetime::Visualization
                 return nanVector(size);
             std::vector<double> out(size);
             for (std::size_t i = 0; i < size; i++)
-                out[i] = detail::standardDeviation(marginal(i, i));
+                out[i] = internal::standardDeviation(marginal(i, i));
             return out;
         }
 
@@ -341,7 +346,7 @@ namespace Spacetime::Visualization
     /// The plots of one node variable: one series per component. `supported` is false (and `series` empty) for a type with no registered plotter.
     struct PlotGroup
     {
-        std::string name;                    ///< The node variable's name (Types::NodeBase::names).
+        std::string name;                    ///< The node variable's name (Types::Node::names).
         std::vector<std::string> labels;     ///< One label per component (see VariablePlotter::labels).
         bool supported = true;               ///< Whether a plotter is registered for `type`.
         std::vector<PlotSeries> series;      ///< One series per label; empty if unsupported.
@@ -359,17 +364,17 @@ namespace Spacetime::Visualization
         /// Memberwise equality.
         bool operator==(const VariableLayout &other) const = default;
     };
-    /// The layouts of every variable of one node, in Types::NodeBase::names order.
+    /// The layouts of every variable of one node, in Types::Node::names order.
     using NodeLayout = std::vector<VariableLayout>;
 
     /**
      * @brief The plotted values of every node seen so far, one entry per flat node
      *        index (row-major: row = time, column = arclength, as
-     *        Types::ContinuumRobotState lays them out). Each ingest() refreshes the
+     *        ContinuumRobots::ContinuumRobotState lays them out). Each ingest() refreshes the
      *        rows present in the snapshot; rows that have since left it (e.g.
      *        marginalized by a fixed-lag smoother) keep their last value, so the whole
      *        run stays plottable. Which variables are plotted follows each node's own
-     *        variables (Types::NodeBase::names) -- nothing is specific to a prior.
+     *        variables (Types::Node::names) -- nothing is specific to a prior.
      *        Not thread-safe: use from one (the visualizer's) thread.
      */
     class NodeHistory
@@ -493,7 +498,7 @@ namespace Spacetime::Visualization
 
     private:
         /// Reads every variable of `node` from `snapshot` through its type's plotter.
-        Entry makeEntry(const Types::NodeBase &node, const EstimatorSnapshot &snapshot)
+        Entry makeEntry(const Types::Node &node, const EstimatorSnapshot &snapshot)
         {
             Entry entry;
             entry.valid = true;
@@ -510,7 +515,7 @@ namespace Spacetime::Visualization
                 {
                     variable.supported = false;
                     if (m_warned_types.insert(variable.type).second)
-                        warning() << "NodeHistory: no plotter registered for variable '" << name << "' of type " << variable.type.name()
+                        internal::warning() << "NodeHistory: no plotter registered for variable '" << name << "' of type " << variable.type.name()
                                   << "; it will not be plotted (see PlotterRegistry::registerPlotter).";
                     entry.mean.emplace_back();
                     entry.sigma.emplace_back();
@@ -583,37 +588,42 @@ namespace Spacetime::Visualization
         std::vector<std::vector<double>> components = std::vector<std::vector<double>>(6); ///< [x, y, z, roll, pitch, yaw], each parallel to `x`.
     };
 
-    namespace detail
-    {
-        /// Appends the poseComponents() of `measurement` (a 4 x 4 pose; other shapes are skipped) at `x`.
-        inline void appendPose(GroundTruthPoints &points, double x, const Types::MeasurementBase &measurement)
-        {
-            if (measurement.value.rows() != 4 || measurement.value.cols() != 4)
-                return;
-            const auto c = poseComponents(gtsam::Pose3(Eigen::Matrix4d(measurement.value)));
-            points.x.push_back(x);
-            for (std::size_t i = 0; i < 6; i++)
-                points.components[i].push_back(c[i]);
-        }
+} // namespace Spacetime::Visualization
 
-        /// `points` reordered by ascending x.
-        inline GroundTruthPoints sortedByX(const GroundTruthPoints &points)
+namespace Spacetime::internal
+{
+    /// Appends the poseComponents() of `measurement` (a 4 x 4 pose; other shapes are skipped) at `x`.
+    inline void appendPose(Visualization::GroundTruthPoints &points, double x, const Types::Measurement &measurement)
+    {
+        if (measurement.value.rows() != 4 || measurement.value.cols() != 4)
+            return;
+        const auto c = Visualization::poseComponents(gtsam::Pose3(Eigen::Matrix4d(measurement.value)));
+        points.x.push_back(x);
+        for (std::size_t i = 0; i < 6; i++)
+            points.components[i].push_back(c[i]);
+    }
+
+    /// `points` reordered by ascending x.
+    inline Visualization::GroundTruthPoints sortedByX(const Visualization::GroundTruthPoints &points)
+    {
+        std::vector<std::size_t> order(points.x.size());
+        for (std::size_t i = 0; i < order.size(); i++)
+            order[i] = i;
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b)
+                         { return points.x[a] < points.x[b]; });
+        Visualization::GroundTruthPoints out;
+        for (std::size_t i : order)
         {
-            std::vector<std::size_t> order(points.x.size());
-            for (std::size_t i = 0; i < order.size(); i++)
-                order[i] = i;
-            std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b)
-                             { return points.x[a] < points.x[b]; });
-            GroundTruthPoints out;
-            for (std::size_t i : order)
-            {
-                out.x.push_back(points.x[i]);
-                for (std::size_t c = 0; c < 6; c++)
-                    out.components[c].push_back(points.components[c][i]);
-            }
-            return out;
+            out.x.push_back(points.x[i]);
+            for (std::size_t c = 0; c < 6; c++)
+                out.components[c].push_back(points.components[c][i]);
         }
-    } // namespace detail
+        return out;
+    }
+} // namespace Spacetime::internal
+
+namespace Spacetime::Visualization
+{
 
     /**
      * @brief Pose ground truth against time at `arclength`: the measurements with
@@ -642,8 +652,8 @@ namespace Spacetime::Visualization
         if (closest)
             for (const auto &measurement : *closest)
                 if (measurement->time <= max_time)
-                    detail::appendPose(points, measurement->time, *measurement);
-        return detail::sortedByX(points);
+                    internal::appendPose(points, measurement->time, *measurement);
+        return internal::sortedByX(points);
     }
 
     /// Pose ground truth against arclength at `time`: each sensor's measurement nearest `time`, if within `tolerance`. Ordered by arclength.
@@ -653,7 +663,7 @@ namespace Spacetime::Visualization
         GroundTruthPoints points;
         for (const auto &measurements : sensors)
         {
-            const Types::MeasurementBase *nearest = nullptr;
+            const Types::Measurement *nearest = nullptr;
             double nearest_distance = tolerance;
             for (const auto &measurement : measurements)
             {
@@ -665,9 +675,9 @@ namespace Spacetime::Visualization
                 }
             }
             if (nearest)
-                detail::appendPose(points, nearest->arclength, *nearest);
+                internal::appendPose(points, nearest->arclength, *nearest);
         }
-        return detail::sortedByX(points);
+        return internal::sortedByX(points);
     }
 
     /// Which way a plot panel slices the state.

@@ -35,6 +35,28 @@
 
 namespace Spacetime::Interface::Ros2
 {
+    /**
+     * @brief Initializes ROS2 (rclcpp) for this process, once: later calls do nothing while it
+     *        is running. ROS arguments (e.g. `--ros-args -p use_sim_time:=true`) apply to every
+     *        node. Its SIGINT handler (Ctrl-C) shuts ROS2 down, which ends a running Session.
+     */
+    inline void init(int argc = 0, const char *const *argv = nullptr)
+    {
+        if (rclcpp::ok())
+            return;
+        const char *const name[] = {"spacetime"};
+        if (argc <= 0 || argv == nullptr)
+            rclcpp::init(1, name);
+        else
+            rclcpp::init(argc, argv);
+    }
+
+    /// Shuts ROS2 down: running sessions end.
+    inline void shutdown() { rclcpp::shutdown(); }
+
+    /// Whether ROS2 is initialized and not shut down.
+    inline bool ok() { return rclcpp::ok(); }
+
     /// ROS-specific options of a Session, beyond Interface::SessionOptions.
     struct SessionRosOptions
     {
@@ -57,7 +79,7 @@ namespace Spacetime::Interface::Ros2
      *        with addPoseSensor(), addGyro(), addAccelerometer(), addIMU() and
      *        addKinematicTendon(). Time is the estimator node's ROS clock (see RosClock), so
      *        estimation is always real time: live, or following a replayed /clock. The run
-     *        also ends on rclcpp shutdown (e.g. Ctrl-C). rclcpp::init must have been called.
+     *        also ends on rclcpp shutdown (e.g. Ctrl-C). Ros2::init (or rclcpp::init) must have been called.
      */
     class Session
     {
@@ -65,6 +87,7 @@ namespace Spacetime::Interface::Ros2
         /**
          * @brief Creates the estimator node (nothing runs until start()).
          *        SessionOptions::real_time is ignored (always real time); a negative end_time runs until stopped.
+         *        SessionOptions::clock must be empty (std::invalid_argument): the session follows /clock.
          */
         explicit Session(const Interface::SessionOptions &options = Interface::SessionOptions(), const SessionRosOptions &ros_options = SessionRosOptions());
         /// Requests a stop and joins both executor threads.
@@ -145,6 +168,8 @@ namespace Spacetime::Interface::Ros2
         double endTime() const { return mp_estimator_node->endTime(); }
         /// The time of the first estimate (SessionOptions::start_time), in seconds.
         double startTime() const { return mp_estimator_node->startTime(); }
+        /// The time between estimates (SessionOptions::period), in seconds.
+        double period() const { return mp_estimator_node->period(); }
         /// The current estimation time (see RosClock::now). Safe from any thread.
         double now() const { return mp_estimator_node->clock()->now(); }
         /// Always true: estimation follows the ROS clock.

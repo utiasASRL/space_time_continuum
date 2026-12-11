@@ -15,13 +15,13 @@ import gtsam
 import numpy as np
 
 import spacetime as st
-from spacetime import types
-from spacetime.priors import wnoa
+from spacetime import sensors, types
+from spacetime.continuum_robots import wnoa
 
 LENGTH, NODES, PERIOD, END_TIME = 0.2, 5, 0.1, 1.0
 
 
-class TipSensor(types.SensorBase):
+class TipSensor(sensors.SensorBase):
     """A pose sensor: each measurement becomes GTSAM's PriorFactorPose3 on the interpolated pose."""
 
     def getFactor(self, measurement):
@@ -38,11 +38,10 @@ class Logger(types.Model):
 
 
 def main():
-    state = wnoa.ContinuumRobotState(LENGTH, NODES)
-    reference = wnoa.NodeValues()
-    reference.epsilon(np.array([0.0, 0, 0, 1, 0, 0]))  # straight, [rot, trans]
-    prior = wnoa.Prior(state, reference)
-    state.lock("pose", 0.0, gtsam.Pose3())
+    prior_options = wnoa.PriorOptions()  # the tuned covariances
+    prior_options.base_start_point.epsilon(np.array([0.0, 0, 0, 1, 0, 0]))  # straight, [rot, trans]
+    prior = wnoa.Prior(LENGTH, NODES, prior_options)
+    prior.state().lock("pose", 0.0, gtsam.Pose3())
 
     options = st.EstimatorOptions()
     options.smootherLag = st.Estimator.BATCH_LAG
@@ -57,7 +56,7 @@ def main():
         t = k * PERIOD
         curvature = (math.pi / 2) / LENGTH * t / END_TIME
         tip = gtsam.Pose3.Expmap(LENGTH * np.array([0.0, curvature, 0, 1, 0, 0]))
-        sensor.addMeasurement(types.MeasurementBase(LENGTH, t, tip.matrix(), covariance))
+        sensor.addMeasurement(LENGTH, t, tip.matrix(), covariance)
     estimator.addSensor(sensor)
 
     session_options = st.SessionOptions()

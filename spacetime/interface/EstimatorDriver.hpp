@@ -44,7 +44,7 @@ namespace Spacetime::Interface
         /// Exceptions from Estimator::estimate or the callback propagate.
         void step(double time)
         {
-            debug() << "Running estimator at time: " << time;
+            internal::debug() << "Running estimator at time: " << time;
             m_estimator.estimate(time);
             if (m_tick_callback)
                 m_tick_callback(time);

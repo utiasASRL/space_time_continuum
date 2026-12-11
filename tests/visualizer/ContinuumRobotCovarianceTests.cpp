@@ -13,7 +13,7 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 #include "../TestEstimatorOptions.hpp"
@@ -23,12 +23,12 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using ValuesType = Priors::WNOA::NodeValues<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using ValuesType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
         using ViewType = Visualization::Default::ContinuumRobot<NodeType>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         using MatrixN = Eigen::Matrix<double, 6, 6>;
 
         constexpr unsigned int kSpatialDim = 3;
@@ -38,18 +38,21 @@ namespace Spacetime
         /// (which needs a live OpenGL window), so updateVisualization can run headless.
         struct RobotFixture
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
+            std::shared_ptr<PriorType> prior = makePrior();
+            std::shared_ptr<StateType> state = prior->state();
             std::shared_ptr<ViewType> view = std::make_shared<ViewType>(state);
-            std::shared_ptr<PriorType> prior;
             std::unique_ptr<Estimator> estimator;
 
-            /// @param prefill_ellipsoids Create the ellipsoid actors up front; otherwise the view creates them on the first toggleCovariance().
+            static std::shared_ptr<PriorType> makePrior()
+            {
+                PriorType::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                return std::make_shared<PriorType>(1.0, kSpatialDim, options);
+            }
+
+            /// @param prefill_ellipsoids Create the ellipsoid actors up front; otherwise the view creates them once it first shows them.
             explicit RobotFixture(bool compute_covariance, bool prefill_ellipsoids = true)
             {
-                ValuesType node_reference;
-                node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorType>(state, node_reference);
-
                 EstimatorOptions options = Testing::estimatorOptions(1.0);
                 options.compute_covariance = compute_covariance;
                 estimator = std::make_unique<Estimator>(options);
@@ -113,12 +116,28 @@ namespace Spacetime
         }
     } // namespace
 
-    TEST(ContinuumRobotCovariance, EllipsoidsAreHiddenUntilToggled)
+    TEST(ContinuumRobotCovariance, EllipsoidsAreShownByDefaultWhenTheSnapshotHasACovariance)
     {
         RobotFixture f(/*compute_covariance=*/true);
         f.view->updateVisualization(0.1, 0.1);
+        EXPECT_TRUE(f.view->covarianceShown());
+        EXPECT_EQ(f.visibleEllipsoids(), kSpatialDim);
+
+        f.view->toggleCovariance(); // the user's choice now holds
+        f.view->updateVisualization(0.1, 0.1);
+        EXPECT_FALSE(f.view->covarianceShown());
         EXPECT_EQ(f.visibleEllipsoids(), 0u);
         EXPECT_TRUE(f.view->mp_backbone_actor->GetVisibility()) << "the mean is still drawn";
+    }
+
+    TEST(ContinuumRobotCovariance, EllipsoidsAreHiddenByDefaultWithoutACovariance)
+    {
+        RobotFixture f(/*compute_covariance=*/false, /*prefill_ellipsoids=*/false);
+        f.view->updateVisualization(0.1, 0.1);
+        EXPECT_FALSE(f.view->covarianceShown());
+        EXPECT_TRUE(f.view->mp_covariance_actors.empty()) << "a robot never showing its covariance needs no ellipsoid actors";
+        f.view->toggleCovariance();
+        EXPECT_TRUE(f.view->covarianceShown());
     }
 
     TEST(ContinuumRobotCovariance, OneEllipsoidPerNodeFromTheNodeMarginal)
@@ -200,14 +219,17 @@ namespace Spacetime
         EXPECT_EQ(f.visibleEllipsoids(), 0u);
     }
 
-    TEST(ContinuumRobotCovariance, EllipsoidsAreOnlyCreatedOnceFirstToggledOn)
+    TEST(ContinuumRobotCovariance, EllipsoidsAreOnlyCreatedOnceFirstShown)
     {
         RobotFixture f(/*compute_covariance=*/true, /*prefill_ellipsoids=*/false);
         vtkNew<vtkRenderer> renderer;
         f.view->mp_covariance_renderer = renderer;
+        f.view->toggleCovariance(); // hidden before any snapshot: shown now
+        f.view->toggleCovariance(); // hidden again
         f.view->updateVisualization(0.1, 0.1);
-        EXPECT_TRUE(f.view->mp_covariance_actors.empty()) << "a robot never showing its covariance needs no ellipsoid actors";
-        EXPECT_EQ(renderer->GetActors()->GetNumberOfItems(), 0);
+        EXPECT_EQ(f.visibleEllipsoids(), 0u);
+        const std::size_t created = f.view->mp_covariance_actors.size();
+        ASSERT_EQ(created, RobotFixture::kMaxEllipsoids) << "created when first shown";
 
         f.view->toggleCovariance();
         ASSERT_EQ(f.view->mp_covariance_actors.size(), RobotFixture::kMaxEllipsoids);

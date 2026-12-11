@@ -11,30 +11,32 @@
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/functions.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 
-namespace Spacetime::Priors::WNOA
+namespace Spacetime::ContinuumRobots::WNOA
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
+    using TestNode = Node<Pose>;
+    using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
     using ValueType = WNOA::NodeValues<Pose>; 
 
     TEST(WNOA, PriorExtension)
     {
         // 4 spatial node robot (3 spatial factors)
         unsigned int spatial_dim = 4;
-        auto state = std::make_shared<StateType>(1.0, spatial_dim);
-
         ValueType node_reference;
         node_reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
         // The factor counts below are those of the Lie-algebra (experimental) factors.
-        PriorOptions options;
+        PriorOptions<Pose> options;
         options.factor_type = FactorType::Experimental;
-        std::shared_ptr<Prior<Pose>> prior = std::make_shared<Prior<Pose>>(state, node_reference, Prior<Pose>::Matrix3N::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), Prior<Pose>::MatrixN::Identity(), options);
+        options.base_start_point = node_reference;
+        options.Q0 = Prior<Node<Pose>>::Matrix3N::Identity();
+        options.Q1 = options.Q2 = options.Q3 = options.Q4 = Prior<Node<Pose>>::MatrixN::Identity();
+        std::shared_ptr<Prior<Node<Pose>>> prior = std::make_shared<Prior<Node<Pose>>>(1.0, spatial_dim, options);
+        auto state = prior->state();
 
         gtsam::Values current_values, new_values;
-        KeyManager key_manager;
+        Spacetime::Types::KeyManager key_manager;
 
         // Initialize the state at time 0
         std::vector<std::shared_ptr<gtsam::NonlinearFactor>> new_factors0 = prior->extendState(key_manager, 0.0, current_values, new_values);
@@ -65,7 +67,7 @@ namespace Spacetime::Priors::WNOA
         // A measurement at the newest node's time is resolved exactly on it -- no extrapolation.
         auto noise_model = gtsam::noiseModel::Gaussian::Covariance(Eigen::Matrix<double, 6, 6>::Identity());
         auto inner_factor = std::make_shared<gtsam::PriorFactor<Pose>>(
-            Interpolator<Pose>::InterpolatedKeys::Pose(), Pose(), noise_model);
+            Interpolator<Node<Pose>>::InterpolatedKeys::Pose(), Pose(), noise_model);
         auto factor = prior->getOuterFactor(0.51, 0.0, inner_factor);
         ASSERT_NE(factor, nullptr);
         EXPECT_EQ(factor->keys().size(), 3u);
@@ -76,7 +78,7 @@ namespace Spacetime::Priors::WNOA
         // 4 spatial node robot (3 spatial factors)
         unsigned int spatial_dim = 4;
         auto state = std::make_shared<StateType>(1.0, spatial_dim);
-        KeyManager key_manager;
+        Spacetime::Types::KeyManager key_manager;
 
         // Add one state at time 0.1
         state->addStateAtTime(key_manager, 0.1);

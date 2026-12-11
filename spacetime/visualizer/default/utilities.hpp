@@ -15,6 +15,7 @@
 #include <vtkProperty.h>
 
 #include <spacetime/estimator/utilities/Ellipsoid.hpp>
+#include <spacetime/visualizer/VisualizerOptions.hpp>
 
 namespace Spacetime::Visualization::Default::Utilities
 {
@@ -83,6 +84,23 @@ namespace Spacetime::Visualization::Default::Utilities
      * @throws std::runtime_error if the file is missing or holds no geometry.
      */
     vtkSmartPointer<vtkPolyData> loadSTLMesh(const std::string &path, double scale = 1.0);
+
+    /**
+     * @brief Checks `options` (see MeshOptions): a positive, finite scale, a colour in [0, 1]
+     *        and an opacity in (0, 1].
+     * @param who The caller, for the message (e.g. "Default::SceneMesh").
+     * @throws std::invalid_argument naming the first field out of range.
+     */
+    void validateMeshOptions(const MeshOptions &options, const std::string &who);
+
+    /**
+     * @brief The actor of the STL mesh at `path`, drawn as `options` say: read, scaled and
+     *        offset once (its user matrix then places it, e.g. a robot's frame each frame),
+     *        with the shared surface material, its colour and opacity. Not pickable; visible.
+     * @throws std::invalid_argument if `options` are invalid (see validateMeshOptions).
+     * @throws std::runtime_error if the mesh cannot be read (see loadSTLMesh).
+     */
+    vtkSmartPointer<vtkActor> createMeshActor(const std::string &path, const MeshOptions &options, const std::string &who);
 
     /// Copies `matrix` into a new vtkMatrix4x4.
     vtkSmartPointer<vtkMatrix4x4> toVtkMatrix(const Eigen::Matrix4d &matrix);

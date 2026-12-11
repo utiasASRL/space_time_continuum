@@ -25,7 +25,7 @@
 #include <gtsam/nonlinear/Values.h>
 
 #include <spacetime/estimator/PosteriorCovariance.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 
 namespace Spacetime::Utilities
 {
@@ -58,13 +58,13 @@ namespace Spacetime::Utilities
      *           it is available.
      *        With T_ib and a right perturbation, the pose error Log(T_est^-1 T_gt) and its
      *        covariance equal the legacy T_bi left-perturbation ones up to this reordering.
-     *        Samples outside the estimate's extent (see StatefulModel::query) are skipped.
+     *        Samples outside the estimate's extent (see StatefulBase::query) are skipped.
      *
      *        For a prior whose node holds no velocity (e.g. WNOAQuasiStatic, pose and
      *        strain) or neither strain nor velocity (e.g. WNOV, pose only), the format is
      *        kept: the missing parts are written as nan, and the covariance holds the
      *        leading 12 x 12 (or 6 x 6) block with nan elsewhere.
-     * @tparam PriorT The prior (e.g. WNOA::Prior<Pose>, WNOV::Prior<Pose>), whose ValuesType
+     * @tparam PriorT The prior (e.g. WNOA::Prior<WNOA::Node<Pose>>, WNOV::Prior<WNOV::Node<Pose>>), whose ValuesType
      *         provides pose() and, optionally, epsilon() and, with it, varpi().
      * @param prior The prior whose interpolation queries the estimate.
      * @param values The estimate (e.g. WindowHistory::values or Estimator::getCurrentValues).
@@ -81,7 +81,7 @@ namespace Spacetime::Utilities
         const PriorT &prior,
         const gtsam::Values &values,
         const std::function<const PosteriorCovariance *(double)> &posterior_at,
-        const std::vector<std::shared_ptr<Types::SensorBase>> &ground_truth_sensors,
+        const std::vector<std::shared_ptr<Sensors::SensorBase>> &ground_truth_sensors,
         const std::string &logs_dir)
     {
         using ValuesType = typename PriorT::ValuesType;
@@ -94,7 +94,7 @@ namespace Spacetime::Utilities
 
         // Ground-truth sensors are never drained by an estimator, so their queues still
         // hold every sample; copy them rather than consuming them.
-        std::vector<Types::SensorBase::pMeasurementType> samples;
+        std::vector<Sensors::SensorBase::pMeasurementType> samples;
         for (const auto &sensor : ground_truth_sensors)
         {
             const auto queued = sensor->peekAll();
@@ -159,7 +159,7 @@ namespace Spacetime::Utilities
         const PriorT &prior,
         const gtsam::Values &values,
         const PosteriorCovariance *posterior,
-        const std::vector<std::shared_ptr<Types::SensorBase>> &ground_truth_sensors,
+        const std::vector<std::shared_ptr<Sensors::SensorBase>> &ground_truth_sensors,
         const std::string &logs_dir)
     {
         return exportGroundTruthPredictions(

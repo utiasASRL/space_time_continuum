@@ -59,7 +59,7 @@ namespace Spacetime::Visualization::Default
 
     private:
         /// `*sensor`, or throws std::invalid_argument if it is null (so the check runs before m_history subscribes).
-        static Types::SensorBase &requireSensor(const std::shared_ptr<Sensors::PoseSensor<ValuesT>> &sensor)
+        static Sensors::SensorBase &requireSensor(const std::shared_ptr<Sensors::PoseSensor<ValuesT>> &sensor)
         {
             if (!sensor)
                 throw std::invalid_argument("Default::PoseSensor requires a non-null sensor.");

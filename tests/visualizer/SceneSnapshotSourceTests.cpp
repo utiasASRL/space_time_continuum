@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 
@@ -18,23 +18,16 @@ namespace Spacetime::Visualization::Default
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         constexpr double kLag = 0.1;
 
-        VisualizerOptions sceneOptions(bool online)
-        {
-            VisualizerOptions options;
-            options.online = online;
-            return options;
-        }
-
         struct RobotRun
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorT> prior = std::make_shared<PriorT>(state, Priors::WNOA::NodeValues<Pose>());
+            std::shared_ptr<PriorT> prior = std::make_shared<PriorT>(1.0, 3);
+            std::shared_ptr<StateType> state = prior->state();
             Estimator estimator;
 
             explicit RobotRun(double lag) : estimator(Testing::estimatorOptions(lag)) { estimator.addPrior(prior); }
@@ -52,7 +45,7 @@ namespace Spacetime::Visualization::Default
     TEST(SceneSnapshotSource, OfflineGivesTheSnapshotOfTheEstimateTime)
     {
         RobotRun run(kLag);
-        Scene scene(sceneOptions(false));
+        Scene scene;
         const auto source = scene.snapshotSource(run.estimator);
         run.estimate();
 
@@ -66,7 +59,7 @@ namespace Spacetime::Visualization::Default
     TEST(SceneSnapshotSource, OnlineGivesTheLatestSnapshot)
     {
         RobotRun run(kLag);
-        Scene scene(sceneOptions(true));
+        Scene scene(VisualizerOptions(), RunInfo{-1.0, true, -1.0});
         const auto source = scene.snapshotSource(run.estimator);
         run.estimate();
         EXPECT_EQ(source(0.3), run.estimator.getSnapshot());
@@ -75,7 +68,7 @@ namespace Spacetime::Visualization::Default
     TEST(SceneSnapshotSource, BatchGivesItsOneSnapshot)
     {
         RobotRun run(Estimator::BATCH_LAG);
-        Scene scene(sceneOptions(false));
+        Scene scene;
         const auto source = scene.snapshotSource(run.estimator);
         run.estimate();
         run.estimator.finalize();
@@ -86,7 +79,7 @@ namespace Spacetime::Visualization::Default
     {
         RobotRun run(kLag);
         run.estimate(); // before the scene asks: nothing recorded
-        Scene scene(sceneOptions(false));
+        Scene scene;
         const auto source = scene.snapshotSource(run.estimator);
         EXPECT_EQ(source(0.3), run.estimator.getSnapshot());
     }
@@ -94,7 +87,7 @@ namespace Spacetime::Visualization::Default
     TEST(SceneSnapshotSource, OneEstimatorPerScene)
     {
         RobotRun a(kLag), b(kLag);
-        Scene scene(sceneOptions(false));
+        Scene scene;
         scene.snapshotSource(a.estimator);
         EXPECT_NO_THROW(scene.snapshotSource(a.estimator));
         EXPECT_THROW(scene.snapshotSource(b.estimator), std::logic_error);
@@ -105,7 +98,7 @@ namespace Spacetime::Visualization::Default
         RobotRun run(kLag);
         Scene::SnapshotSource source;
         {
-            Scene scene(sceneOptions(false));
+            Scene scene;
             source = scene.snapshotSource(run.estimator);
             run.estimator.estimate(0.0);
         }
@@ -118,7 +111,7 @@ namespace Spacetime::Visualization::Default
     // mutex aborts).
     TEST(SceneSnapshotSource, TheSceneMayOutliveTheEstimator)
     {
-        auto scene = std::make_unique<Scene>(sceneOptions(false));
+        auto scene = std::make_unique<Scene>();
         {
             RobotRun run(kLag);
             scene->snapshotSource(run.estimator);
@@ -155,7 +148,7 @@ namespace Spacetime::Visualization::Default
     TEST(SceneSnapshotSource, AFixedLagReplayDrawsTheRobotThroughoutTheRun)
     {
         RobotRun run(kLag);
-        Scene scene(sceneOptions(false));
+        Scene scene;
         ContinuumRobot<NodeType> view(run.state);
         view.bindPriorInterpolator(run.prior);
         view.bindSnapshotSource(scene.snapshotSource(run.estimator));

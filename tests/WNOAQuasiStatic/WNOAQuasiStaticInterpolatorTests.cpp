@@ -7,18 +7,18 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/WNOAQuasiStatic.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOAQuasiStatic.hpp>
 
-namespace Spacetime::Priors::WNOAQuasiStatic
+namespace Spacetime::ContinuumRobots::WNOAQuasiStatic
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
+        using TestNode = Node<Pose>;
         using ValuesType = NodeValues<Pose>;
-        using PriorType = Prior<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
+        using PriorType = Prior<Node<Pose>>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
         using Matrix12 = Eigen::Matrix<double, 12, 12>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
@@ -26,13 +26,22 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         const Matrix6 Q2 = Vector6(0.6, 0.5, 0.4, 0.3, 0.2, 0.1).asDiagonal();
         const Vector6 epsilon0 = (Vector6() << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0).finished();
 
+        PriorType::Options priorOptions()
+        {
+            PriorType::Options options;
+            options.base_start_point = ValuesType(Pose(), epsilon0);
+            options.Q0 = Matrix12::Identity();
+            options.Q2 = Q2;
+            return options;
+        }
+
         /// A 3-node, unit-length robot with two rows (t = 0 and t = 1), each set to a
         /// different bent shape.
         struct Fixture
         {
-            KeyManager km;
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 3);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, ValuesType(Pose(), epsilon0), Matrix12::Identity(), Q2);
+            Spacetime::Types::KeyManager km;
+            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(1.0, 3, priorOptions());
+            std::shared_ptr<StateType> state = prior->state();
             gtsam::Values values;
 
             Fixture()
@@ -57,7 +66,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
                 return ValuesType(Pose::Expmap((0.5 * n) * strain), strain);
             }
 
-            std::shared_ptr<NodeType> node(unsigned int row, unsigned int n) const { return state->estimation_nodes.at(row * 3 + n); }
+            std::shared_ptr<TestNode> node(unsigned int row, unsigned int n) const { return state->estimation_nodes.at(row * 3 + n); }
 
             std::shared_ptr<ValuesType> query(double time, double arclength, Eigen::MatrixXd *cov = nullptr) const
             {
@@ -80,7 +89,7 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         // In arclength, WNOA's (pose, strain) block never depends on the velocity, so the
         // quasi-static interpolation is exactly that block of WNOA::Interpolator's.
         Fixture f;
-        const WNOA::Interpolator<Pose> wnoa(Matrix6::Identity(), Q2, Matrix6::Identity(), Matrix6::Identity());
+        const WNOA::Interpolator<WNOA::Node<Pose>> wnoa(Matrix6::Identity(), Q2, Matrix6::Identity(), Matrix6::Identity());
         for (const double s : {0.1, 0.25, 0.4})
         {
             Eigen::MatrixXd cov;
@@ -100,8 +109,8 @@ namespace Spacetime::Priors::WNOAQuasiStatic
 
     TEST(WNOAQuasiStaticInterpolator, ArclengthJacobianIsTheWNOAInterpolatorsPoseStrainSlice)
     {
-        const WNOA::Interpolator<Pose> wnoa(Matrix6::Identity(), Q2, Matrix6::Identity(), Matrix6::Identity());
-        const Interpolator<Pose> interpolator(Q2);
+        const WNOA::Interpolator<WNOA::Node<Pose>> wnoa(Matrix6::Identity(), Q2, Matrix6::Identity(), Matrix6::Identity());
+        const Interpolator<Node<Pose>> interpolator(Q2);
         gtsam::Matrix wnoa_jac, jac;
         wnoa.interpolateSpace(0.0, 0.5, 0.2, asWNOA(Fixture::shape(0, 1)), asWNOA(Fixture::shape(0, 2)), &wnoa_jac);
         interpolator.interpolateSpace(0.0, 0.5, 0.2, Fixture::shape(0, 1), Fixture::shape(0, 2), &jac);
@@ -178,9 +187,8 @@ namespace Spacetime::Priors::WNOAQuasiStatic
     TEST(WNOAQuasiStaticInterpolator, ArclengthExtrapolationFollowsTheStrain)
     {
         // Past the tip, the WNOA (pose, strain) extrapolation is the constant-strain arc.
-        auto state = std::make_shared<StateType>(1.0, 3);
-        KeyManager km;
-        PriorType prior(state, ValuesType(Pose(), epsilon0), Matrix12::Identity(), Q2);
+        Spacetime::Types::KeyManager km;
+        PriorType prior(1.0, 3, priorOptions());
         gtsam::Values values, new_values;
         prior.extendState(km, 0.0, values, new_values);
         values.insert(new_values);
@@ -190,4 +198,4 @@ namespace Spacetime::Priors::WNOAQuasiStatic
         EXPECT_TRUE(extrapolated->pose().equals(Pose::Expmap(1.5 * epsilon0), 1e-12));
         EXPECT_TRUE(extrapolated->epsilon().isApprox(epsilon0));
     }
-} // namespace Spacetime::Priors::WNOAQuasiStatic
+} // namespace Spacetime::ContinuumRobots::WNOAQuasiStatic

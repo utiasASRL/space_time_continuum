@@ -15,7 +15,7 @@
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/utilities/Ellipsoid.hpp>
 #include <spacetime/estimator/joint_models/Joint.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/estimator/utilities/RobotShape.hpp>
 #include <spacetime/interface/ros2/Conversions.hpp>
@@ -32,10 +32,9 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using Marker = visualization_msgs::msg::Marker;
 
         constexpr unsigned int kSpatialDim = 4;
@@ -43,10 +42,9 @@ namespace Spacetime
         /// Straight robots along z (unit strain), the second one shifted along x.
         struct PublisherRig
         {
-            std::shared_ptr<StateType> state_a = std::make_shared<StateType>(1.0, kSpatialDim);
-            std::shared_ptr<StateType> state_b = std::make_shared<StateType>(0.5, kSpatialDim);
             std::shared_ptr<PriorT> prior_a, prior_b;
-            KeyManager km;
+            std::shared_ptr<StateType> state_a, state_b;
+            Spacetime::Types::KeyManager km;
             gtsam::Values values;
             std::shared_ptr<const EstimatorSnapshot> snapshot;
 
@@ -63,12 +61,14 @@ namespace Spacetime
 
             PublisherRig()
             {
-                ValueType reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior_a = std::make_shared<PriorT>(state_a, reference);
-                ValueType reference_b = reference;
-                reference_b.pose(Pose(gtsam::Rot3(), gtsam::Point3(0.2, 0.0, 0.0)));
-                prior_b = std::make_shared<PriorT>(state_b, reference_b);
+                PriorT::Options prior_options;
+                prior_options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 0, 0, 1.0).finished());
+                prior_a = std::make_shared<PriorT>(1.0, kSpatialDim, prior_options);
+                PriorT::Options prior_options_b = prior_options;
+                prior_options_b.base_start_point.pose(Pose(gtsam::Rot3(), gtsam::Point3(0.2, 0.0, 0.0)));
+                prior_b = std::make_shared<PriorT>(0.5, kSpatialDim, prior_options_b);
+                state_a = prior_a->state();
+                state_b = prior_b->state();
 
                 clock->tryStart();
                 options.rate = 0.0; // published by hand (publishLatest)

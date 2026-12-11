@@ -7,7 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include "TestEstimatorOptions.hpp"
@@ -15,17 +15,12 @@
 namespace Spacetime
 {
     using Pose = gtsam::Pose3;
-    using NodeType = Priors::WNOA::Node<Pose>;
-    using StateType = Types::ContinuumRobotState<NodeType>;
-    using ValueType = Priors::WNOA::NodeValues<Pose>;
 
     namespace
     {
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior(unsigned int spatial_dim)
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior(unsigned int spatial_dim)
         {
-            auto state = std::make_shared<StateType>(1.0, spatial_dim);
-            ValueType node_reference;
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, node_reference);
+            return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, spatial_dim);
         }
     }
 
@@ -109,6 +104,34 @@ namespace Spacetime
         }
         writer.join();
         EXPECT_GT(reads.load(), 0);
+    }
+
+    // A query on a snapshot from another thread (tutorial 3's reader) reads the prior's node
+    // grid while the estimating thread appends rows to it: it must never see the grid
+    // mid-append (a reallocating node vector, a row with its time but not its nodes).
+    TEST(EstimatorSnapshot, ConcurrentEstimateAndQueryOnTheSnapshot)
+    {
+        auto prior = makePrior(4);
+        Estimator estimator(Testing::estimatorOptions(0.5));
+        estimator.addPrior(prior);
+
+        std::atomic<bool> stop{false};
+        std::thread writer([&]()
+                           {
+            for (int k = 0; k < 500; k++)
+                estimator.estimate(0.01 * k);
+            stop = true; });
+
+        int resolved = 0;
+        while (!stop)
+            if (const auto snapshot = estimator.getSnapshot())
+                if (const auto values = prior->query(snapshot->time, 0.5, *snapshot))
+                {
+                    EXPECT_TRUE(values->pose().translation().allFinite());
+                    resolved++;
+                }
+        writer.join();
+        EXPECT_GT(resolved, 0);
     }
 
     TEST(EstimatorSnapshot, WaitForSnapshotNewerThanTimesOutWithoutAnEstimate)

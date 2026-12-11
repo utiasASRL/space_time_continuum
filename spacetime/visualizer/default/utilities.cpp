@@ -206,6 +206,42 @@ namespace Spacetime::Visualization::Default::Utilities
         return mesh;
     }
 
+    void validateMeshOptions(const MeshOptions &options, const std::string &who)
+    {
+        if (!(options.scale > 0.0 && std::isfinite(options.scale)))
+            throw std::invalid_argument(who + ": the mesh's scale must be positive and finite.");
+        if (!options.offset.matrix().allFinite())
+            throw std::invalid_argument(who + ": the mesh's offset must be finite.");
+        if (options.color && !(options.color->allFinite() && options.color->minCoeff() >= 0.0 && options.color->maxCoeff() <= 1.0))
+            throw std::invalid_argument(who + ": the mesh's colour must be RGB, each channel in [0, 1].");
+        if (!(options.opacity > 0.0 && options.opacity <= 1.0))
+            throw std::invalid_argument(who + ": the mesh's opacity must be in (0, 1].");
+    }
+
+    vtkSmartPointer<vtkActor> createMeshActor(const std::string &path, const MeshOptions &options, const std::string &who)
+    {
+        validateMeshOptions(options, who);
+        vtkSmartPointer<vtkTransform> transform = vtkSmartPointer<vtkTransform>::New();
+        transform->SetMatrix(toVtkMatrix(options.offset.matrix()));
+        vtkSmartPointer<vtkTransformPolyDataFilter> filter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
+        filter->SetInputData(loadSTLMesh(path, options.scale));
+        filter->SetTransform(transform);
+        filter->Update();
+        vtkSmartPointer<vtkPolyData> mesh = vtkSmartPointer<vtkPolyData>::New();
+        mesh->ShallowCopy(filter->GetOutput());
+
+        vtkSmartPointer<vtkPolyDataMapper> mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        mapper->SetInputData(mesh);
+        vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        applySurfaceMaterial(actor->GetProperty());
+        if (options.color)
+            actor->GetProperty()->SetColor(options.color->x(), options.color->y(), options.color->z());
+        actor->GetProperty()->SetOpacity(options.opacity);
+        actor->SetPickable(false);
+        return actor;
+    }
+
     void setUserMatrix(vtkProp3D *prop, const Eigen::Matrix4d &matrix)
     {
         vtkMatrix4x4 *user = prop->GetUserMatrix();

@@ -26,14 +26,15 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include <spacetime/estimator/types/ActuatorBase.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/types/InterpolatedKeys.hpp>
 #include <spacetime/estimator/types/Robot.hpp>
-#include <spacetime/estimator/types/SensorBase.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 #include <spacetime/estimator/BayesTreeCovariance.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/LockedFactor.hpp>
@@ -61,7 +62,8 @@ namespace Spacetime
         Smoother smoother = Smoother::Batch;
         /// Levenberg-Marquardt parameters of the batch solve and of the batch fixed-lag smoother.
         /// Only the batch solve honors orderingType (METIS by default: nested dissection keeps
-        /// large problems sparse); the batch fixed-lag smoother always orders with constrained COLAMD.
+        /// large problems sparse; a graph in unlinked parts, which METIS cannot order, is ordered
+        /// with COLAMD); the batch fixed-lag smoother always orders with constrained COLAMD.
         gtsam::LevenbergMarquardtParams lm_params = defaultLMParams();
         /// Parameters of the incremental fixed-lag smoother (Smoother::Incremental).
         gtsam::ISAM2Params isam2_params;
@@ -88,7 +90,7 @@ namespace Spacetime
     class Estimator
     {
     public:
-        using pSensorType = std::shared_ptr<Types::SensorBase>; ///< Shared pointer to a sensor model.
+        using pSensorType = std::shared_ptr<Sensors::SensorBase>; ///< Shared pointer to a sensor model.
         using pModelType = Types::pModelType;                   ///< Shared pointer to any model.
 
         /// smootherLag value selecting batch mode (see EstimatorOptions::smootherLag).
@@ -193,7 +195,7 @@ namespace Spacetime
          * @brief Adds a model to build factors from (see Types::Model). Models run in the
          *        order they were added.
          * @throws std::invalid_argument for a null model, or a stateful model (e.g. a prior,
-         *         see Types::StatefulModel) whose state another stateful model added already
+         *         see Types::StatefulModelBase) whose state another stateful model added already
          *         extends.
          */
         void addModel(const pModelType &model) { addModels({model}); }
@@ -204,18 +206,20 @@ namespace Spacetime
         /// Same as addModel.
         void addSensor(pSensorType sensor) { addModel(sensor); }
 
-        /// Same as addModel, for an actuator (see Types::ActuatorBase).
-        void addActuator(std::shared_ptr<Types::ActuatorBase> actuator) { addModel(actuator); }
+        /// Same as addModel, for an actuator (see Actuators::ActuatorBase).
+        void addActuator(std::shared_ptr<Actuators::ActuatorBase> actuator) { addModel(actuator); }
 
         /**
          * @brief Same as addModel.
-         * @tparam T A Types::StatefulModel type (e.g. a WNOA prior).
+         * @tparam T A Types::StatefulModelBase type (e.g. a WNOA prior).
          */
         template <Types::StatefulType T>
         void addPrior(std::shared_ptr<T> prior_model) { addModel(prior_model); }
 
         /// The measurement queues of every model added (sensors and actuators), in the order added.
         const std::vector<Types::pMeasurementQueueType> &getMeasurementQueues() const { return mp_measurement_queues; }
+        /// Every model added (priors, sensors, actuators, joints, end effectors, ...), in the order added. Not thread-safe against addModel.
+        const std::vector<pModelType> &models() const { return mp_models; }
 
         /// True if the estimator was built with smootherLag == BATCH_LAG.
         bool isBatch() const { return m_batch; }
@@ -259,7 +263,15 @@ namespace Spacetime
                 return;
 
             const auto solve_start = std::chrono::steady_clock::now();
-            gtsam::LevenbergMarquardtOptimizer optimizer(m_pending_graph, m_pending_values, m_options.lm_params);
+            gtsam::LevenbergMarquardtParams params = m_options.lm_params;
+            // GTSAM's METIS ordering crashes on a graph in several unlinked parts (e.g. a custom
+            // node's variable with only a prior on it): order those with COLAMD instead.
+            if (params.orderingType == gtsam::Ordering::METIS && hasUnlinkedParts(m_pending_graph))
+            {
+                internal::info() << "Batch solve: the factor graph has unlinked parts, which METIS cannot order; ordering with COLAMD.";
+                params.orderingType = gtsam::Ordering::COLAMD;
+            }
+            gtsam::LevenbergMarquardtOptimizer optimizer(m_pending_graph, m_pending_values, params);
             const gtsam::Values solution = optimizer.optimize();
             m_batch_result = {optimizer.iterations(), m_pending_graph.error(m_pending_values), optimizer.error()};
             m_smoother->update(m_pending_graph, solution, m_pending_timestamps); // stores it (see the constructor)
@@ -284,7 +296,7 @@ namespace Spacetime
             m_runtime.record(RuntimePhase::Solve, seconds(solve_start, solve_end));
             if (m_compute_covariance)
                 m_runtime.record(RuntimePhase::Covariance, seconds(solve_end, covariance_end));
-            info() << "Batch solve: error " << m_batch_result.initial_error << " -> " << m_batch_result.final_error << " in "
+            internal::info() << "Batch solve: error " << m_batch_result.initial_error << " -> " << m_batch_result.final_error << " in "
                    << m_batch_result.iterations << " iterations (" << m_runtime.last().solve << " s).";
             publishSnapshot(getCurrentTimestamp());
         }
@@ -432,7 +444,7 @@ namespace Spacetime
             {
                 auto factors = model->getNewFactors(time, new_values);
                 new_factors.insert(new_factors.end(), factors.begin(), factors.end());
-                debug() << "Added " << factors.size() << " factors from a model at time: " << time;
+                internal::debug() << "Added " << factors.size() << " factors from a model at time: " << time;
             }
 
             // Locked variables (see Types::Model::lockedValues) are known constants, not
@@ -464,7 +476,7 @@ namespace Spacetime
             if (m_batch)
             {
                 // Defer the solve: the new states join the initial guess so that later
-                // extensions can build on them (see Types::StatefulModel::extendState).
+                // extensions can build on them (see Types::StatefulBase::extendState).
                 m_pending_graph.push_back(new_graph);
                 m_pending_values.insert(new_values);
                 m_pending_timestamps.insert(timestamps.begin(), timestamps.end());
@@ -519,7 +531,7 @@ namespace Spacetime
             std::vector<const Types::State *> extended_states;
             const auto stateOf = [](const pModelType &model) -> const Types::State *
             {
-                const auto *stateful = dynamic_cast<const Types::StatefulModel<> *>(model.get());
+                const auto *stateful = dynamic_cast<const Types::StatefulBase *>(model.get());
                 return stateful ? stateful->state().get() : nullptr;
             };
             for (const auto &model : mp_models)
@@ -555,7 +567,7 @@ namespace Spacetime
         gtsam::Values m_locked_values;                        // locked variables (constants), see Types::Model::lockedValues
         std::map<gtsam::Key, double> m_locked_timestamps;     // their node times, for pruneLockedValues()
 
-        KeyManager key_manager;                               // Manager for generating unique keys
+        Types::KeyManager key_manager;                               // Manager for generating unique keys
 
         bool m_batch = false;                                 // smootherLag == BATCH_LAG, see finalize()
         gtsam::NonlinearFactorGraph m_pending_graph;          // batch mode: factors awaiting finalize()
@@ -573,9 +585,43 @@ namespace Spacetime
         /**
          * @brief The factorization of the current solution, built on first use.
          * @param linked_groups Key groups whose pairs should all be recoverable from the Bayes
-         *        tree (see BayesTreeCovariance::linkingFactors). Only used when the
+         *        tree (see internal::BayesTreeCovariance::linkingFactors). Only used when the
          *        factorization is built; the covariances do not depend on it.
          */
+        /// Whether `graph`'s variables form more than one connected part (variables sharing no factor, directly or through others).
+        static bool hasUnlinkedParts(const gtsam::NonlinearFactorGraph &graph)
+        {
+            std::unordered_map<gtsam::Key, gtsam::Key> parent;
+            const auto find = [&parent](gtsam::Key key)
+            {
+                gtsam::Key root = key;
+                while (parent.at(root) != root)
+                    root = parent.at(root);
+                while (parent.at(key) != root) // path compression
+                    key = std::exchange(parent.at(key), root);
+                return root;
+            };
+            for (const auto &factor : graph)
+            {
+                if (!factor || factor->keys().empty())
+                    continue;
+                for (const gtsam::Key key : factor->keys())
+                    parent.try_emplace(key, key);
+                const gtsam::Key first = find(factor->keys().front());
+                for (const gtsam::Key key : factor->keys())
+                    parent.at(find(key)) = first;
+            }
+            std::optional<gtsam::Key> root;
+            for (const auto &[key, unused] : parent)
+            {
+                const gtsam::Key r = find(key);
+                if (root && *root != r)
+                    return true;
+                root = r;
+            }
+            return false;
+        }
+
         const BayesTreeMarginals &marginals(const std::vector<gtsam::KeyVector> &linked_groups = {}) const
         {
             if (!m_marginals)
@@ -587,7 +633,7 @@ namespace Spacetime
                     auto constraint = std::dynamic_pointer_cast<gtsam::NonlinearEqualityConstraint>(factor);
                     return constraint && constraint->isHardConstraint(); });
                 gtsam::GaussianFactorGraph linear = *factors.linearize(m_estimated_values);
-                linear.push_back(BayesTreeCovariance::linkingFactors(linked_groups, m_estimated_values));
+                linear.push_back(internal::BayesTreeCovariance::linkingFactors(linked_groups, m_estimated_values));
                 m_marginals.emplace(linear, m_estimated_values, constrained ? gtsam::Marginals::QR : gtsam::Marginals::CHOLESKY);
             }
             return *m_marginals;
@@ -699,7 +745,7 @@ namespace Spacetime
             }
             catch (const std::exception &e)
             {
-                warning() << "Estimator: posterior covariance extraction failed (" << e.what() << "); no covariance is published for this estimate.";
+                internal::warning() << "Estimator: posterior covariance extraction failed (" << e.what() << "); no covariance is published for this estimate.";
                 return nullptr;
             }
         }

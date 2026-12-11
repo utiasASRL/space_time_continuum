@@ -9,6 +9,8 @@
  * @brief Key allocation and timestamp bookkeeping shared by every Types::Model.
  */
 
+namespace Spacetime::Types
+{
 /**
  * @brief Allocates per-character gtsam::Symbol keys and records each key's timestamp for
  *        the fixed-lag smoother, which marginalizes a key once its timestamp falls out of
@@ -28,6 +30,17 @@ public:
     return key;
   }
 
+  /**
+   * @brief Moves an existing `key` to `timestamp`, for a variable that belongs to every time
+   *        (e.g. Biases::ConstantBias's): stamped with each new estimate's time, it stays
+   *        in the smoother's window and is never marginalized.
+   * @throws std::out_of_range for a key not made here.
+   */
+  void restamp(gtsam::Key key, double timestamp) {
+    allTimestamps_.at(key) = timestamp;
+    pendingTimestamps_[key] = timestamp;
+  }
+
   /// The timestamps of the keys made since the last call, emptying that set. Called once per Estimator::estimate().
   KeyTimestampMap drainPending() {
     KeyTimestampMap out = std::move(pendingTimestamps_);
@@ -43,3 +56,4 @@ private:
   KeyTimestampMap allTimestamps_;            ///< Every key ever made (never pruned).
   KeyTimestampMap pendingTimestamps_;        ///< Keys made since the last drainPending().
 };
+} // namespace Spacetime::Types

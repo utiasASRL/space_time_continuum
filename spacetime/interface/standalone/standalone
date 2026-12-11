@@ -16,7 +16,7 @@
 #include <spacetime/interface/standalone/EstimatorRunner.hpp>
 #include <spacetime/interface/standalone/FileDataloader.hpp>
 #include <spacetime/interface/standalone/Interface.hpp>
-#include <spacetime/interface/standalone/ThreadedDataloader.hpp>
+#include <spacetime/interface/standalone/ThreadedDataloaderBase.hpp>
 
 #endif
 

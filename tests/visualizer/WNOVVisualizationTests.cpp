@@ -6,18 +6,18 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOV.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOV.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
 
-namespace Spacetime::Priors::WNOV
+namespace Spacetime::ContinuumRobots::WNOV
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorType = Prior<Pose>;
+        using TestNode = Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<TestNode>;
+        using PriorType = Prior<Node<Pose>>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
 
         constexpr unsigned int kSpatialDim = 3;
@@ -28,17 +28,24 @@ namespace Spacetime::Priors::WNOV
         /// the demo does, so updateVisualization() runs without a Qt/VTK window.
         struct Rig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, kSpatialDim);
-            std::shared_ptr<Visualization::Default::ContinuumRobot<NodeType>> view = std::make_shared<Visualization::Default::ContinuumRobot<NodeType>>(state);
-            std::shared_ptr<PriorType> prior = std::make_shared<PriorType>(state, Pose(), (Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
+            std::shared_ptr<PriorType> prior = makePrior();
+            std::shared_ptr<StateType> state = prior->state();
+            std::shared_ptr<Visualization::Default::ContinuumRobot<TestNode>> view = std::make_shared<Visualization::Default::ContinuumRobot<TestNode>>(state);
             gtsam::Values values;
-            KeyManager km;
+            Spacetime::Types::KeyManager km;
+
+            static std::shared_ptr<PriorType> makePrior()
+            {
+                PriorType::Options options;
+                options.epsilon0 = (Vector6() << 0, 0, 0, 0, 0, 1.0).finished();
+                return std::make_shared<PriorType>(1.0, kSpatialDim, options);
+            }
 
             Rig()
             {
                 view->bindInterpolator([p = prior](double time, double arclength, const gtsam::Values &v,
-                                                    const std::shared_ptr<NodeType> &node00, const std::shared_ptr<NodeType> &node01,
-                                                    const std::shared_ptr<NodeType> &node10, const std::shared_ptr<NodeType> &node11,
+                                                    const std::shared_ptr<TestNode> &node00, const std::shared_ptr<TestNode> &node01,
+                                                    const std::shared_ptr<TestNode> &node10, const std::shared_ptr<TestNode> &node11,
                                                     const PosteriorCovariance *posterior, Eigen::MatrixXd *posteriorCovariance)
                                         { return p->interpolator().interpolate(time, arclength, v, node00, node01, node10, node11,
                                                                                nullptr, nullptr, posterior, posteriorCovariance); });
@@ -123,4 +130,4 @@ namespace Spacetime::Priors::WNOV
             EXPECT_TRUE(gtsam::assert_equal(expected, rig.drawnPoint(n), kDrawTol)) << "node " << n;
         }
     }
-} // namespace Spacetime::Priors::WNOV
+} // namespace Spacetime::ContinuumRobots::WNOV

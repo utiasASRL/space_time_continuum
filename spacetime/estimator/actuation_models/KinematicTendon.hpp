@@ -19,8 +19,9 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <spacetime/estimator/prior_models/MultiInterpolationFactor.hpp>
-#include <spacetime/estimator/types/ActuatorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/GridPriorBase.hpp>
+#include <spacetime/estimator/continuum_robot_models/MultiInterpolationFactor.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
 #include <spacetime/estimator/types/Measurement.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 
@@ -144,7 +145,7 @@ namespace Spacetime::Actuators
     /**
      * @class KinematicTendon
      * @brief A single tendon routed along the robot through evenly spaced disks: an actuator
-     *        (see Types::ActuatorBase) whose input is the measured tendon length.
+     *        (see Actuators::ActuatorBase) whose input is the measured tendon length.
      *
      *        Each measurement adds a tendon-length variable u_k at its time, tied to the
      *        measured length by its covariance. One factor per u_k compares it with the
@@ -158,25 +159,23 @@ namespace Spacetime::Actuators
      *        [0, radius cos(angle), radius sin(angle)].
      *
      *        The disks may lie between nodes: the prior interpolates every disk's pose
-     *        jointly (see Priors::GridPrior::getMultiPointOuterFactor). A measurement's
+     *        jointly (see ContinuumRobots::GridPriorBase::getMultiPointOuterFactor). A measurement's
      *        arclength is unused.
-     *        The factor's own noise, lengthSigma(), is tight by default, so the measurement's
-     *        covariance (on u_k) sets how much the tendon length is trusted.
+     *        The factor's own noise, lengthSigma(), is tight by default, so the covariance on
+     *        u_k (the tendon's own variance, if built with one, else the measurement's)
+     *        sets how much the tendon length is trusted.
      *
-     * @tparam PriorT The robot's prior (a Priors::GridPrior with gtsam::Pose3 poses, e.g.
-     *         Priors::WNOA::Prior<gtsam::Pose3>).
+     * @tparam PriorT The robot's prior (a ContinuumRobots::GridPriorBase with gtsam::Pose3 poses, e.g.
+     *         ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<gtsam::Pose3>>).
      */
-    template <typename PriorT>
-    class KinematicTendon : public Types::ActuatorBase
+    template <ContinuumRobots::Pose3GridPriorType PriorT>
+    class KinematicTendon : public Actuators::ActuatorBase
     {
     public:
         using PriorType = PriorT;                                              ///< The robot's prior.
         using InterpolatorType = typename PriorT::InterpolatorType;            ///< The prior's interpolator.
         using Keys = typename InterpolatorType::InterpolatedKeys;              ///< Interpolated keys of the robot's nodes.
-        using FactorType = Priors::MultiInterpolationFactor<InterpolatorType>; ///< The outer factor of every input (built by the prior).
-
-        static_assert(std::is_same_v<std::decay_t<decltype(std::declval<typename PriorT::ValuesType>().pose())>, gtsam::Pose3>,
-                      "KinematicTendon requires the robot's poses to be gtsam::Pose3.");
+        using FactorType = ContinuumRobots::MultiInterpolationFactor<InterpolatorType>; ///< The outer factor of every input (built by the prior).
 
         /// Default standard deviation of the tendon-length factor [m]: tight, yet loose enough
         /// to keep the problem well conditioned (at 1e-6, Levenberg-Marquardt stalls).
@@ -188,11 +187,14 @@ namespace Spacetime::Actuators
          * @param angle Angle of the routing points about the backbone [rad], from the body y axis towards z.
          * @param termination Arclength where the tendon ends [m], in (0, robot length].
          * @param discretization Spacing of the routing disks along the backbone [m], > 0.
+         * @param covariance R, 1x1: the variance [m^2] of every tendon-length measurement, in
+         *        place of each measurement's own; std::nullopt uses each measurement's covariance.
          * @throws std::runtime_error for a null prior; std::invalid_argument for an invalid
-         *         radius, termination or discretization.
+         *         radius, termination, discretization or covariance.
          */
-        KinematicTendon(std::shared_ptr<PriorT> prior, double radius, double angle, double termination, double discretization)
-            : KinematicTendon(prior, radius, angle, evenDisks(prior, termination, discretization), discretization)
+        KinematicTendon(std::shared_ptr<PriorT> prior, double radius, double angle, double termination, double discretization,
+                        std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : KinematicTendon(prior, radius, angle, evenDisks(prior, termination, discretization), discretization, std::move(covariance))
         {
         }
 
@@ -202,18 +204,20 @@ namespace Spacetime::Actuators
          * @param angle Angle of the routing points about the backbone [rad], from the body y axis towards z.
          * @param disk_arclengths The routing disks' arclengths [m]: at least two, strictly
          *        ascending, within [0, robot length]. The tendon ends at the last one.
+         * @param covariance See the other constructor.
          * @throws std::runtime_error for a null prior; std::invalid_argument for an invalid
-         *         radius or disk arclengths.
+         *         radius, disk arclengths or covariance.
          */
-        KinematicTendon(std::shared_ptr<PriorT> prior, double radius, double angle, std::vector<double> disk_arclengths)
-            : KinematicTendon(prior, radius, angle, std::move(disk_arclengths), std::nullopt)
+        KinematicTendon(std::shared_ptr<PriorT> prior, double radius, double angle, std::vector<double> disk_arclengths,
+                        std::optional<Eigen::MatrixXd> covariance = std::nullopt)
+            : KinematicTendon(prior, radius, angle, std::move(disk_arclengths), std::nullopt, std::move(covariance))
         {
         }
 
     private:
         KinematicTendon(std::shared_ptr<PriorT> prior, double radius, double angle, std::vector<double> disk_arclengths,
-                        std::optional<double> discretization)
-            : Types::ActuatorBase(prior, checkedDisks(prior, radius, angle, std::move(disk_arclengths)), 1),
+                        std::optional<double> discretization, std::optional<Eigen::MatrixXd> covariance)
+            : Actuators::ActuatorBase(prior, checkedDisks(prior, radius, angle, std::move(disk_arclengths)), 1, 'u', std::move(covariance)),
               mp_prior(std::move(prior)), m_radius(radius), m_angle(angle), m_termination(arclengths().back()),
               m_discretization(discretization),
               m_offset(0.0, radius * std::cos(angle), radius * std::sin(angle))
@@ -275,7 +279,7 @@ namespace Spacetime::Actuators
          * @brief The tendon-length factor of the input `input_key`: one factor on every
          *        routing disk's interpolated pose (diskPoseKey) and the tendon length.
          */
-        InnerFactors getFactors(const Types::MeasurementBase &measurement, gtsam::Key input_key) const override
+        InnerFactors getFactors(const Types::Measurement &measurement, gtsam::Key input_key) const override
         {
             (void)measurement;
             gtsam::KeyVector pose_keys;

@@ -12,9 +12,9 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
-#include <spacetime/estimator/prior_models/InterpolationFactor.hpp>
-#include <spacetime/estimator/prior_models/TwoSidedInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/InterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/TwoSidedInterpolationFactor.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
 #include "NumericalDifferentiation.hpp"
@@ -24,14 +24,14 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
         using Keys = InterpolatorType::InterpolatedKeys;
-        using Node = Priors::InterpolatedNode<InterpolatorType>;
-        using Factor = Priors::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>;
+        using Node = ContinuumRobots::InterpolatedNode<InterpolatorType>;
+        using Factor = ContinuumRobots::TwoSidedInterpolationFactor<InterpolatorType, InterpolatorType>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
@@ -47,11 +47,10 @@ namespace Spacetime
         }
 
         /// Two WNOA robots (A: 1 m with 5 nodes, B: 0.6 m with 4 nodes, B's base offset in x)
-        /// with node rows at t = 0 and t = kTime, sharing one KeyManager, and perturbed values.
+        /// with node rows at t = 0 and t = kTime, sharing one Spacetime::Types::KeyManager, and perturbed values.
         struct Rig
         {
-            std::shared_ptr<StateType> state_a = std::make_shared<StateType>(1.0, 5);
-            std::shared_ptr<StateType> state_b = std::make_shared<StateType>(0.6, 4);
+            std::shared_ptr<StateType> state_a, state_b;
             std::shared_ptr<PriorType> prior_a, prior_b;
             gtsam::Values values;
 
@@ -61,10 +60,15 @@ namespace Spacetime
                 reference_a.epsilon((Vector6() << 0, 0.2, 0, 1.0, 0, 0).finished());
                 reference_b.pose(Pose(gtsam::Rot3::Rz(0.3), gtsam::Point3(0.4, 0.0, 0.0)));
                 reference_b.epsilon((Vector6() << 0.1, 0, 0, 1.0, 0, 0).finished());
-                prior_a = std::make_shared<PriorType>(state_a, reference_a);
-                prior_b = std::make_shared<PriorType>(state_b, reference_b);
+                PriorType::Options options_a, options_b;
+                options_a.base_start_point = reference_a;
+                options_b.base_start_point = reference_b;
+                prior_a = std::make_shared<PriorType>(1.0, 5, options_a);
+                prior_b = std::make_shared<PriorType>(0.6, 4, options_b);
+                state_a = prior_a->state();
+                state_b = prior_b->state();
 
-                KeyManager km;
+                Spacetime::Types::KeyManager km;
                 gtsam::Values new_values;
                 for (double t : {0.0, kTime})
                     for (const auto &prior : {prior_a, prior_b})
@@ -197,7 +201,7 @@ namespace Spacetime
         const Factor two_sided(Rig::between(), rig.nodeA(s_a), rig.nodeB(s_b));
         const auto node_b = rig.state_b->getClosestShiftedNode(s_b, kTime, -1, -1);
         const auto n00 = rig.state_a->getClosestShiftedNode(s_a, kTime, -1, -1), n10 = rig.state_a->getNextSpatialNode(n00);
-        const Priors::InterpolationFactor<InterpolatorType> one_sided(
+        const ContinuumRobots::InterpolationFactor<InterpolatorType> one_sided(
             std::make_shared<gtsam::BetweenFactor<Pose>>(Rig::poseA(), node_b->poseKey(), Rig::offset(), gtsam::noiseModel::Gaussian::Covariance(Rig::sigma())),
             rig.prior_a->interpolator(), kTime, s_a, n00, nullptr, n10, nullptr);
 

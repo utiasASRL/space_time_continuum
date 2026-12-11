@@ -30,6 +30,7 @@
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/interface/SnapshotHistory.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/visualizer/PlaybackController.hpp>
 #include <spacetime/visualizer/VisualizerOptions.hpp>
 #include <spacetime/visualizer/default/Key.hpp>
@@ -59,6 +60,9 @@ namespace Spacetime::Visualization::Default
         { a.toggleVisibility() } -> std::same_as<void>;
     };
 
+    /// What the scene shows of a run (its period, real-time mode and estimator window), which a session gives its viewer.
+    using RunInfo = Interface::RunInfo;
+
     /**
      * @brief The 3D scene every default-backend view is drawn into (see the file comment). A
      *        derived class gives it a render window (attachRenderWindow), then calls initScene().
@@ -71,8 +75,15 @@ namespace Spacetime::Visualization::Default
     class Scene
     {
     public:
-        /// @param options Display options; `options.online` fixes the playback mode.
-        explicit Scene(VisualizerOptions options);
+        /**
+         * @param options Display options.
+         * @param run The run shown (see Interface::RunInfo), which a session gives its viewer
+         *        (Interface::ViewerBase::setRunInfo). `run.real_time` fixes the playback mode for
+         *        the scene's lifetime: true follows the live estimate (online), false replays a
+         *        finished run (offline). `run.estimator_window` bounds the display delay, and
+         *        `run.period` is the step between ticks (offline: arrow keys, video frames).
+         */
+        explicit Scene(VisualizerOptions options = VisualizerOptions(), RunInfo run = RunInfo());
         virtual ~Scene() = default;
 
         Scene(const Scene &) = delete;
@@ -127,10 +138,29 @@ namespace Spacetime::Visualization::Default
          */
         SnapshotSource snapshotSource(Estimator &estimator);
 
+        /**
+         * @brief Adds the views of every model of `estimator` that has one (robots, end
+         *        effectors, joints, pose sensors, and whatever else is registered; see
+         *        ModelViewRegistry), reading its snapshots. Call it once the models are added.
+         */
+        void addModelViews(Estimator &estimator);
+
+        /// Records `view` as the view drawn for `model` (ModelViewRegistry's robot builders do), so
+        /// that code adding views later can attach to it (see Default::robotView).
+        void recordModelView(const Types::Model &model, std::shared_ptr<Visualizable> view) { m_model_views[&model] = std::move(view); }
+        /// The view recorded for `model` (see recordModelView), or null.
+        std::shared_ptr<Visualizable> modelView(const Types::Model &model) const
+        {
+            const auto it = m_model_views.find(&model);
+            return it == m_model_views.end() ? nullptr : it->second;
+        }
+
         /// Whether the scene tracks live estimator state (true) or replays a finished run (false).
-        bool isOnline() const { return m_options.online; }
+        bool isOnline() const { return m_run.real_time; }
         /// The display options.
         const VisualizerOptions &options() const { return m_options; }
+        /// The run shown (see the constructor).
+        const RunInfo &runInfo() const { return m_run; }
 
         /// Adds a VTK actor (any type vtkRenderer::AddActor accepts) to the scene.
         template <typename T>
@@ -158,8 +188,9 @@ namespace Spacetime::Visualization::Default
         /// Online only: the time PlaybackController tracks while playing (see PlaybackController::setLiveTimeSource).
         void setLiveTimeSource(std::function<double()> now_fn) { m_playback.setLiveTimeSource(std::move(now_fn)); }
 
-        /// Moves the camera to the first configured camera, or fits it to the scene if none is configured (does not render).
-        void resetCameraView();
+        /// Moves the camera to the first configured camera. Without one: to CameraOptions' default viewpoint, or, with
+        /// `fit`, to its direction backed off to fit everything shown (R). Does not render.
+        void resetCameraView(bool fit = true);
 
         /**
          * @brief Draws `overlay` over the 3D view, after (on top of) those added before; it is laid
@@ -223,7 +254,15 @@ namespace Spacetime::Visualization::Default
         /// Called by bindToggleShortcut for a key's first toggle, to add its controls row. No-op by default.
         virtual void addToggleRow(Key key, const std::string &label) {}
 
+        /**
+         * @brief Replaces the run's period and estimator window (e.g. once a session gives them,
+         *        to a scene built before it). The playback mode is fixed at construction.
+         * @throws std::invalid_argument if `run.real_time` differs from the scene's mode.
+         */
+        void setRunInfo(const RunInfo &run);
+
         VisualizerOptions m_options;
+        RunInfo m_run; ///< See the constructor.
         /// The render window (see attachRenderWindow) and the scene's single renderer.
         vtkSmartPointer<vtkRenderWindow> mp_renWin;
         vtkSmartPointer<vtkRenderer> mp_ren;
@@ -264,6 +303,8 @@ namespace Spacetime::Visualization::Default
         const Estimator *mp_recorded_estimator = nullptr;
         std::shared_ptr<void> mp_snapshot_subscription;
 
+        /// See recordModelView: each model's view.
+        std::map<const Types::Model *, std::shared_ptr<Visualizable>> m_model_views;
         /// Per-frame update callbacks of the added views, called as (query time, estimate time).
         std::vector<std::function<void(double, double)>> m_visualizables;
         /// See unitSphereMapper / unitCylinderMapper.

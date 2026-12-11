@@ -12,14 +12,14 @@
 
 #if (defined(SPACETIME_INTERFACE_STANDALONE) && SPACETIME_INTERFACE_STANDALONE) || (defined(SPACETIME_INTERFACE_ROS2) && SPACETIME_INTERFACE_ROS2)
 
-#include <spacetime/interface/Clock.hpp>
+#include <spacetime/interface/ClockBase.hpp>
 #include <spacetime/interface/Dataloader.hpp>
 #include <spacetime/interface/EstimationSchedule.hpp>
 #include <spacetime/interface/EstimatorDriver.hpp>
 #include <spacetime/interface/InterfaceConcept.hpp>
 #include <spacetime/interface/Interfaces.hpp>
 #include <spacetime/interface/SnapshotHistory.hpp>
-#include <spacetime/interface/Viewer.hpp>
+#include <spacetime/interface/ViewerBase.hpp>
 #include <spacetime/interface/ViewerSession.hpp>
 
 #include <spacetime/interface/standalone/standalone>

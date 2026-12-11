@@ -35,18 +35,18 @@
 namespace JointDemo
 {
     using Pose = gtsam::Pose3;
-    using Prior = Spacetime::Priors::WNOA::Prior<Pose>;
+    using Prior = Spacetime::ContinuumRobots::WNOA::Prior<Spacetime::ContinuumRobots::WNOA::Node<Pose>>;
     using Node = Prior::NodeType;
     using Values = Prior::ValuesType;
     using State = Prior::StateType;
     using Joint = Spacetime::Joints::Joint<Prior, Prior>;
-    using EndEffector = Spacetime::Joints::EndEffector<Pose>;
+    using EndEffector = Spacetime::Joints::EndEffector<Spacetime::Joints::EndEffectorNode<Pose>>;
     using EndEffectorJoint = Spacetime::Joints::Joint<Prior, EndEffector::PriorType>;
     using PoseSensor = Spacetime::Sensors::PoseSensor<Values>;
     using Vector6 = Eigen::Matrix<double, 6, 1>;
     using Matrix6 = Eigen::Matrix<double, 6, 6>;
 
-    /// A WNOA robot: its state, the prior extending it, and its initial base pose.
+    /// A WNOA robot: its prior, the state the prior owns, and its initial base pose.
     struct DemoRobot
     {
         std::shared_ptr<State> state;
@@ -98,11 +98,16 @@ namespace JointDemo
 
         DemoRobot out;
         out.base = base;
-        out.state = std::make_shared<State>(length, nodes);
-        Values reference;
-        reference.pose(base);
-        reference.epsilon(strain);
-        out.prior = std::make_shared<Prior>(out.state, reference, Q0, Prior::MatrixN::Identity(), Q2, Q3, Prior::MatrixN::Identity());
+        Prior::Options options;
+        options.base_start_point.pose(base);
+        options.base_start_point.epsilon(strain);
+        options.Q0 = Q0;
+        options.Q1 = Prior::MatrixN::Identity();
+        options.Q2 = Q2;
+        options.Q3 = Q3;
+        options.Q4 = Prior::MatrixN::Identity();
+        out.prior = std::make_shared<Prior>(length, nodes, options);
+        out.state = out.prior->state();
         if (lock_base)
             out.state->lock("pose", 0.0, base);
         return out;
@@ -125,11 +130,11 @@ namespace JointDemo
     /// Adds a 6-DoF pose measurement of `robot` at arclength `s` and `time`, with covariance `covariance` ([rot, trans]).
     inline void measure(PoseSensor &sensor, double s, double time, const Pose &pose, const Matrix6 &covariance)
     {
-        sensor.addMeasurement(std::make_shared<Spacetime::Types::MeasurementBase>(s, time, pose.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1)));
+        sensor.addMeasurement(s, time, pose.matrix(), covariance, Eigen::MatrixXi::Ones(6, 1));
     }
 
     /// The estimated pose at arclength `s` and `time` of the robot (a WNOA robot or an end effector) extended by `prior`.
-    inline Pose poseOf(const Spacetime::Types::StatefulModel<> &prior, double s, double time, const gtsam::Values &values)
+    inline Pose poseOf(const Spacetime::Types::StatefulBase &prior, double s, double time, const gtsam::Values &values)
     {
         const auto node = prior.query(time, s, values);
         if (const auto wnoa = std::dynamic_pointer_cast<Values>(node))
@@ -146,7 +151,7 @@ namespace JointDemo
     }
 
     /// Furthest the point at arclength `s` of the robot extended by `prior` moves from its start_time position, sampled every `period`.
-    inline double travel(const Spacetime::Types::StatefulModel<> &prior, double s, double start_time, double end_time, double period, const gtsam::Values &values)
+    inline double travel(const Spacetime::Types::StatefulBase &prior, double s, double start_time, double end_time, double period, const gtsam::Values &values)
     {
         const auto position = [&](double time)
         { return poseOf(prior, s, time, values).translation(); };
@@ -269,12 +274,10 @@ namespace JointDemo
 
         const auto initial_wall_time = std::chrono::steady_clock::now();
         const std::string video_path = videoRequested(argc, argv);
-        Spacetime::Interface::Viewer *viewer = nullptr;
+        Spacetime::Interface::ViewerBase *viewer = nullptr;
         namespace Vis = Spacetime::Visualization;
         Vis::VisualizerOptions vis_options;
-        vis_options.online = false;
-        vis_options.estimator_window = estimator.isBatch() ? Spacetime::Estimator::BATCH_LAG : estimator.smootherLag();
-        vis_options.estimation_period = period; // one video frame per estimation tick (V, or --video)
+        // The session gives the viewer its period (one video frame per estimation tick, V or --video) and the estimator's window.
         // The 3D views, drawn in the window and in the video alike.
         auto build_scene = [&](Vis::Default::Scene &scene)
         {
@@ -292,7 +295,7 @@ namespace JointDemo
                 views[demo_robot.state.get()] = view;
             }
             for (const auto &queue : estimator.getMeasurementQueues())
-                if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Types::SensorBase>(queue))
+                if (const auto sensor = std::dynamic_pointer_cast<Spacetime::Sensors::SensorBase>(queue))
                 {
                     auto sensor_view = Vis::Default::makeSensorView<Values>(sensor);
                     sensor_view->setToggleKey(Vis::Default::Key::S);

@@ -7,7 +7,7 @@
 
 #include <spacetime/Types.hpp>
 #include <spacetime/estimator/Estimator.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/interface/EstimatorDriver.hpp>
 #include "../TestEstimatorOptions.hpp"
 
@@ -16,14 +16,10 @@ namespace Spacetime::Interface
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
 
-        std::shared_ptr<Priors::WNOA::Prior<Pose>> makePrior()
+        std::shared_ptr<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>> makePrior()
         {
-            auto state = std::make_shared<StateType>(1.0, 2);
-            return std::make_shared<Priors::WNOA::Prior<Pose>>(state, ValueType());
+            return std::make_shared<ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>>(1.0, 2);
         }
     } // namespace
 

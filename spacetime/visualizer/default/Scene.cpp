@@ -17,6 +17,7 @@ VTK_MODULE_INIT(vtkInteractionStyle);
 
 #include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
+#include <spacetime/visualizer/default/ModelViews.hpp>
 #include <spacetime/visualizer/default/utilities.hpp>
 
 namespace Spacetime::Visualization::Default
@@ -48,8 +49,8 @@ namespace Spacetime::Visualization::Default
         }
     } // namespace
 
-    Scene::Scene(VisualizerOptions options)
-        : m_options(std::move(options)), mp_ren(vtkSmartPointer<vtkRenderer>::New()), m_playback(m_options.online)
+    Scene::Scene(VisualizerOptions options, RunInfo run)
+        : m_options(std::move(options)), m_run(run), mp_ren(vtkSmartPointer<vtkRenderer>::New()), m_playback(run.real_time)
     {
         mp_context_scene = vtkSmartPointer<vtkContextScene>::New();
         vtkNew<OverlayLayer> layer;
@@ -60,8 +61,17 @@ namespace Spacetime::Visualization::Default
         mp_ren->AddActor(mp_context_actor);
 
         // Phase delay: draw objects at (playback time - delay) to inspect earlier points in the estimator window.
-        if (m_options.estimator_window > 0)
-            m_playback.setMaxDelay(m_options.estimator_window);
+        if (m_run.estimator_window > 0)
+            m_playback.setMaxDelay(m_run.estimator_window);
+    }
+
+    void Scene::setRunInfo(const RunInfo &run)
+    {
+        if (run.real_time != m_run.real_time)
+            throw std::invalid_argument("Scene::setRunInfo: the playback mode (real_time) is fixed when the scene is built.");
+        m_run = run;
+        if (m_run.estimator_window > 0)
+            m_playback.setMaxDelay(m_run.estimator_window);
     }
 
     void Scene::bindShortcut(Key key, std::function<void()> fn)
@@ -117,7 +127,7 @@ namespace Spacetime::Visualization::Default
 
     Scene::SnapshotSource Scene::snapshotSource(Estimator &estimator)
     {
-        if (m_options.online)
+        if (m_run.real_time)
             return [&estimator](double)
             { return estimator.getSnapshot(); };
         if (!mp_recorded_estimator)
@@ -174,14 +184,14 @@ namespace Spacetime::Visualization::Default
 
     void Scene::initScene()
     {
-        info() << "Scene::initScene()";
+        internal::info() << "Scene::initScene()";
         mp_ren->SetBackground(1., 1., 1.);
 
         initLights();
         if (m_options.show_world_frame)
             initWorldFrame();
 
-        resetCameraView();
+        resetCameraView(/*fit=*/false); // nothing to fit yet: the views are added after
     }
 
     void Scene::initLights()
@@ -197,18 +207,17 @@ namespace Spacetime::Visualization::Default
         mp_ren->AddActor(Utilities::createFrameActor(0.05, 0.01));
     }
 
-    void Scene::resetCameraView()
+    void Scene::resetCameraView(bool fit)
     {
-        if (m_options.cameras.empty())
+        // Without a configured camera: CameraOptions' default viewpoint, or (fit) its direction backed off to fit the scene.
+        const VisualizerOptions::CameraOptions camera = m_options.cameras.empty() ? VisualizerOptions::CameraOptions() : m_options.cameras[0];
+        mp_ren->GetActiveCamera()->SetPosition(camera.position(0), camera.position(1), camera.position(2));
+        mp_ren->GetActiveCamera()->SetFocalPoint(camera.focal_point(0), camera.focal_point(1), camera.focal_point(2));
+        mp_ren->GetActiveCamera()->SetViewUp(camera.view_up(0), camera.view_up(1), camera.view_up(2));
+        if (fit && m_options.cameras.empty())
             mp_ren->ResetCamera();
         else
-        {
-            const auto &camera = m_options.cameras[0];
-            mp_ren->GetActiveCamera()->SetPosition(camera.position(0), camera.position(1), camera.position(2));
-            mp_ren->GetActiveCamera()->SetFocalPoint(camera.focal_point(0), camera.focal_point(1), camera.focal_point(2));
-            mp_ren->GetActiveCamera()->SetViewUp(camera.view_up(0), camera.view_up(1), camera.view_up(2));
             mp_ren->ResetCameraClippingRange();
-        }
     }
 
     void Scene::addOverlay(Overlay *overlay, std::function<Rect(Size)> layout)
@@ -305,5 +314,9 @@ namespace Spacetime::Visualization::Default
     {
         for (const auto &handler : m_click_handlers)
             handler(x, y);
+    }
+    void Scene::addModelViews(Estimator &estimator)
+    {
+        ModelViewRegistry::build(*this, estimator, m_options);
     }
 } // namespace Spacetime::Visualization::Default

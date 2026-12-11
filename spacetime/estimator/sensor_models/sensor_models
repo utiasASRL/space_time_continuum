@@ -11,9 +11,11 @@
 #define SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_SENSOR_MODELS
 
 #include <spacetime/estimator/sensor_models/AccelerometerSensor.hpp>
-#include <spacetime/estimator/sensor_models/FBGSensor.hpp>
+#include <spacetime/estimator/sensor_models/StrainSensor.hpp>
 #include <spacetime/estimator/sensor_models/GyroSensor.hpp>
 #include <spacetime/estimator/sensor_models/IMUSensor.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
+#include <spacetime/estimator/sensor_models/RelativePointFactor.hpp>
+#include <spacetime/estimator/sensor_models/SensorBase.hpp>
 
 #endif // SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_SENSOR_MODELS

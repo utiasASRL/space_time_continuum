@@ -9,7 +9,7 @@
 /**
  * @file JointFactors.hpp
  * @brief Inner factors of Joints::Joint, evaluated on the two joined points' interpolated
- *        nodes (see Priors::TwoSidedInterpolationFactor). Poses are T_ib and twists body
+ *        nodes (see ContinuumRobots::TwoSidedInterpolationFactor). Poses are T_ib and twists body
  *        frame (T_dot = T varpi^), both in GTSAM [rotational, translational] order. The
  *        joint offset T_AB maps point A to point B, expressed in A's frame (T_B = T_A T_AB);
  *        a spherical joint only uses its translation r. A rigid joint's pose factor is a

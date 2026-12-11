@@ -20,15 +20,15 @@ namespace Spacetime::Types
 {
     /**
      * @brief Generic interface a prior-specific "interpolated key map" type must
-     *        satisfy for Priors::InterpolationFactor to remain agnostic to what an
+     *        satisfy for ContinuumRobots::InterpolationFactor to remain agnostic to what an
      *        interpolated node's sub-state components actually are.
      *
-     * An interpolated node (see e.g. Priors::GridInterpolator::interpolate) is, in
+     * An interpolated node (see e.g. ContinuumRobots::GridInterpolator::interpolate) is, in
      * general, made up of some number of independently-keyed sub-states (WNOA's
      * happens to be pose/strain/velocity, but a different prior's node could be
      * made up of any other set). A sensor builds its measurement factor directly
      * on whichever of a node type's well-known "interpolated" keys it needs (see
-     * Types::SensorBase::getFactor), and Priors::InterpolationFactor evaluates
+     * Sensors::SensorBase::getFactor), and ContinuumRobots::InterpolationFactor evaluates
      * that factor against the actual interpolated node -- mirroring
      * gtsam::WnoaInterpFactor's convention of the caller building the inner
      * factor on caller-chosen "interpolated" keys, generalized from gtsam's fixed
@@ -36,7 +36,7 @@ namespace Spacetime::Types
      *
      * Concrete implementations live alongside their node type's own definition
      * (e.g. WNOA::InterpolatedKeys<Pose>, in
-     * spacetime/estimator/prior_models/WNOA/InterpolatedKeys.hpp) -- this file
+     * spacetime/estimator/continuum_robot_models/WNOA/InterpolatedKeys.hpp) -- this file
      * only defines the shape such a type must have, never the keys themselves.
      * `ValuesT` is the prior's own node-values type (e.g. WNOA::NodeValues<Pose>).
      *
@@ -69,14 +69,14 @@ namespace Spacetime::Types
 
     /**
      * Point-indexed interpolated keys: a factor spanning several arclengths at once (e.g. a
-     * tendon over its routing disks, see Types::ActuatorBase::getFactors) references
+     * tendon over its routing disks, see Actuators::ActuatorBase::getFactors) references
      * interpolated key K at the i-th of those arclengths as InterpolatedKeyAt(K, i), which
      * every node type's keys expose as an overload (e.g. WNOA::InterpolatedKeys::Pose(i)).
      * The plain keys (Pose()) stay the single query point of a sensor's factor.
      *
      * The encoding, Symbol(K.chr(), POINT_FLAG | i << 32 | K.index()), is shared by every node
      * type, so a point key is told apart from a genuine variable without knowing the node
-     * type (KeyManager's counters never reach POINT_FLAG).
+     * type (Types::KeyManager's counters never reach POINT_FLAG).
      */
     inline constexpr std::uint64_t POINT_FLAG = std::uint64_t(1) << 55;
     /// Largest point index InterpolatedKeyAt accepts.

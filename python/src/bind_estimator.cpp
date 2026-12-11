@@ -30,31 +30,9 @@ namespace SpacetimePython
         }
     } // namespace
 
-    void bindEstimator(py::module_ &m)
+    void bindPosteriorCovariance(py::module_ &m)
     {
-        using Spacetime::Estimator;
-        using Spacetime::EstimatorOptions;
-        using Spacetime::EstimatorSnapshot;
-        using Spacetime::PhaseTimings;
         using Spacetime::PosteriorCovariance;
-        using Spacetime::RuntimePhase;
-        using Spacetime::RuntimeStatistics;
-
-        py::class_<EstimatorOptions> options(m, "EstimatorOptions", "Runtime options of an Estimator (see utilities.ConfigLoader.loadEstimatorOptions).");
-        py::enum_<EstimatorOptions::Smoother>(options, "Smoother", "The fixed-lag smoother of sliding-window mode.")
-            .value("Batch", EstimatorOptions::Smoother::Batch, "gtsam.BatchFixedLagSmoother: re-solves the whole window with LM (lm_params) at every update.")
-            .value("Incremental", EstimatorOptions::Smoother::Incremental, "gtsam.IncrementalFixedLagSmoother: updates the window with iSAM2 (isam2_params).");
-        options.def(py::init<>())
-            .def_readwrite("smootherLag", &EstimatorOptions::smootherLag, "The fixed-lag window [s]; Estimator.BATCH_LAG for batch.")
-            .def_readwrite("smoother", &EstimatorOptions::smoother, "The sliding-window smoother; ignored in batch mode.")
-            .def_readwrite("lm_params", &EstimatorOptions::lm_params, "LM parameters of the batch solve and of the batch smoother. Only the batch solve honors orderingType (METIS by default); "
-                           "the batch smoother always orders with constrained COLAMD.")
-            .def_readwrite("isam2_params", &EstimatorOptions::isam2_params, "iSAM2 parameters of the incremental smoother.")
-            .def_readwrite("compute_covariance", &EstimatorOptions::compute_covariance,
-                           "Extract posterior covariances (the models' covarianceKeyGroups) after every solve.")
-            .def_readwrite("quasi_static", &EstimatorOptions::quasi_static,
-                           "Estimate only at measurement times: estimate(time) adds a state at each new measurement time up to time, and none without new measurements.");
-
         py::classh<PosteriorCovariance>(m, "PosteriorCovariance", "The posterior covariance blocks of the estimated variables.")
             .def("has", py::overload_cast<gtsam::Key, gtsam::Key>(&PosteriorCovariance::has, py::const_), py::arg("a"), py::arg("b"),
                  "Whether the block Sigma_ab (equivalently Sigma_ba) was extracted.")
@@ -74,6 +52,31 @@ namespace SpacetimePython
                 py::arg("keys"), "(whether every block is known, the joint covariance of `keys` in their order; empty if not).")
             .def("size", &PosteriorCovariance::size, "The number of stored (unordered) blocks.")
             .def("empty", &PosteriorCovariance::empty, "Whether no block is stored.");
+    }
+
+    void bindEstimator(py::module_ &m)
+    {
+        using Spacetime::Estimator;
+        using Spacetime::EstimatorOptions;
+        using Spacetime::EstimatorSnapshot;
+        using Spacetime::PhaseTimings;
+        using Spacetime::RuntimePhase;
+        using Spacetime::RuntimeStatistics;
+
+        py::class_<EstimatorOptions> options(m, "EstimatorOptions", "Runtime options of an Estimator (see utilities.ConfigLoader.loadEstimatorOptions).");
+        py::enum_<EstimatorOptions::Smoother>(options, "Smoother", "The fixed-lag smoother of sliding-window mode.")
+            .value("Batch", EstimatorOptions::Smoother::Batch, "gtsam.BatchFixedLagSmoother: re-solves the whole window with LM (lm_params) at every update.")
+            .value("Incremental", EstimatorOptions::Smoother::Incremental, "gtsam.IncrementalFixedLagSmoother: updates the window with iSAM2 (isam2_params).");
+        options.def(py::init<>())
+            .def_readwrite("smootherLag", &EstimatorOptions::smootherLag, "The fixed-lag window [s]; Estimator.BATCH_LAG for batch.")
+            .def_readwrite("smoother", &EstimatorOptions::smoother, "The sliding-window smoother; ignored in batch mode.")
+            .def_readwrite("lm_params", &EstimatorOptions::lm_params, "LM parameters of the batch solve and of the batch smoother. Only the batch solve honors orderingType (METIS by default); "
+                           "the batch smoother always orders with constrained COLAMD.")
+            .def_readwrite("isam2_params", &EstimatorOptions::isam2_params, "iSAM2 parameters of the incremental smoother.")
+            .def_readwrite("compute_covariance", &EstimatorOptions::compute_covariance,
+                           "Extract posterior covariances (the models' covarianceKeyGroups) after every solve.")
+            .def_readwrite("quasi_static", &EstimatorOptions::quasi_static,
+                           "Estimate only at measurement times: estimate(time) adds a state at each new measurement time up to time, and none without new measurements.");
 
         py::enum_<RuntimePhase>(m, "RuntimePhase", "The timed phases of an estimation step.")
             .value("GraphConstruction", RuntimePhase::GraphConstruction, "Building the new variables and factors.")
@@ -105,6 +108,30 @@ namespace SpacetimePython
             .def_readonly("runtime", &EstimatorSnapshot::runtime, "The phase timings up to and including this estimate.")
             .def_readonly("covariance_enabled", &EstimatorSnapshot::covariance_enabled, "Whether the estimator extracts covariances.")
             .def_readonly("batch", &EstimatorSnapshot::batch, "Whether the estimator runs in batch mode.");
+
+        // StatefulModelBase (bound before this class) queries a snapshot too: overloads of its query
+        // and queryCovariance, added here so that their signatures name EstimatorSnapshot.
+        {
+            py::object stateful = py::type::of<StatefulModelBase>();
+            stateful.attr("query") = py::cpp_function(
+                [](const StatefulModelBase &self, double time, double arclength, const EstimatorSnapshot &snapshot)
+                { return self.query(time, arclength, snapshot.values); },
+                py::name("query"), py::is_method(stateful), py::sibling(py::getattr(stateful, "query", py::none())), py::arg("time"),
+                py::arg("arclength"), py::arg("snapshot"),
+                "The node values at (time, arclength) of `snapshot` (e.g. estimator.getSnapshot()), or None if unresolvable "
+                "(e.g. outside a fixed-lag smoother's window).");
+            stateful.attr("queryCovariance") = py::cpp_function(
+                [](const StatefulModelBase &self, double time, double arclength, const EstimatorSnapshot &snapshot)
+                {
+                    Eigen::MatrixXd conditional, posterior;
+                    auto node = self.query(time, arclength, snapshot.values, &conditional, snapshot.covariance.get(), &posterior);
+                    return py::make_tuple(node, conditional, posterior);
+                },
+                py::name("queryCovariance"), py::is_method(stateful), py::sibling(py::getattr(stateful, "queryCovariance", py::none())),
+                py::arg("time"), py::arg("arclength"), py::arg("snapshot"),
+                "(node values, conditional covariance, posterior covariance) at (time, arclength) of `snapshot`; the posterior "
+                "covariance is empty unless the estimator computes covariances (EstimatorOptions.compute_covariance).");
+        }
 
         py::class_<Estimator::BatchTimings>(m, "BatchTimings", "Wall-clock timings [s] of the batch solve, filled in by Estimator.finalize().")
             .def_readonly("solve", &Estimator::BatchTimings::solve, "The single Levenberg-Marquardt solve.")
@@ -145,6 +172,7 @@ namespace SpacetimePython
                  "Overrides which covariance blocks are extracted after each solve: `fn(values)` returns the key groups. "
                  "None restores the default (every model's covarianceKeyGroups).")
             .def("getMeasurementQueues", &Estimator::getMeasurementQueues, "The measurement queues of every model added (sensors and actuators), in order.")
+            .def("models", &Estimator::models, "Every model added (priors, sensors, actuators, joints, end effectors, ...), in the order added.")
             .def("isBatch", &Estimator::isBatch, "Whether the estimator is in batch mode (smootherLag == BATCH_LAG).")
             .def("estimate", &Estimator::estimate, py::arg("time"), py::call_guard<py::gil_scoped_release>(),
                  "Adds the states and measurements up to `time` [s] and, in sliding-window mode, runs the smoother update "

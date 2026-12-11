@@ -10,23 +10,23 @@
 #include <gtest/gtest.h>
 
 #include <spacetime/Types.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/sensor_models/PoseSensor.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 
 // The read-only accessors tools/FindCovariances.py builds its hypergradient from:
-// GridPrior::queryJacobians and InterpolationFactor's inner factor, query point and inner Jacobian.
+// GridPriorBase::queryJacobians and InterpolationFactor's inner factor, query point and inner Jacobian.
 namespace Spacetime
 {
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using ValueType = Priors::WNOA::NodeValues<Pose>;
-        using PriorType = Priors::WNOA::Prior<Pose>;
-        using InterpolatorType = Priors::WNOA::Interpolator<Pose>;
-        using Factor = Priors::InterpolationFactor<InterpolatorType>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using ValueType = ContinuumRobots::WNOA::NodeValues<Pose>;
+        using PriorType = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
+        using InterpolatorType = ContinuumRobots::WNOA::Interpolator<ContinuumRobots::WNOA::Node<Pose>>;
+        using Factor = ContinuumRobots::InterpolationFactor<InterpolatorType>;
         using Jacobians = std::unordered_map<gtsam::Key, Eigen::MatrixXd>;
         using Vector6 = Eigen::Matrix<double, 6, 1>;
         using Matrix6 = Eigen::Matrix<double, 6, 6>;
@@ -36,7 +36,7 @@ namespace Spacetime
         /// A WNOA prior with two time rows (t = 0, 0.1) on a 1 m, 4-node robot, at a perturbed state.
         struct Rig
         {
-            std::shared_ptr<StateType> state = std::make_shared<StateType>(1.0, 4);
+            std::shared_ptr<StateType> state;
             std::shared_ptr<PriorType> prior;
             gtsam::Values x;
 
@@ -44,8 +44,11 @@ namespace Spacetime
             {
                 ValueType reference;
                 reference.epsilon((Vector6() << 0, 0, 0, 0, 0, 1.0).finished());
-                prior = std::make_shared<PriorType>(state, reference);
-                KeyManager km;
+                PriorType::Options options;
+                options.base_start_point = reference;
+                prior = std::make_shared<PriorType>(1.0, 4, options);
+                state = prior->state();
+                Spacetime::Types::KeyManager km;
                 gtsam::Values new_values;
                 for (double t : {0.0, 0.1})
                 {
@@ -170,7 +173,7 @@ namespace Spacetime
         EXPECT_TRUE(G.isApprox(expected, 1e-12));
     }
 
-    // R + G Pcheck G^T, with Pcheck from GridPrior::query, is the covariance linearize() whitens with:
+    // R + G Pcheck G^T, with Pcheck from GridPriorBase::query, is the covariance linearize() whitens with:
     // the factor's information A^T A equals Jᵀ (R + G Pcheck Gᵀ)⁻¹ J for its unwhitened Jacobian J.
     TEST(InterpolationFactorAccessors, InnerJacobianAndQueryReproduceTheAugmentedNoise)
     {

@@ -1,6 +1,6 @@
 /**
  * @file RobotShape.hpp
- * @brief The estimated shape of a continuum robot (Types::ContinuumRobotState) at a time,
+ * @brief The estimated shape of a continuum robot (ContinuumRobots::ContinuumRobotState) at a time,
  *        read from an EstimatorSnapshot through the robot prior's own interpolator: the
  *        backend-agnostic part of drawing a robot, shared by the visualizer backends and
  *        interfaces that publish it (e.g. ROS2).
@@ -23,12 +23,12 @@
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 
 namespace Spacetime::Utilities
 {
     /**
-     * @brief Resolves poses along a Types::ContinuumRobotState<NodeT> from a snapshot.
+     * @brief Resolves poses along a ContinuumRobots::ContinuumRobotState<NodeT> from a snapshot.
      *        Rows are picked as the latest at or before min(time, snapshot time): estimate()
      *        appends its row before solving but publishes the snapshot holding it only
      *        afterwards, so a newer row may not be in the snapshot yet. Every query takes
@@ -37,7 +37,7 @@ namespace Spacetime::Utilities
      *
      *        Every query's `nodes` argument is that copy: row-major (row r, spatial node i
      *        at nodes[r * spatial_dim + i]), rows in increasing time, nodes base to tip.
-     * @tparam NodeT The state's node type (e.g. Priors::WNOA::Node<gtsam::Pose3>); its
+     * @tparam NodeT The state's node type (e.g. ContinuumRobots::WNOA::Node<gtsam::Pose3>); its
      *         ValuesType must provide pose().
      */
     template <Types::NodeType NodeT>
@@ -47,7 +47,7 @@ namespace Spacetime::Utilities
         /// The prior's interpolation scheme (e.g. WNOA::Interpolator::interpolate), see bindInterpolator.
         /// When `posterior` is non-null, the interpolated node's posterior covariance is
         /// written to `posteriorCovariance` (left empty if it cannot be resolved).
-        using InterpolateFn = std::function<std::shared_ptr<Types::NodeValuesBase>(
+        using InterpolateFn = std::function<std::shared_ptr<Types::NodeValues>(
             double time, double arclength, const gtsam::Values &values,
             const std::shared_ptr<NodeT> &node00, const std::shared_ptr<NodeT> &node01,
             const std::shared_ptr<NodeT> &node10, const std::shared_ptr<NodeT> &node11,
@@ -76,7 +76,7 @@ namespace Spacetime::Utilities
         };
 
         /// @throws std::invalid_argument if `state` is null.
-        explicit RobotShape(std::shared_ptr<const Types::ContinuumRobotState<NodeT>> state)
+        explicit RobotShape(std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> state)
             : mp_state(std::move(state)), m_spatial_dim(mp_state ? mp_state->spatial_dim : 0)
         {
             if (!mp_state)
@@ -84,13 +84,13 @@ namespace Spacetime::Utilities
         }
 
         /// The state whose shape is resolved.
-        const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
+        const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
 
         /// Sets the interpolator used between nodes and rows; without one, only the true nodes resolve.
         void bindInterpolator(InterpolateFn fn) { m_interpolate = std::move(fn); }
 
         /**
-         * @brief Binds the interpolator of `prior` (e.g. a Priors::WNOA::Prior<Pose3>), the
+         * @brief Binds the interpolator of `prior` (e.g. a ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose3>>), the
          *        prior extending the state, with its posterior covariance propagation. Keeps
          *        the prior alive.
          * @throws std::invalid_argument if `prior` is null or extends another state.
@@ -266,7 +266,7 @@ namespace Spacetime::Utilities
         }
 
     private:
-        std::shared_ptr<const Types::ContinuumRobotState<NodeT>> mp_state;
+        std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> mp_state;
         /// Spatial nodes per temporal row (the state's spatial_dim).
         unsigned int m_spatial_dim;
         InterpolateFn m_interpolate;

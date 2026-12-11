@@ -95,7 +95,7 @@ namespace Spacetime::Visualization::Rviz
                               const rclcpp::NodeOptions &node_options = rclcpp::NodeOptions(), const std::string &name = "spacetime_snapshot_publisher");
 
         /**
-         * @brief Publishes the robot `prior` (e.g. a Priors::WNOA::Prior<Pose3>) extends, as `name`,
+         * @brief Publishes the robot `prior` (e.g. a ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose3>>) extends, as `name`,
          *        and advertises `<topic_prefix>/<name>/poses`.
          * @tparam PriorT A prior with a `NodeType` and a `state()` (a ContinuumRobotState).
          * @throws std::invalid_argument for a null prior, a name that is taken or not a valid

@@ -32,7 +32,7 @@
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
 #include <spacetime/estimator/PosteriorCovariance.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
-#include <spacetime/estimator/types/ContinuumRobot.hpp>
+#include <spacetime/estimator/continuum_robot_models/ContinuumRobotState.hpp>
 #include <spacetime/estimator/utilities/RobotShape.hpp>
 #include <spacetime/visualizer/default/Visualizable.hpp>
 #include <spacetime/visualizer/default/Scene.hpp>
@@ -41,7 +41,7 @@
 namespace Spacetime::Visualization::Default
 {
     /**
-     * @brief Default-backend view of a Types::ContinuumRobotState<NodeT>: its backbone
+     * @brief Default-backend view of a ContinuumRobots::ContinuumRobotState<NodeT>: its backbone
      *        tube, node frames, posterior-covariance ellipsoids and any STL meshes attached
      *        along it (see addSTL). The state itself
      *        holds no visualization state; this view reads its nodes through
@@ -58,13 +58,13 @@ namespace Spacetime::Visualization::Default
     class ContinuumRobot : public Visualizable
     {
         /// The state whose node grid is drawn.
-        std::shared_ptr<const Types::ContinuumRobotState<NodeT>> mp_state;
+        std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> mp_state;
         /// Spatial nodes per temporal row.
         const unsigned int spatial_dim;
 
     public:
         /// Throws std::invalid_argument if `state` is null.
-        explicit ContinuumRobot(std::shared_ptr<const Types::ContinuumRobotState<NodeT>> state)
+        explicit ContinuumRobot(std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> state)
             : mp_state(std::move(state)), spatial_dim(mp_state ? mp_state->spatial_dim : 0), m_shape(nonNull(mp_state)) {}
 
         /**
@@ -78,7 +78,7 @@ namespace Spacetime::Visualization::Default
         void bindSnapshotSource(std::function<std::shared_ptr<const EstimatorSnapshot>(double)> source) { mp_snapshot_source = std::move(source); }
 
         /// The state whose node grid this view draws.
-        const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
+        const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &state() const { return mp_state; }
 
         /// Backbone polyline points (true nodes plus spatial interpolation points), rewritten every frame.
         mutable vtkSmartPointer<vtkPoints> mp_backbone_points;
@@ -94,14 +94,17 @@ namespace Spacetime::Visualization::Default
         /// Posterior position-covariance ellipsoids, one per backbone point (true nodes and
         /// spatial interpolation points, in backbone order). Sized for the maximum number of
         /// interpolation points; the ones not in use are hidden. Empty until the covariance
-        /// is first toggled on (see toggleCovariance).
+        /// is first shown (see covarianceShown).
         mutable std::vector<vtkSmartPointer<vtkActor>> mp_covariance_actors;
         /// The unit sphere the ellipsoids draw (the visualizer's shared one once visualized).
         mutable vtkSmartPointer<vtkPolyDataMapper> mp_covariance_mapper;
         /// Where the ellipsoids are added once created; set by visualize().
         mutable vtkSmartPointer<vtkRenderer> mp_covariance_renderer;
-        /// Whether the covariance ellipsoids are on (toggle C, see toggleCovariance).
-        mutable bool m_show_covariance = false;
+        /// The user's choice of whether to show the covariance ellipsoids (toggle C, see
+        /// toggleCovariance); unset: shown whenever the snapshot carries a covariance.
+        mutable std::optional<bool> m_covariance_choice;
+        /// Whether the last snapshot drawn carried a posterior covariance.
+        mutable bool m_covariance_available = false;
         /// Set once the missing-covariance warning was logged, so it is logged only once.
         mutable bool m_warned_missing_covariance = false;
 
@@ -134,7 +137,7 @@ namespace Spacetime::Visualization::Default
         void bindInterpolator(InterpolateFn fn) const { m_shape.bindInterpolator(std::move(fn)); }
 
         /**
-         * @brief Binds the interpolator of `prior` (e.g. a Priors::WNOA::Prior<Pose3>), the
+         * @brief Binds the interpolator of `prior` (e.g. a ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose3>>), the
          *        prior extending the drawn state, with its posterior covariance propagation.
          *        The view keeps the prior alive.
          * @throws std::invalid_argument if `prior` is null or extends another state.
@@ -204,42 +207,25 @@ namespace Spacetime::Visualization::Default
 
         /**
          * @brief Attaches the STL mesh at `stl_path` to the robot at `arclength`: it is drawn
-         *        at the estimated pose there (see poseAt) as world_T_point * offset *
-         *        Scale(scale), i.e. scaled by `scale` in its own frame, then placed by `offset`
-         *        (point_T_mesh) relative to the robot's frame at `arclength`. The mesh is read,
-         *        scaled and offset once, here; each frame only moves its origin. It is shown
-         *        with the backbone (and its visibility toggle), unless the meshes are toggled off
-         *        (see toggleMeshes), and only while an interpolator is bound (see bindInterpolator). Added to the visualizer at once if the view is
-         *        already visualized, otherwise by visualize().
-         * @return The mesh's actor, e.g. to colour it.
-         * @throws std::invalid_argument if `arclength` is outside [0, length] or `scale` is not
-         *         positive and finite.
+         *        at the estimated pose there (see poseAt) as world_T_point * options.offset *
+         *        Scale(options.scale), i.e. scaled in its own frame, then placed by the offset
+         *        (point_T_mesh) relative to the robot's frame at `arclength`, in the options'
+         *        colour and opacity (see MeshOptions). The mesh is read, scaled and offset once,
+         *        here; each frame only moves its origin. It is shown with the backbone (and its
+         *        visibility toggle), unless the meshes are toggled off (G, see toggleMeshes), and
+         *        only while an interpolator is bound (see bindInterpolator). Added to the
+         *        visualizer at once if the view is already visualized, otherwise by visualize().
+         * @return The mesh's actor.
+         * @throws std::invalid_argument if `arclength` is outside [0, length] or the options are
+         *         invalid (see Utilities::validateMeshOptions).
          * @throws std::runtime_error if the mesh cannot be read (see Utilities::loadSTLMesh).
          */
-        vtkSmartPointer<vtkActor> addSTL(const std::string &stl_path, double arclength, double scale = 1.0,
-                                         const gtsam::Pose3 &offset = gtsam::Pose3()) const
+        vtkSmartPointer<vtkActor> addSTL(const std::string &stl_path, double arclength, const MeshOptions &options = MeshOptions()) const
         {
             if (!(arclength >= 0.0 && arclength <= mp_state->length))
                 throw std::invalid_argument("Default::ContinuumRobot::addSTL: arclength " + std::to_string(arclength) + " is outside the robot [0, " +
                                             std::to_string(mp_state->length) + "].");
-            if (!(scale > 0.0 && std::isfinite(scale)))
-                throw std::invalid_argument("Default::ContinuumRobot::addSTL: the scale must be positive and finite.");
-
-            vtkSmartPointer<vtkTransform> transform = vtkSmartPointer<vtkTransform>::New();
-            transform->SetMatrix(Utilities::toVtkMatrix(offset.matrix()));
-            vtkSmartPointer<vtkTransformPolyDataFilter> filter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
-            filter->SetInputData(Utilities::loadSTLMesh(stl_path, scale));
-            filter->SetTransform(transform);
-            filter->Update();
-            vtkSmartPointer<vtkPolyData> mesh = vtkSmartPointer<vtkPolyData>::New();
-            mesh->ShallowCopy(filter->GetOutput());
-
-            vtkSmartPointer<vtkPolyDataMapper> mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-            mapper->SetInputData(mesh);
-            vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
-            actor->SetMapper(mapper);
-            Utilities::applySurfaceMaterial(actor->GetProperty());
-            actor->SetPickable(false);
+            vtkSmartPointer<vtkActor> actor = Utilities::createMeshActor(stl_path, options, "Default::ContinuumRobot::addSTL");
             actor->SetVisibility(false);
 
             mp_meshes.push_back({arclength, actor, false});
@@ -283,13 +269,18 @@ namespace Spacetime::Visualization::Default
         /// Extra rendering-subdivision points per backbone segment (see setSpatialInterpolationPoints).
         unsigned int spatialInterpolationPoints() const { return m_spatial_interp_points; }
 
-        /// Whether to draw the posterior position-covariance ellipsoids. They are only shown
-        /// when the snapshot carries a covariance (EstimatorOptions::compute_covariance).
-        /// The ellipsoid actors are created the first time it is turned on.
+        /// Whether the posterior position-covariance ellipsoids are drawn. By default they are
+        /// whenever the snapshot carries a covariance (EstimatorOptions::compute_covariance),
+        /// until toggleCovariance() decides.
+        bool covarianceShown() const { return m_covariance_choice.value_or(m_covariance_available); }
+
+        /// Shows the covariance ellipsoids if they are hidden, and hides them otherwise (see
+        /// covarianceShown): from then on, the choice holds whether or not the snapshot carries a
+        /// covariance. The ellipsoid actors are created the first time they are shown.
         void toggleCovariance() const
         {
-            m_show_covariance = !m_show_covariance;
-            if (m_show_covariance && mp_covariance_actors.empty())
+            m_covariance_choice = !covarianceShown();
+            if (*m_covariance_choice && mp_covariance_actors.empty())
                 initCovarianceEllipsoids();
         }
 
@@ -325,7 +316,7 @@ namespace Spacetime::Visualization::Default
 
         /**
          * @brief Draws the backbone, node frames and attached meshes (the covariance ellipsoids are
-         *        created once first shown, see toggleCovariance), and binds the controls: the visibility toggle (if set),
+         *        created once first shown, see covarianceShown), and binds the controls: the visibility toggle (if set),
          *        [ / ] spatial interpolation points, T temporal interpolation (offline
          *        only), C posterior covariance, A node frames and G attached meshes (geometry).
          */
@@ -334,7 +325,7 @@ namespace Spacetime::Visualization::Default
             initBackbone(visualizer);
             initRobotFrames(visualizer);
             initMeshes(visualizer.getRenderer());
-            // The ellipsoids are only created once shown (see toggleCovariance).
+            // The ellipsoids are only created once shown (see covarianceShown).
             mp_covariance_mapper = visualizer.unitSphereMapper();
             mp_covariance_renderer = visualizer.getRenderer();
 
@@ -359,7 +350,7 @@ namespace Spacetime::Visualization::Default
 
             visualizer.bindToggleShortcut(Key::C, [this]()
                                           { toggleCovariance(); }, [this]()
-                                          { return m_show_covariance; }, "Toggle " + info(true) + " posterior covariance");
+                                          { return covarianceShown(); }, "Toggle " + info(true) + " posterior covariance");
 
             visualizer.bindToggleShortcut(Key::A, [this]()
                                           { toggleNodeFrames(); }, [this]()
@@ -367,7 +358,7 @@ namespace Spacetime::Visualization::Default
 
             visualizer.bindToggleShortcut(Key::G, [this]()
                                           { toggleMeshes(); }, [this]()
-                                          { return meshesShown(); }, "Toggle " + info(true) + " meshes");
+                                          { return meshesShown(); }, "Toggle meshes");
         };
 
         /**
@@ -404,10 +395,13 @@ namespace Spacetime::Visualization::Default
 
             // Posterior covariance is only resolved while the ellipsoids are shown, so the
             // extra Jacobian work is skipped otherwise.
-            const bool show_covariance = m_show_covariance && visible_ && fresh;
+            m_covariance_available = snapshot->covariance != nullptr;
+            const bool show_covariance = covarianceShown() && visible_ && fresh;
+            if (show_covariance && mp_covariance_actors.empty())
+                initCovarianceEllipsoids();
             if (show_covariance && !snapshot->covariance && !m_warned_missing_covariance)
             {
-                warning() << "ContinuumRobot: no posterior covariance to show; set estimator.compute_covariance to true in the config.";
+                internal::warning() << "ContinuumRobot: no posterior covariance to show; set estimator.compute_covariance to true in the config.";
                 m_warned_missing_covariance = true;
             }
             const PosteriorCovariance *posterior = show_covariance ? snapshot->covariance.get() : nullptr;
@@ -588,7 +582,7 @@ namespace Spacetime::Visualization::Default
 
     private:
         /// `state`, or throws std::invalid_argument if it is null (for the constructor's initializers).
-        static const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &nonNull(const std::shared_ptr<const Types::ContinuumRobotState<NodeT>> &state)
+        static const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &nonNull(const std::shared_ptr<const ContinuumRobots::ContinuumRobotState<NodeT>> &state)
         {
             if (!state)
                 throw std::invalid_argument("Default::ContinuumRobot requires a non-null state.");

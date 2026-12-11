@@ -34,13 +34,14 @@
  *          and rethrows the first error raised while running.
  *        - `bool finished() const`: true once the run has ended.
  *        - `double startTime() const`: the time of the first estimate (SessionOptions::start_time).
+ *        - `double period() const`: the time between estimates (SessionOptions::period).
  *        - `double endTime() const`: the end time actually used (see SessionOptions::end_time). Valid after start().
  *        - `double now() const`: the current estimation time, e.g. a visualizer's live time
  *          source. Safe to call from any thread.
  *        - `bool isRealTime() const`: whether estimation follows a real-time clock.
  *
  *        Interface::Session (Interfaces.hpp) adds, for every interface, `start(Estimator &,
- *        Viewer &)`, `joinEstimation()` and a `join()` that also runs that viewer (see
+ *        ViewerBase &)`, `joinEstimation()` and a `join()` that also runs that viewer (see
  *        ViewerSession.hpp), built on the hooks above.
  * @author Spencer Teetaert
  */
@@ -49,6 +50,8 @@
 #define SPACETIME_INTERFACE_INTERFACECONCEPT_HPP
 
 #include <concepts>
+#include <functional>
+#include <limits>
 #include <string_view>
 
 #include <spacetime/estimator/Estimator.hpp>
@@ -71,10 +74,22 @@ namespace Spacetime::Interface
     /// What every interface's Session is constructed with.
     struct SessionOptions
     {
+        /// An end_time that never comes: estimate until the session is stopped (requestStop(), or closing its viewer), e.g. while another thread feeds live measurements.
+        static constexpr double UNTIL_STOPPED = std::numeric_limits<double>::infinity();
+
         double start_time = 0.0;    ///< Time of the first estimate.
-        double end_time = -1.0;     ///< Time to stop estimating at. If negative: until the data ends (see resolveEndTime).
+        double end_time = -1.0;     ///< Time to stop estimating at. If negative: until the data ends (see resolveEndTime); UNTIL_STOPPED: until stopped.
         double period = 1.0 / 30.0; ///< Time between estimates, and so between nodes.
         bool real_time = false;     ///< Follow a real-time clock, rather than estimate as fast as possible.
+        /**
+         * @brief An external clock to follow, e.g. a simulator's time: called for the current
+         *        time [s]. When set, the session estimates as it passes each period, and waits
+         *        while it stands still (a paused simulator pauses estimation). The run is live,
+         *        as in real time (its viewer plays back live; batch estimators are rejected), and
+         *        real_time is ignored. Empty (the default): real_time decides. Standalone
+         *        interface only (the ROS2 one follows /clock). Called from the session's threads.
+         */
+        std::function<double()> clock;
     };
 
     /**
@@ -96,6 +111,7 @@ namespace Spacetime::Interface
             { session.join() } -> std::same_as<void>;
             { const_session.finished() } -> std::convertible_to<bool>;
             { const_session.startTime() } -> std::convertible_to<double>;
+            { const_session.period() } -> std::convertible_to<double>;
             { const_session.endTime() } -> std::convertible_to<double>;
             { const_session.now() } -> std::convertible_to<double>;
             { const_session.isRealTime() } -> std::convertible_to<bool>;

@@ -12,9 +12,9 @@
 
 #include <spacetime/estimator/Estimator.hpp>
 #include <spacetime/estimator/actuation_models/KinematicTendon.hpp>
-#include <spacetime/estimator/prior_models/MultiInterpolationFactor.hpp>
-#include <spacetime/estimator/prior_models/StraightStrain.hpp>
-#include <spacetime/estimator/prior_models/WNOA/WNOAPrior.hpp>
+#include <spacetime/estimator/continuum_robot_models/MultiInterpolationFactor.hpp>
+#include <spacetime/estimator/continuum_robot_models/StraightStrain.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA/WNOAPrior.hpp>
 #include <spacetime/estimator/types/Measurement.hpp>
 #include "NumericalDifferentiation.hpp"
 #include "TestEstimatorOptions.hpp"
@@ -24,25 +24,23 @@ namespace Spacetime
     namespace
     {
         using Pose = gtsam::Pose3;
-        using Prior = Priors::WNOA::Prior<Pose>;
-        using StateType = Prior::StateType;
+        using Prior = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
         using ValueType = Prior::ValuesType;
         using Tendon = Actuators::KinematicTendon<Prior>;
         using Vector6 = gtsam::Vector6;
 
-        /// A straight `length` m robot with `nodes` nodes and an identity-weighted WNOA prior.
+        /// A straight `length` m robot with `nodes` nodes and a WNOA prior with the default covariances.
         std::shared_ptr<Prior> makePrior(double length = 1.0, unsigned int nodes = 5)
         {
-            auto state = std::make_shared<StateType>(length, nodes);
-            return std::make_shared<Prior>(state, ValueType());
+            return std::make_shared<Prior>(length, nodes);
         }
 
         /// The pose at arclength s of a constant-strain robot from the identity.
         Pose arcPose(const Vector6 &strain, double s) { return Pose::Expmap(s * strain); }
 
-        std::shared_ptr<Types::MeasurementBase> lengthMeasurement(double time, double length, double variance)
+        std::shared_ptr<Types::Measurement> lengthMeasurement(double time, double length, double variance)
         {
-            return std::make_shared<Types::MeasurementBase>(0.0, time, Eigen::MatrixXd::Constant(1, 1, length),
+            return std::make_shared<Types::Measurement>(0.0, time, Eigen::MatrixXd::Constant(1, 1, length),
                                                             Eigen::MatrixXd::Constant(1, 1, variance));
         }
     } // namespace
@@ -94,7 +92,7 @@ namespace Spacetime
 
         std::vector<Pose> poses;
         for (const double s : disks)
-            poses.push_back(arcPose(Priors::straightStrain<Pose>(), s));
+            poses.push_back(arcPose(ContinuumRobots::straightStrain<Pose>(), s));
         EXPECT_NEAR(tendon.predictedLength(poses), 0.85, 1e-12); // from the first disk to the last
 
         EXPECT_THROW(Tendon(prior, 0.01, 0.0, std::vector<double>{0.5}), std::invalid_argument);           // one disk
@@ -135,7 +133,7 @@ namespace Spacetime
             Tendon tendon(prior, 0.02, angle, 0.9, 0.2);
             std::vector<Pose> poses;
             for (const double s : tendon.arclengths())
-                poses.push_back(arcPose(Priors::straightStrain<Pose>(), s));
+                poses.push_back(arcPose(ContinuumRobots::straightStrain<Pose>(), s));
             EXPECT_NEAR(tendon.predictedLength(poses), 0.9, 1e-12);
         }
     }

@@ -8,7 +8,7 @@ import pytest
 
 import spacetime as st
 from spacetime import utilities
-from spacetime.priors import wnoa, wnoa_quasi_static, wnov
+from spacetime.continuum_robots import wnoa, wnoa_quasi_static, wnov
 
 from conftest import batch_estimator, make_wnoa_robot, run_session
 
@@ -44,18 +44,41 @@ def test_estimator_options_from_config(loader):
 
 def test_prior_loaders(loader):
     assert loader.loadPriorType().lower() in ("wnoa", "wnov")
-    reference, period, Q0, Q1, Q2, Q3, Q4 = loader.loadWNOAPrior()
-    assert isinstance(reference, wnoa.NodeValues)
-    assert period > 0
-    assert Q0.shape == (18, 18) and Q4.shape == (6, 6)
-    assert isinstance(loader.loadWNOAPriorOptions(), wnoa.PriorOptions)
-    T0, epsilon0, period, Q0, Q1, Q2 = loader.loadWNOVPrior()
-    assert isinstance(T0, gtsam.Pose3) and epsilon0.shape == (6,)
-    assert isinstance(loader.loadWNOVPriorOptions(), wnov.PriorOptions)
-    reference, period, Q0, Q2 = loader.loadWNOAQuasiStaticPrior()
-    assert isinstance(reference, wnoa_quasi_static.NodeValues)
-    assert Q0.shape == (12, 12) and Q2.shape == (6, 6)
-    assert isinstance(loader.loadWNOAQuasiStaticPriorOptions(), wnoa_quasi_static.PriorOptions)
+    assert loader.loadPriorTimePeriod() == pytest.approx(0.05)
+    # No prior.wnoa / prior.wnov section: every loader returns the default options.
+    wnoa_options = loader.loadWNOAPriorOptions()
+    assert isinstance(wnoa_options, wnoa.PriorOptions)
+    np.testing.assert_array_equal(wnoa_options.Q1, wnoa.PriorOptions().Q1)
+    wnov_options = loader.loadWNOVPriorOptions()
+    assert isinstance(wnov_options, wnov.PriorOptions)
+    assert isinstance(wnov_options.T0, gtsam.Pose3) and wnov_options.epsilon0.shape == (6,)
+    qs_options = loader.loadWNOAQuasiStaticPriorOptions()
+    assert isinstance(qs_options, wnoa_quasi_static.PriorOptions)
+    assert qs_options.Q0.shape == (12, 12) and qs_options.Q2.shape == (6, 6)
+
+
+def test_prior_time_period_fallback(tmp_path):
+    path = tmp_path / "no_period.json"
+    path.write_text('{ "prior": { "type": "wnoa" } }')
+    loader = utilities.ConfigLoader()
+    assert loader.loadConfig(str(path))
+    assert loader.loadPriorTimePeriod(0.25) == pytest.approx(0.25)
+
+
+def test_wnoa_prior_options_read_weights_and_initial_condition(tmp_path):
+    path = tmp_path / "weights.json"
+    path.write_text(json.dumps({"prior": {"type": "wnoa", "wnoa": {
+        "weights": {"prior_factor": 0.5, "Q1": [2, 2, 2, 4, 4, 4], "Q3": [6, 6, 6, 8, 8, 8]},
+        "initial_condition": {"T0": [1, 0, 0, 0.1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}}}}))
+    loader = utilities.ConfigLoader()
+    assert loader.loadConfig(str(path))
+    options = loader.loadWNOAPriorOptions()
+    np.testing.assert_array_equal(np.diag(options.Q1), [1, 1, 1, 2, 2, 2])
+    np.testing.assert_array_equal(options.Q4, options.Q3)  # a missing Q4 takes Q3's
+    np.testing.assert_array_equal(options.Q2, wnoa.PriorOptions().Q2)  # missing: the tuned default
+    np.testing.assert_allclose(options.base_start_point.pose().translation(), [0.1, 0, 0])
+    prior = wnoa.Prior(0.2, 3, options)
+    np.testing.assert_array_equal(prior.covarianceProfiles().Q1.nominal(), options.Q1)
 
 
 def test_wnoa_factor_type_is_read(tmp_path):
@@ -135,7 +158,7 @@ def test_export_ground_truth_predictions_writes_logs(tmp_path):
     estimator = batch_estimator(compute_covariance=True)
     estimator.addModel(prior)
     gt = sensors.PoseSensor(prior)
-    gt.addMeasurement(st.types.MeasurementBase(length, 0.1, gtsam.Pose3().matrix(), np.eye(6)))
+    gt.addMeasurement(length, 0.1, gtsam.Pose3().matrix(), np.eye(6))
     run_session(estimator, end_time=0.2)
     count = utilities.exportGroundTruthPredictions(prior, estimator.getCurrentValues(),
                                                    estimator.getCurrentCovariance(), [gt], str(tmp_path))

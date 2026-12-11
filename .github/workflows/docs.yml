@@ -1,0 +1,55 @@
+# Builds the documentation site (README.md as the home page, the other Markdown pages and the
+# Doxygen API reference, see docs/Doxyfile) with docs/build_site.sh and publishes it to GitHub
+# Pages, https://utiasasrl.github.io/space_time_continuum/, on every push to main. It can also be
+# run by hand (Actions > docs > Run workflow).
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+#
+# docs/build_site.sh downloads the Doxygen release it pins (DOXYGEN_VERSION there); Ubuntu's
+# (1.9.8) predates MARKDOWN_ID_STYLE = GITHUB, which the README's #section links need.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push waits rather than cancelling one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends graphviz
+
+      - name: Build the site
+        run: docs/build_site.sh --out "$RUNNER_TEMP/docs_site"
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/docs_site/html
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

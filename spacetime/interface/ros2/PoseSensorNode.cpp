@@ -55,7 +55,7 @@ namespace Spacetime::Interface::Ros2
             return;
 
         const gtsam::Pose3 T_ib = bodyPose(toPose3(transform.transform), m_options.offset);
-        queueMeasurement(std::make_shared<Types::MeasurementBase>(
+        queueMeasurement(std::make_shared<Types::Measurement>(
             m_options.arclength, *time, T_ib.matrix(), Eigen::MatrixXd(m_options.covariance), Eigen::MatrixXi(m_options.mask)));
 
         if (mp_body_publisher)

@@ -22,6 +22,7 @@
 
 #include "Visualizer.hpp"
 #include "utilities.hpp"
+#include <spacetime/visualizer/default/objects/RuntimeWidget.hpp>
 #include <spacetime/estimator/utilities/logger.hpp>
 #include <spacetime/visualizer/BackendConcept.hpp>
 
@@ -220,8 +221,21 @@ namespace Spacetime::Visualization::Default
     };
     vtkStandardNewMacro(SceneInteractorStyle);
 
-    Visualizer::Visualizer(VisualizerOptions options, std::string output_path, WindowMode window)
-        : Scene(std::move(options)), m_window_mode(window), m_output_path(std::move(output_path))
+    Visualizer::Visualizer(Estimator &estimator, VisualizerOptions options, std::string output_path, WindowMode window, RunInfo run)
+        : Visualizer(std::move(options), std::move(output_path), window, run)
+    {
+        addEstimatorViews(estimator);
+    }
+
+    void Visualizer::addEstimatorViews(Estimator &estimator)
+    {
+        addModelViews(estimator);
+        addVisualizable(std::make_shared<RuntimeWidget>([&estimator]()
+                                                        { return estimator.getSnapshot(); }));
+    }
+
+    Visualizer::Visualizer(VisualizerOptions options, std::string output_path, WindowMode window, RunInfo run)
+        : Scene(std::move(options), run), m_window_mode(window), m_output_path(std::move(output_path))
     {
         vtkSmartPointer<vtkRenderWindow> render_window = vtkSmartPointer<vtkRenderWindow>::New();
         render_window->SetSize(1280, 720);
@@ -257,7 +271,7 @@ namespace Spacetime::Visualization::Default
                    { return Rect{window.width / 2 - 150, 10, 300, 50}; });
 
         m_timeline.setVisible(m_options.show_timeline_widget);
-        if (!m_options.online) // a live stream has nothing to seek through
+        if (!m_run.real_time) // a live stream has nothing to seek through
             m_timeline.setSeekCallback([this](double time)
                                        {
                                            if (!exportingVideo())
@@ -267,7 +281,7 @@ namespace Spacetime::Visualization::Default
 
         m_diagnostics.addHeader("Information");
         m_diagnostics.addLabel("Mode", [this]()
-                               { return std::string(m_options.online ? "online" : "offline"); });
+                               { return std::string(m_run.real_time ? "online" : "offline"); });
         m_diagnostics.addLabel("Time", [this]()
                                { std::ostringstream oss; oss << m_playback.displayedTime(); return oss.str(); });
         m_diagnostics.addLabel("Delay [,, .]", [this]()
@@ -339,7 +353,7 @@ namespace Spacetime::Visualization::Default
                      { m_playback.setSpeed(m_playback.speed() / 1.5); });
 
         // Stepping through a replay (a live stream has nothing to step through).
-        if (!m_options.online)
+        if (!m_run.real_time)
         {
             bindShortcut(Key::Left, [this]()
                          { stepTime(-1); });
@@ -371,13 +385,13 @@ namespace Spacetime::Visualization::Default
                      { m_timeline.setVisible(m_timeline.isHidden()); });
 
         // Replaying from the start once the end is reached (a live stream has no end).
-        if (!m_options.online)
+        if (!m_run.real_time)
             bindToggleShortcut(Key::L, [this]()
                                { m_playback.setLooping(!m_playback.looping()); }, [this]()
                                { return m_playback.looping(); }, "Loop replay");
 
         // Exporting every estimation tick to a video, then cancelling it (a live stream has no end).
-        if (!m_options.online)
+        if (!m_run.real_time)
             bindToggleShortcut(Key::V, [this]()
                                { exportingVideo() ? finishVideoExport(true) : startVideoExport(); }, [this]()
                                { return exportingVideo(); }, "Record video");
@@ -395,7 +409,7 @@ namespace Spacetime::Visualization::Default
     void Visualizer::setTimeRange(double start_time, double end_time)
     {
         Scene::setTimeRange(start_time, end_time);
-        m_timeline.setRange(0, 1000, start_time, end_time, m_options.estimator_window > 0 ? m_options.estimator_window : -1.0);
+        m_timeline.setRange(0, 1000, start_time, end_time, m_run.estimator_window > 0 ? m_run.estimator_window : -1.0);
     }
 
     void Visualizer::addToggleRow(Key key, const std::string &label)
@@ -544,7 +558,7 @@ namespace Spacetime::Visualization::Default
         writeFrame(file_path);
 
         if (m_verbose)
-            info() << "Screenshot saved for current view at " << file_path;
+            internal::info() << "Screenshot saved for current view at " << file_path;
 
         for (size_t i = 1; i < m_options.cameras.size(); i++)
             screenshotFromCamera(m_options.cameras[i], "camera_" + std::to_string(i));
@@ -574,7 +588,7 @@ namespace Spacetime::Visualization::Default
         renderScene();
 
         if (m_verbose)
-            info() << "Screenshot saved for camera: " << subfolder_name << " at " << file_path;
+            internal::info() << "Screenshot saved for camera: " << subfolder_name << " at " << file_path;
     }
 
     std::filesystem::path Visualizer::screenshotsFolder() const
@@ -621,8 +635,8 @@ namespace Spacetime::Visualization::Default
     {
         if (exportingVideo())
             return; // the export steps through the ticks itself
-        if (m_options.estimation_period > 0.0)
-            m_playback.stepTick(m_options.estimation_period, direction);
+        if (m_run.period > 0.0)
+            m_playback.stepTick(m_run.period, direction);
         else // ticks unknown: 1% of the range
             m_playback.seek(m_playback.displayedTime() + direction * std::max(0.01, (m_time_range_end - m_time_range_start) * 0.01));
         update(m_playback.displayedTime());
@@ -637,23 +651,23 @@ namespace Spacetime::Visualization::Default
         }
         catch (const std::exception &e)
         {
-            error() << "Screenshot failed: " << e.what();
+            internal::error() << "Screenshot failed: " << e.what();
             sendMessage("Screenshot failed: could not write the file", 3000);
         }
     }
 
     void Visualizer::startVideoExport()
     {
-        const double period = m_options.estimation_period;
+        const double period = m_run.period;
         if (!(period > 0.0) || !(m_time_range_end >= m_time_range_start))
         {
-            warning() << "Video export needs the estimation period (VisualizerOptions::estimation_period) and a time range.";
+            internal::warning() << "Video export needs the estimation period (the session's, see Interface::RunInfo::period) and a time range.";
             sendMessage("Video export unavailable: the estimation period is unknown", 3000);
             return;
         }
         if (!findExecutable("ffmpeg"))
         {
-            error() << "Video export failed: could not find ffmpeg on PATH.";
+            internal::error() << "Video export failed: could not find ffmpeg on PATH.";
             sendMessage("Video export failed: is ffmpeg installed?", 3000);
             return;
         }
@@ -665,14 +679,14 @@ namespace Spacetime::Visualization::Default
         m_playback.pause();
         sendMessage("Recording video...");
         if (m_verbose)
-            info() << "Exporting the estimation ticks to " << m_video_path;
+            internal::info() << "Exporting the estimation ticks to " << m_video_path;
     }
 
     void Visualizer::exportNextVideoFrame()
     {
         if (!m_video_exporting)
             return;
-        const std::optional<double> time = tickTime(m_time_range_start, m_time_range_end, m_options.estimation_period, m_video_tick);
+        const std::optional<double> time = tickTime(m_time_range_start, m_time_range_end, m_run.period, m_video_tick);
         if (!time)
         {
             finishVideoExport(false);
@@ -689,7 +703,7 @@ namespace Spacetime::Visualization::Default
             {
                 int dimensions[3];
                 frame->GetDimensions(dimensions);
-                m_video = std::make_unique<VideoWriter>(m_video_path, dimensions[0], dimensions[1], 1.0 / m_options.estimation_period);
+                m_video = std::make_unique<VideoWriter>(m_video_path, dimensions[0], dimensions[1], 1.0 / m_run.period);
             }
             writeVideoFrame(frame);
         }
@@ -737,13 +751,13 @@ namespace Spacetime::Visualization::Default
         }
         catch (const std::exception &e)
         {
-            error() << "Video export failed: " << e.what();
+            internal::error() << "Video export failed: " << e.what();
             sendMessage("Video export failed", 3000);
             return;
         }
         const std::string summary = video->path().string() + " (" + std::to_string(video->frames()) + " frames)";
         if (m_verbose)
-            info() << (cancelled ? "Video export cancelled; saved " : "Video saved: ") << summary;
+            internal::info() << (cancelled ? "Video export cancelled; saved " : "Video saved: ") << summary;
         sendMessage((cancelled ? "Video cancelled, saved: " : "Video saved: ") + summary, 4000);
     }
 
@@ -751,7 +765,7 @@ namespace Spacetime::Visualization::Default
     {
         m_video_exporting = false;
         m_video.reset(); // finishes the partial file, logging any error
-        error() << "Video export failed: " << what;
+        internal::error() << "Video export failed: " << what;
         sendMessage("Video export failed", 3000);
     }
 } // namespace Spacetime::Visualization::Default

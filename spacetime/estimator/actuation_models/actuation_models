@@ -10,6 +10,8 @@
 #ifndef SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_ACTUATION_MODELS
 #define SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_ACTUATION_MODELS
 
+#include <spacetime/estimator/actuation_models/ActuatorBase.hpp>
+#include <spacetime/estimator/actuation_models/ActuatorState.hpp>
 #include <spacetime/estimator/actuation_models/KinematicTendon.hpp>
 
 #endif // SPACETIME_AGGREGATE_SPACETIME_ESTIMATOR_ACTUATION_MODELS

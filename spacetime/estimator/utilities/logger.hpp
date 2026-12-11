@@ -8,7 +8,7 @@
  * (publicly, on the estimator target) for `-DDebug=ON` builds. The *Start()/logReset()
  * pair captures raw std::cout output under one level label.
  *
- * Everything here is in the global namespace and is not thread-safe beyond what
+ * Everything here is in Spacetime::internal (not public API) and is not thread-safe beyond what
  * std::cout itself guarantees (lines from different threads may interleave).
  */
 
@@ -33,6 +33,8 @@
 #define SPACETIME_ENABLE_DEBUG_LOG 0
 #endif
 
+namespace Spacetime::internal
+{
 /// Severity of a log message. (Not ERROR, ..., which <windows.h> defines as macros.)
 enum class LogLevel
 {
@@ -243,4 +245,6 @@ inline void debugStart()
 }
 /// As errorStart, at INFO level.
 inline void infoStart() { startCapture(LogLevel::Info); }
+} // namespace Spacetime::internal
+
 #endif // LOGGER_H

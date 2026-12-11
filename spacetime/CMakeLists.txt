@@ -194,7 +194,7 @@ target_link_libraries(visualizer
     ${VTK_LIBRARIES}
     # The object views are header-only templates over the estimator/sensor types.
     estimator
-    # Interface::Viewer, which VisualizerHost and VideoRenderer are.
+    # Interface::ViewerBase, which VisualizerHost and VideoRenderer are.
     interface
     PRIVATE
     gtsam

@@ -10,7 +10,7 @@
 #include <vtkWindowToImageFilter.h>
 
 #include <spacetime/estimator/EstimatorSnapshot.hpp>
-#include <spacetime/estimator/prior_models/WNOA.hpp>
+#include <spacetime/estimator/continuum_robot_models/WNOA.hpp>
 #include <spacetime/estimator/utilities/KeyManager.hpp>
 #include <spacetime/visualizer/default/VideoRenderer.hpp>
 #include <spacetime/visualizer/default/objects/ContinuumRobot.hpp>
@@ -23,9 +23,9 @@ namespace Spacetime::Visualization::Default
     namespace
     {
         using Pose = gtsam::Pose3;
-        using NodeType = Priors::WNOA::Node<Pose>;
-        using StateType = Types::ContinuumRobotState<NodeType>;
-        using PriorT = Priors::WNOA::Prior<Pose>;
+        using NodeType = ContinuumRobots::WNOA::Node<Pose>;
+        using StateType = ContinuumRobots::ContinuumRobotState<NodeType>;
+        using PriorT = ContinuumRobots::WNOA::Prior<ContinuumRobots::WNOA::Node<Pose>>;
 
         constexpr double kPeriod = 0.1;
 
@@ -50,11 +50,11 @@ namespace Spacetime::Visualization::Default
                          ("spacetime_video_renderer_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
                 std::filesystem::remove_all(folder);
 
-                state = std::make_shared<StateType>(0.5, 4);
-                Priors::WNOA::NodeValues<Pose> reference;
-                reference.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1.0, 0, 0).finished());
-                prior = std::make_shared<PriorT>(state, reference);
-                KeyManager km;
+                PriorT::Options options;
+                options.base_start_point.epsilon((Eigen::Vector<double, 6>() << 0, 0, 0, 1.0, 0, 0).finished());
+                prior = std::make_shared<PriorT>(0.5, 4, options);
+                state = prior->state();
+                Spacetime::Types::KeyManager km;
                 for (int k = 0; k <= 10; k++)
                 {
                     gtsam::Values new_values;
@@ -79,10 +79,12 @@ namespace Spacetime::Visualization::Default
                 };
             }
 
+            /// The run a session would give the renderer: offline, one frame every kPeriod.
+            static RunInfo run() { return RunInfo{kPeriod, false, -1.0}; }
+
             static VisualizerOptions options()
             {
                 VisualizerOptions options;
-                options.estimation_period = kPeriod;
                 VisualizerOptions::CameraOptions camera;
                 camera.position = Eigen::Vector3d(0.25, -1.5, 0.5);
                 camera.focal_point = Eigen::Vector3d(0.25, 0, 0);
@@ -107,6 +109,7 @@ namespace Spacetime::Visualization::Default
 
         bool closed = false;
         VideoRenderer renderer(options(), VideoOptions{folder / "run.mp4", 161, 120}, build());
+        renderer.setRunInfo(run());
         EXPECT_EQ(renderer.width(), 160); // rounded down to even
         renderer.open([&closed]()
                       { closed = true; });
@@ -144,6 +147,7 @@ namespace Spacetime::Visualization::Default
             GTEST_SKIP() << "VTK renders through X only, and there is no display";
         bool closed = false;
         VideoRenderer renderer(options(), VideoOptions{folder / "none.mp4", 64, 48}, build());
+        renderer.setRunInfo(run());
         renderer.open([&closed]()
                       { closed = true; });
         renderer.requestClose();
@@ -158,6 +162,7 @@ namespace Spacetime::Visualization::Default
         if (!canRender())
             GTEST_SKIP() << "VTK renders through X only, and there is no display";
         VideoRenderer renderer(options(), VideoOptions{folder / "misuse.mp4", 64, 48}, build());
+        renderer.setRunInfo(run());
         EXPECT_THROW(renderer.run(), std::logic_error); // not opened
         renderer.open();
         EXPECT_THROW(renderer.open(), std::logic_error);
@@ -172,6 +177,7 @@ namespace Spacetime::Visualization::Default
         bool closed = false;
         VideoRenderer renderer(options(), VideoOptions{folder / "error.mp4", 64, 48}, [](Scene &)
                                { throw std::runtime_error("bad view"); });
+        renderer.setRunInfo(run());
         EXPECT_THROW(renderer.open([&closed]()
                                    { closed = true; }),
                      std::runtime_error);
@@ -180,16 +186,21 @@ namespace Spacetime::Visualization::Default
 
     TEST(VideoRenderer, InvalidOptionsAreRejected)
     {
-        VisualizerOptions no_period;
-        EXPECT_THROW(VideoRenderer(no_period, VideoOptions{}, nullptr), std::invalid_argument);
-        VisualizerOptions online;
-        online.estimation_period = kPeriod;
-        online.online = true;
-        EXPECT_THROW(VideoRenderer(online, VideoOptions{}, nullptr), std::invalid_argument);
         VisualizerOptions valid;
-        valid.estimation_period = kPeriod;
         EXPECT_THROW(VideoRenderer(valid, VideoOptions{"a.mp4", 1, 100}, nullptr), std::invalid_argument);
         EXPECT_NO_THROW(VideoRenderer(valid, VideoOptions{"a.mp4", 2, 2}, nullptr));
+        VideoRenderer no_period(valid, VideoOptions{"a.mp4", 2, 2}, nullptr); // the period comes from the session: open() needs it
+        EXPECT_THROW(no_period.open(), std::invalid_argument);
+    }
+
+    // The run comes from the session: a video replays a finished run, so a real-time session is refused.
+    TEST(VideoRenderer, RealTimeSessionsAreRejected)
+    {
+        VideoRenderer renderer(VisualizerOptions(), VideoOptions{}, nullptr);
+        EXPECT_THROW(renderer.setRunInfo(RunInfo{kPeriod, true, -1.0}), std::invalid_argument);
+        EXPECT_NO_THROW(renderer.setRunInfo(RunInfo{kPeriod, false, -1.0}));
+        EXPECT_DOUBLE_EQ(renderer.runInfo().period, kPeriod);
+        EXPECT_FALSE(renderer.isOnline());
     }
 
     TEST(SceneTicks, TickTimesCoverTheRangeWithoutDrift)

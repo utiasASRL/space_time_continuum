@@ -37,24 +37,29 @@ namespace Spacetime::Interface
     template <int I>
     inline constexpr bool isBuilt = requires { sizeof(Traits<I>); };
 
-    namespace Detail
+} // namespace Spacetime::Interface
+
+namespace Spacetime::internal
+{
+    /// Interface::Traits<I>::Session, or an empty placeholder for an interface that was not built (so Session's static_asserts report it).
+    template <int I, bool = Interface::isBuilt<I>>
+    struct SessionBase
     {
-        /// Traits<I>::Session, or an empty placeholder for an interface that was not built (so Session's static_asserts report it).
-        template <int I, bool = isBuilt<I>>
-        struct SessionBase
+        using Type = typename Interface::Traits<I>::Session;
+        static constexpr std::string_view name = Interface::Traits<I>::name;
+    };
+    template <int I>
+    struct SessionBase<I, false>
+    {
+        struct Type
         {
-            using Type = typename Traits<I>::Session;
-            static constexpr std::string_view name = Traits<I>::name;
         };
-        template <int I>
-        struct SessionBase<I, false>
-        {
-            struct Type
-            {
-            };
-            static constexpr std::string_view name = "";
-        };
-    } // namespace Detail
+        static constexpr std::string_view name = "";
+    };
+} // namespace Spacetime::internal
+
+namespace Spacetime::Interface
+{
 
     /**
      * @brief The session of interface `I`: that interface's own Session (e.g. Ros2::Session, with
@@ -64,7 +69,7 @@ namespace Spacetime::Interface
      * @tparam I One of the INTERFACE_* constants; the standalone ("default") interface if omitted.
      */
     template <int I = INTERFACE_STANDALONE>
-    class Session : public ViewerSession<typename Detail::SessionBase<I>::Type>
+    class Session : public ViewerSession<typename internal::SessionBase<I>::Type>
     {
         static_assert(I != INTERFACE_MUJOCO, "Spacetime::Session: the MuJoCo interface is not implemented yet.");
         static_assert(I == INTERFACE_STANDALONE || I == INTERFACE_ROS2 || I == INTERFACE_MUJOCO,
@@ -73,10 +78,10 @@ namespace Spacetime::Interface
                                   "(see the InterfaceStandalone and InterfaceROS2 CMake options).");
 
     public:
-        using ViewerSession<typename Detail::SessionBase<I>::Type>::ViewerSession;
+        using ViewerSession<typename internal::SessionBase<I>::Type>::ViewerSession;
 
         /// The interface's name, e.g. "default" or "ros2".
-        static constexpr std::string_view name = Detail::SessionBase<I>::name;
+        static constexpr std::string_view name = internal::SessionBase<I>::name;
     };
 
     /// `Spacetime::Session session;` selects the default interface.

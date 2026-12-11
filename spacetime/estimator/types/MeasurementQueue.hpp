@@ -13,14 +13,14 @@
 namespace Spacetime::Types
 {
     /**
-     * @brief The time-ordered queue of a model's incoming measurements (see Types::SensorBase
-     *        and Types::ActuatorBase), filled by addMeasurement, possibly from another thread
+     * @brief The time-ordered queue of a model's incoming measurements (see Sensors::SensorBase
+     *        and Actuators::ActuatorBase), filled by addMeasurement, possibly from another thread
      *        (see Interface::Dataloader), and consumed by the estimator thread through
      *        drainUpTo. Every member is thread-safe.
      */
     struct MeasurementQueue
     {
-        using pMeasurementType = std::shared_ptr<MeasurementBase>; ///< Shared pointer to a queued measurement.
+        using pMeasurementType = std::shared_ptr<Measurement>; ///< Shared pointer to a queued measurement.
         /// Observer of every measurement added to this queue (see addMeasurementCallback).
         using MeasurementCallback = std::function<void(const pMeasurementType &)>;
 
@@ -30,12 +30,40 @@ namespace Spacetime::Types
          * @brief Queues `measurement` (thread-safe) and notifies every registered callback.
          *        Measurements are expected in time order: drainUpTo stops at the first one
          *        newer than its time, so an out-of-order one delays those queued after it.
-         * @tparam T The measurement's type, derived from MeasurementBase.
+         * @tparam T The measurement's type, derived from Measurement.
          */
         template <MeasurementType T>
         void addMeasurement(const std::shared_ptr<T> measurement)
         {
-            push(std::static_pointer_cast<MeasurementBase>(measurement), 0);
+            push(std::static_pointer_cast<Measurement>(measurement), 0);
+        }
+
+        /**
+         * @brief Queues a Measurement built from the arguments, with every component of
+         *        `value` marked valid (see the matching Measurement constructor and
+         *        addMeasurement(std::shared_ptr<T>)).
+         * @param arclength Arclength of the measurement [m].
+         * @param time Time of the measurement [s].
+         * @param value The measured value; its layout depends on the consuming model.
+         * @param covariance Its covariance, or empty when the model was built with its own.
+         */
+        void addMeasurement(double arclength, double time, const Eigen::MatrixXd &value, const Eigen::MatrixXd &covariance = Eigen::MatrixXd())
+        {
+            addMeasurement(std::make_shared<Measurement>(arclength, time, value, covariance));
+        }
+
+        /**
+         * @brief Queues a Measurement built from the arguments, with an explicit validity
+         *        `mask` (see the matching Measurement constructor).
+         * @param arclength Arclength of the measurement [m].
+         * @param time Time of the measurement [s].
+         * @param value The measured value; its layout depends on the consuming model.
+         * @param covariance Its covariance, or empty when the model was built with its own.
+         * @param mask Validity of each component (1 = valid, 0 = ignored).
+         */
+        void addMeasurement(double arclength, double time, const Eigen::MatrixXd &value, const Eigen::MatrixXd &covariance, const Eigen::MatrixXi &mask)
+        {
+            addMeasurement(std::make_shared<Measurement>(arclength, time, value, covariance, mask));
         }
 
         /**

@@ -26,10 +26,10 @@ namespace Spacetime::Visualization
      *          `addVisualizable(std::shared_ptr<T>)` taking its own object views;
      *        - one view per drawable state, named after the object it draws and
      *          defined in \<backend\>/objects/\<Object\>.hpp (e.g.
-     *          \<backend\>::ContinuumRobot<NodeT> viewing a Types::ContinuumRobotState<NodeT>,
+     *          \<backend\>::ContinuumRobot<NodeT> viewing a ContinuumRobots::ContinuumRobotState<NodeT>,
      *          bound to the prior extending it for interpolation), each deriving from
      *          Visualization::Visualizable;
-     *        - `makeSensorView<ValuesT>(std::shared_ptr<Types::SensorBase>)`, choosing a
+     *        - `makeSensorView<ValuesT>(std::shared_ptr<Sensors::SensorBase>)`, choosing a
      *          sensor's view from its dynamic type. Sensor views are added on their own,
      *          not through the view of the state their sensor measures.
      * @tparam T The backend's Visualizer class.

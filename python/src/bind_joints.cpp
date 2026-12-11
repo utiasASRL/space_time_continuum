@@ -48,7 +48,7 @@ namespace SpacetimePython
             PyJoint() = default;
             explicit PyJoint(std::shared_ptr<JointBase> inner) : m_inner(std::move(inner)) {}
 
-            Factors extendState(KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
+            Factors extendState(Spacetime::Types::KeyManager &km, double time, const gtsam::Values &current_values, gtsam::Values &new_values) override
             {
                 SPACETIME_OVERRIDE(Factors, JointBase, "extendState", ref(km), time, ref(current_values), ref(new_values));
                 return m_inner ? m_inner->extendState(km, time, current_values, new_values) : JointBase::extendState(km, time, current_values, new_values);
@@ -84,15 +84,15 @@ namespace SpacetimePython
                 return m_inner ? m_inner->covarianceKeyGroups(values) : JointBase::covarianceKeyGroups(values);
             }
 
-            std::shared_ptr<StatefulModel> priorModelA() const override
+            std::shared_ptr<StatefulModelBase> priorModelA() const override
             {
-                SPACETIME_OVERRIDE(std::shared_ptr<StatefulModel>, JointBase, "priorA");
+                SPACETIME_OVERRIDE(std::shared_ptr<StatefulModelBase>, JointBase, "priorA");
                 return inner("priorA")->priorModelA();
             }
 
-            std::shared_ptr<StatefulModel> priorModelB() const override
+            std::shared_ptr<StatefulModelBase> priorModelB() const override
             {
-                SPACETIME_OVERRIDE(std::shared_ptr<StatefulModel>, JointBase, "priorB");
+                SPACETIME_OVERRIDE(std::shared_ptr<StatefulModelBase>, JointBase, "priorB");
                 return inner("priorB")->priorModelB();
             }
 
@@ -183,7 +183,7 @@ namespace SpacetimePython
                 return m_inner.get();
             }
 
-            static std::shared_ptr<const Spacetime::Types::State> stateOf(const std::shared_ptr<StatefulModel> &prior)
+            static std::shared_ptr<const Spacetime::Types::State> stateOf(const std::shared_ptr<StatefulModelBase> &prior)
             {
                 if (!prior)
                     throw std::runtime_error("Joint: the prior is None.");
@@ -242,7 +242,7 @@ namespace SpacetimePython
             .def("offsetCovariance", &JointBase::offsetCovariance, "The offset's covariance, as given.")
             .def("hasOffset", &JointBase::hasOffset, "Whether the joined points are apart (the offset has a translation).");
 
-        py::classh<EndEffectorNodeValues, Spacetime::Types::NodeValuesBase>(m, "EndEffectorNodeValues", "An end effector node's pose and velocity (varpi).")
+        py::classh<EndEffectorNodeValues, Spacetime::Types::NodeValues>(m, "EndEffectorNodeValues", "An end effector node's pose and velocity (varpi).")
             .def(py::init<>())
             .def(py::init<const Pose &, const Vector6 &>(), py::arg("pose"), py::arg("varpi"), "Pose T_ib and velocity [rot, trans].")
             .def_readonly_static("dim", &EndEffectorNodeValues::dim, "The node's tangent dimension (pose + velocity).")
@@ -251,8 +251,8 @@ namespace SpacetimePython
             .def("varpi", py::overload_cast<>(&EndEffectorNodeValues::varpi, py::const_), "The generalized velocity, [rot, trans].")
             .def("varpi", py::overload_cast<const Vector6 &>(&EndEffectorNodeValues::varpi), py::arg("value"), "Sets the generalized velocity, [rot, trans].");
 
-        py::classh<EndEffectorNode, Spacetime::Types::NodeBase>(m, "EndEffectorNode", "An end effector node: pose ('p') and velocity ('v').")
-            .def(py::init<KeyManager &, double, double>(), py::arg("km"), py::arg("arclength"), py::arg("time"),
+        py::classh<EndEffectorNode, Spacetime::Types::Node>(m, "EndEffectorNode", "An end effector node: pose ('p') and velocity ('v').")
+            .def(py::init<Spacetime::Types::KeyManager &, double, double>(), py::arg("km"), py::arg("arclength"), py::arg("time"),
                  "Registers the node's variables with `km`, at `time`.")
             .def("poseKey", &EndEffectorNode::poseKey, "The key of the pose variable.")
             .def("velocityKey", &EndEffectorNode::velocityKey, "The key of the velocity variable.");
@@ -265,7 +265,7 @@ namespace SpacetimePython
 
         bindContinuumRobotState<EndEffectorNode>(m, "EndEffectorState");
 
-        py::classh<EndEffectorPrior, StatefulModel>(m, "EndEffectorPrior", "An end effector's WNOA (constant-velocity) prior in time, on a zero-length state.")
+        py::classh<EndEffectorPrior, StatefulModelBase>(m, "EndEffectorPrior", "An end effector's WNOA (constant-velocity) prior in time, on a zero-length state.")
             .def(py::init(
                      [](std::shared_ptr<Spacetime::Types::State> state, const Pose &initial_pose, const Vector6 &q_psd_diag)
                      {
@@ -288,7 +288,7 @@ namespace SpacetimePython
                  py::arg("state"), py::arg("initial_pose"), "An end-effector prior with the default q_psd_diag (EndEffectorPrior.DefaultCovariances()).")
             .def_static("DefaultCovariances", &EndEffectorPrior::DefaultCovariances, "The default q_psd_diag: ones.");
 
-        py::classh<EndEffector, StatefulModel>(
+        py::classh<EndEffector, StatefulModelBase>(
             m, "EndEffector", "A rigid body that robots attach to (attach, at any arclength), positioned only by them. Add it to the estimator once: "
             "it runs its prior and joints (do not add its prior separately). Sensors can measure it directly.")
             .def(py::init<const Pose &, const Vector6 &>(), py::arg("initial_pose"), py::arg("q_psd_diag") = Vector6::Ones().eval(),

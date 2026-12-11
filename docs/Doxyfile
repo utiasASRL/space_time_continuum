@@ -1,0 +1,44 @@
+# Doxygen configuration for the documentation site: README.md is the main page, the other
+# Markdown files are pages of their own (relative links between them resolve to those pages),
+# and the API reference comes from the docstrings in spacetime/.
+#
+# Run doxygen from the repository root (every path below is relative to it), with
+# SPACETIME_DOCS_OUT set to the output directory; the HTML goes to $SPACETIME_DOCS_OUT/html.
+# docs/build_site.sh (local preview and the GitHub Pages workflow) and the CMake `docs` target
+# do this, and also copy what doxygen does not (docs/images, LICENSE).
+# Only settings that differ from doxygen's defaults are listed.
+
+PROJECT_NAME           = "Space-Time Continuum"
+PROJECT_BRIEF          = "Continuous-time-and-space state estimation of continuum robots"
+OUTPUT_DIRECTORY       = $(SPACETIME_DOCS_OUT)
+
+INPUT                  = README.md \
+                         CHANGELOG.md \
+                         INSTALL.md \
+                         docs \
+                         papers \
+                         spacetime
+FILE_PATTERNS          = *.md *.dox *.hpp *.h *.cpp
+RECURSIVE              = YES
+# The paper reproductions contribute their README only.
+EXCLUDE_PATTERNS       = */papers/*/runner/* \
+                         */papers/*/scripts/* \
+                         */papers/*/configs/* \
+                         */papers/*/data/* \
+                         */papers/*/build/*
+IMAGE_PATH             = docs/images
+USE_MDFILE_AS_MAINPAGE = README.md
+# GitHub-style heading anchors, so the README's #section links work on the site too.
+MARKDOWN_ID_STYLE      = GITHUB
+
+# doxygen-awesome-css (docs/doxygen-awesome.css) and the settings it recommends.
+HTML_EXTRA_STYLESHEET  = docs/doxygen-awesome.css \
+                         docs/site.css
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+HTML_COLORSTYLE        = LIGHT
+
+GENERATE_LATEX         = NO
+# Class and include graphs need Graphviz's dot on PATH.
+HAVE_DOT               = YES
