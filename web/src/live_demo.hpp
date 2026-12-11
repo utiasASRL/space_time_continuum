@@ -98,7 +98,7 @@ namespace LiveDemoDetail
 /// The page's settings; every scale multiplies the paper's tuned diagonal.
 struct LiveDemoSettings
 {
-    double window = 0.5;      ///< estimator.smootherLag [s]
+    double window = 0.1;      ///< the sliding window [s], in whole rows (see configure)
     bool covariance = true;   ///< estimator.compute_covariance
     int iterations = 0;       ///< lm_params.maxIterations; 0 keeps the paper's
     double Q[4] = {1, 1, 1, 1};
@@ -162,7 +162,11 @@ public:
         Json::Value base = m_base, trial = m_trial;
 
         Json::Value &estimator = base["estimator"];
-        estimator["smootherLag"] = s.window;
+        // The window in whole rows, with the smoother's cut-off (head - lag) half a row past the
+        // oldest one: a cut-off on a row time leaves rounding to decide, row by row, whether that
+        // row is kept, so the window's tail (what is drawn) would stall and then jump two rows.
+        const double rows = std::floor(s.window / m_period + 1e-6);
+        estimator["smootherLag"] = (std::max(rows, 1.0) + 0.5) * m_period;
         estimator["smoother"] = "batch";
         estimator["compute_covariance"] = s.covariance;
         if (s.iterations > 0)

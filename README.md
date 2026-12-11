@@ -3,13 +3,13 @@
 
 <a href="https://claude.ai/artifact/AZYpoXRnZ4NCVYHYMGLjMM"><img src="docs/images/title_figure.png" alt="A continuum robot pushed by hand above the estimated shape and uncertainty at each instant (opens the live demo)" width="800" height="auto" /></a>
 
-<a href="https://claude.ai/artifact/AZYpoXRnZ4NCVYHYMGLjMM"><b>Try it now</b></a>
+<a href="https://utiasasrl.github.io/space_time_continuum/#live-demo"><b>Try it now</b></a>
 
 <h1>Space-Time Continuum</h1>
 
 A continuous-time-and-space state estimation framework for real-time dynamic state estimation of continuum robots.
 
-**[Publications](#publications) · [Documentation](https://utiasasrl.github.io/space_time_continuum/) · [Live demo](https://claude.ai/artifact/AZYpoXRnZ4NCVYHYMGLjMM) · [Video](https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4)**
+**[Publications](#publications) · [Documentation](https://utiasasrl.github.io/space_time_continuum/) · [Video](https://arxiv.org/src/2510.01381v2/anc/video_reduced.mp4)**
 
 **[Installation](INSTALL.md) · [Getting Started](docs/getting_started.md) · [Tutorials](docs/tutorials.md) · [Contributing](docs/contributing.md) · [Changelog](CHANGELOG.md)**
 

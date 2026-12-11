@@ -31,24 +31,26 @@ $darkmode
 $extrastylesheet
 <!-- On the home page (README.md), the "Try it now" link under the title figure becomes a button
      that swaps the figure for the live demo (demo/, web/build.sh's output, copied in by
-     docs/build_site.sh), if the site has it, and then reads "Hide demo" and swaps it back.
-     Without it, and on github.com, the link opens the demo's claude.ai artifact. -->
+     docs/build_site.sh), and then reads "Hide demo" and swaps it back. On github.com the link
+     opens this page at #live-demo, which opens the demo at once. A site built without the
+     demo hides the link, which would only reload the page. -->
 <script type="text/javascript">
 document.addEventListener('DOMContentLoaded', function () {
   var img = document.querySelector('img[src$="title_figure.png"]');
   var links = Array.prototype.slice.call(document.querySelectorAll('a'));
   var tryIt = links.filter(function (a) { return a.textContent.trim() === 'Try it now'; })[0];
-  if (!img || !tryIt || !window.fetch) return;
+  if (!img || !tryIt) return;
+  var hide = function () { tryIt.style.display = 'none'; };
+  if (!window.fetch) return hide();
   fetch('demo/index.html', { method: 'HEAD' }).then(function (response) {
-    if (!response.ok) return;
+    if (!response.ok) return hide();
     tryIt.classList.add('try-demo');
     tryIt.setAttribute('role', 'button');
     var figure = img.closest('a') || img;
     var label = tryIt.querySelector('b') || tryIt;
     var tryText = label.textContent;
     var frame = null;
-    tryIt.addEventListener('click', function (event) {
-      event.preventDefault();
+    var toggle = function () {
       if (frame) {
         // Hide: the figure back, and the demo's frame (and its estimator) gone.
         frame.parentNode.replaceChild(figure, frame);
@@ -63,8 +65,16 @@ document.addEventListener('DOMContentLoaded', function () {
       frame.allow = 'fullscreen';
       figure.parentNode.replaceChild(frame, figure);
       label.textContent = 'Hide demo';
+    };
+    tryIt.addEventListener('click', function (event) {
+      event.preventDefault();
+      toggle();
     });
-  }, function () {});
+    if (location.hash === '#live-demo') {
+      toggle();
+      frame.scrollIntoView({ block: 'start' });
+    }
+  }, hide);
 });
 </script>
 </head>
