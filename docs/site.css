@@ -9,3 +9,19 @@
     max-width: 100%;
     height: auto;
 }
+
+/* The GitHub link next to the project name on every page (docs/header.html). */
+#projectgithub {
+    vertical-align: middle;
+    padding-left: var(--spacing-large, 16px);
+}
+#projectgithub a {
+    display: inline-block;
+    line-height: 0;
+    color: var(--page-foreground-color);
+    opacity: 0.75;
+}
+#projectgithub a:hover {
+    opacity: 1;
+    text-decoration: none;
+}

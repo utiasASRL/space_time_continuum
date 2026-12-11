@@ -34,6 +34,8 @@ MARKDOWN_ID_STYLE      = GITHUB
 # doxygen-awesome-css (docs/doxygen-awesome.css) and the settings it recommends.
 HTML_EXTRA_STYLESHEET  = docs/doxygen-awesome.css \
                          docs/site.css
+# Doxygen's default header with a GitHub link added to the title area (see the file).
+HTML_HEADER            = docs/header.html
 GENERATE_TREEVIEW      = YES
 DISABLE_INDEX          = NO
 FULL_SIDEBAR           = NO
